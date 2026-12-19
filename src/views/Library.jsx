@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
 import { PageTitle, Icon, Card, TrackList, Empty, Btn, Artwork, Section, Segmented, BackBar } from '../components/ui.jsx'
-import { libraryTracks, libraryAlbums, libraryArtists, playlistList, playlistTracks, createPlaylist, offline, tracks, likedTracks } from '../lib/store.js'
+import { libraryTracks, libraryAlbums, libraryArtists, playlistList, playlistTracks, createPlaylist, createSharedPlaylist, offline, tracks, likedTracks } from '../lib/store.js'
+import { isFamilyMember, user } from '../lib/sync.js'
 import { playList } from '../lib/player.js'
 import { href, go, route } from '../lib/router.js'
 import { importFiles } from '../lib/sources/local.js'
@@ -102,17 +103,32 @@ function Playlists() {
       } catch (e) { toast('Import impossible : ' + e.message) }
     }
   })
+  const fam = isFamilyMember()
+  const newFam = () => openSheet('prompt', { title: 'Nouvelle playlist de la famille', text: 'Tout le monde dans la famille la verra et pourra y ajouter des titres.', placeholder: 'Nom de la playlist', ok: 'Créer', onSubmit: (v) => { const id = createSharedPlaylist(v.trim() || 'Playlist de la famille', (user.value?.email || '').split('@')[0]); if (id) go('playlist/' + id) } })
+  const card = (p) => {
+    const tr = playlistTracks(p)
+    return <Card item={{ ...p, title: p.name, artwork: p.cover, tracks: tr }} kind="playlist" to={href('playlist/' + p.id)} sub={(p.shared ? (p.by ? 'par ' + p.by + ' · ' : '') : '') + plural(tr.length, 'titre', 'titres')} onPlay={tr.length ? () => playList(tr, 0) : undefined} />
+  }
+  const famList = playlistList.value.filter((p) => p.shared)
   return (
     <div class="view">
       <BackBar />
       <PageTitle right={<Btn kind="tinted" class="btn-sm" icon="download-simple" onClick={importDz}>Importer</Btn>}>Playlists</PageTitle>
+      {fam && (
+        <>
+          <h2 class="pl-section">Playlists de la famille</h2>
+          <div class="grid">
+            <a class="card new-pl-card" onClick={newFam} role="button"><div class="card-art"><Icon name="users" size={40} /></div><div class="card-title">Nouvelle playlist de la famille</div></a>
+            {famList.map(card)}
+          </div>
+          {!famList.length && <p class="dim small pl-hint">Pour partager une de tes playlists : ouvre-la, touche « … » puis « Partager avec la famille ».</p>}
+          <h2 class="pl-section">Mes playlists</h2>
+        </>
+      )}
       <div class="grid">
         <a class="card new-pl-card" onClick={newPl} role="button"><div class="card-art"><Icon name="plus-bold" size={40} /></div><div class="card-title">Nouvelle playlist</div></a>
         {likedTracks.value.length > 0 && <Card item={{ title: 'Coups de cœur', tracks: likedTracks.value }} kind="playlist" to={href('liked')} sub={plural(likedTracks.value.length, 'titre', 'titres')} />}
-        {playlistList.value.map((p) => {
-          const tr = playlistTracks(p)
-          return <Card item={{ ...p, title: p.name, artwork: p.cover, tracks: tr }} kind="playlist" to={href('playlist/' + p.id)} sub={(p.shared ? 'Famille · ' : '') + plural(tr.length, 'titre', 'titres')} onPlay={tr.length ? () => playList(tr, 0) : undefined} />
-        })}
+        {playlistList.value.filter((p) => !p.shared).map(card)}
       </div>
     </div>
   )
