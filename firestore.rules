@@ -51,6 +51,16 @@ service cloud.firestore {
         allow create: if isMember() && request.resource.data.fromUid == request.auth.uid;
         allow read, delete: if signed() && request.auth.uid == uid;
       }
+      // Blind test en famille : l'hôte pilote le salon, chacun écrit seulement ses réponses.
+      match /rooms/{code} {
+        allow read: if isMember();
+        allow create: if isMember() && request.resource.data.host == request.auth.uid;
+        allow update, delete: if isMember() && resource.data.host == request.auth.uid;
+        match /players/{uid} {
+          allow read: if isMember();
+          allow write: if isMember() && request.auth.uid == uid;
+        }
+      }
       // Récap de la famille : chacun publie ses chiffres, tous les membres les lisent.
       match /stats/{uid} { allow read: if isMember(); allow write: if isMember() && request.auth.uid == uid; }
     }

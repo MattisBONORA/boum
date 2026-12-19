@@ -9,6 +9,8 @@ import { Game } from './blindtest/Game.jsx'
 import { PartySetup, PartyGame, Podium } from './blindtest/Party.jsx'
 import { Daily, dailyDone, dailyStreak } from './blindtest/Daily.jsx'
 import { Confetti } from './blindtest/parts.jsx'
+import { FamilyCard, FamilyGame, buildRounds } from './blindtest/Family.jsx'
+import { createRoom } from '../lib/sync.js'
 import '../styles/blindtest.css'
 
 const defaultPlayers = () => [
@@ -73,7 +75,7 @@ function Records() {
   )
 }
 
-function Home({ preset, onPick, clearPreset }) {
+function Home({ preset, onPick, clearPreset, onJoin }) {
   return (
     <div class="bt-home">
       <PageTitle>Blind test</PageTitle>
@@ -85,6 +87,7 @@ function Home({ preset, onPick, clearPreset }) {
         </div>
       )}
       {!preset && <DailyCard onPick={onPick} />}
+      <FamilyCard onCreate={() => onPick('family')} onJoin={onJoin} />
       <div class="bt-modes">
         {['classic', 'typing', 'party', 'sudden'].map((m) => <ModeCard id={m} onPick={onPick} />)}
       </div>
@@ -230,6 +233,7 @@ export function BlindTest() {
   const [result, setResult] = useState(null)
   const [err, setErr] = useState(null)
   const [gameKey, setGameKey] = useState(0)
+  const [room, setRoom] = useState(null)
   const clip = useRef(null)
   if (!clip.current) clip.current = new Clip()
 
@@ -247,6 +251,13 @@ export function BlindTest() {
     try {
       const p = await loadPool(th)
       if (p.tracks.length < 4) throw new Error('Pas assez de titres avec un extrait pour jouer (il en faut au moins 4).')
+      if (m === 'family') {
+        const rounds = await buildRounds(p.tracks, clip.current)
+        const code = await createRoom({ theme: p.label || th.label, rounds })
+        setRoom(code)
+        setStep('family')
+        return
+      }
       setPool(p.tracks)
       setLabel(p.label || th.label)
       setMode(m)
@@ -269,7 +280,9 @@ export function BlindTest() {
   const onEnd = (r) => { setResult(r); setStep('end') }
 
   let body
-  if (step === 'home') body = <Home preset={preset} onPick={pickMode} clearPreset={() => { setPreset(null); go('blindtest') }} />
+  const join = (code) => { clip.current.unlock(); pause(); setRoom(code); setStep('family') }
+  if (step === 'home') body = <Home preset={preset} onPick={pickMode} onJoin={join} clearPreset={() => { setPreset(null); go('blindtest') }} />
+  else if (step === 'family' && room) body = <FamilyGame key={room} code={room} clip={clip.current} onQuit={() => { setRoom(null); toHome() }} />
   else if (step === 'setup') body = <PartySetup players={players} setPlayers={setPlayers} onBack={toHome} onNext={() => (preset ? start(preset, 'party') : setStep('theme'))} />
   else if (step === 'theme') body = <ThemePicker mode={mode} onStart={(t) => start(t)} onBack={() => setStep(mode === 'party' ? 'setup' : 'home')} />
   else if (step === 'loading') {

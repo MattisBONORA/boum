@@ -8,6 +8,7 @@ export const MODES = {
   typing: { label: 'Saisie libre', icon: 'keyboard', desc: 'Tape le titre et l’artiste. Les fautes de frappe sont pardonnées.', meta: '10 manches · au clavier', grad: 'linear-gradient(140deg, #3d9bff 0%, #7b5cff 100%)' },
   party: { label: 'Soirée', icon: 'users', desc: 'De 2 à 4 joueurs sur un seul écran. Le premier qui buzze répond.', meta: 'Multijoueur · buzzers', grad: 'linear-gradient(140deg, #ff4fa3 0%, #7a3cff 100%)' },
   sudden: { label: 'Mort subite', icon: 'fire-fill', desc: 'Une seule erreur et c’est fini. Jusqu’où iras-tu ?', meta: 'Série sans fin', grad: 'linear-gradient(140deg, #ff6b3d 0%, #c81d4e 100%)' },
+  family: { label: 'En famille', icon: 'users', desc: 'Chacun sur son appareil, à distance.', meta: '10 manches · en ligne', grad: 'linear-gradient(140deg, #30d39b 0%, #3d9bff 100%)' },
   daily: { label: 'Défi du jour', icon: 'calendar-blank', desc: 'Le même titre pour tout le monde. 1 seconde pour commencer…', meta: '6 essais', grad: 'linear-gradient(140deg, #30d39b 0%, #1a7f9a 100%)' }
 }
 

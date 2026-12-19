@@ -136,6 +136,17 @@ async function checkFamily(u) {
     famVideos.value = m
     saveFV()
   }, () => {})
+  // Salons de blind test ouverts (moins de 3 h), avec une notification quand quelqu'un en lance un.
+  let firstRooms = true
+  fsM.onSnapshot(fsM.query(fsM.collection(fs, 'family', 'main', 'rooms'), fsM.where('created', '>', Date.now() - ROOM_TTL)), (s) => {
+    const list = s.docs.map((d) => ({ code: d.id, ...d.data() })).filter((r) => r.status !== 'end' && Date.now() - r.created < ROOM_TTL).sort((a, b) => b.created - a.created)
+    if (!firstRooms) for (const ch of s.docChanges()) {
+      const r = ch.doc.data()
+      if (ch.type === 'added' && r.host !== me.uid) toast(`${r.hostName || 'Quelqu’un'} lance un blind test en famille · Blind test → Rejoindre`, { icon: 'lightning', ms: 7000 })
+    }
+    firstRooms = false
+    openRooms.value = list
+  }, () => {})
   const pub = () => fsM.setDoc(fsM.doc(fs, 'family', 'main', 'stats', u.uid), { ...myStats(), name: myName, at: Date.now() }).catch(() => {})
   setTimeout(pub, 8000)
   setInterval(pub, 3600e3)
@@ -186,6 +197,47 @@ export async function familyStats() {
   return s.docs.map((d) => ({ uid: d.id, ...d.data() }))
 }
 export const myUid = () => me.uid
+export const myName = () => me.name
+
+// ---------- Blind test en famille : salons ----------
+// family/main/rooms/{code} : la partie (créée et pilotée par l'hôte)
+// family/main/rooms/{code}/players/{uid} : chaque joueur écrit ses réponses et son score
+const ROOM_TTL = 3 * 3600e3
+const roomRef = (fsM, code) => fsM.doc(fs, 'family', 'main', 'rooms', code)
+const playerRef = (fsM, code, uid) => fsM.doc(fs, 'family', 'main', 'rooms', code, 'players', uid)
+export const openRooms = signal([])
+export async function createRoom(data) {
+  const { fsM } = await load()
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const code = Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join('')
+  await fsM.setDoc(roomRef(fsM, code), { ...data, host: me.uid, hostName: me.name, status: 'lobby', round: -1, phase: 'lobby', created: Date.now() })
+  return code
+}
+export async function updateRoom(code, patch) {
+  const { fsM } = await load()
+  await fsM.updateDoc(roomRef(fsM, code), patch)
+}
+export async function joinRoom(code) {
+  const { fsM } = await load()
+  if ((await fsM.getDoc(playerRef(fsM, code, me.uid))).exists()) return // déjà dans le salon : on garde son score
+  await fsM.setDoc(playerRef(fsM, code, me.uid), { name: me.name || 'Moi', score: 0, answers: {}, at: Date.now() })
+}
+export async function leaveRoom(code) {
+  const { fsM } = await load()
+  await fsM.deleteDoc(playerRef(fsM, code, me.uid)).catch(() => {})
+}
+export async function answerRoom(code, n, ans, score) {
+  const { fsM } = await load()
+  await fsM.updateDoc(playerRef(fsM, code, me.uid), { ['answers.' + n]: ans, score })
+}
+export async function watchRoom(code, cb) {
+  const { fsM } = await load()
+  return fsM.onSnapshot(roomRef(fsM, code), (s) => cb(s.exists() ? { code, ...s.data() } : null), () => cb(null))
+}
+export async function watchPlayers(code, cb) {
+  const { fsM } = await load()
+  return fsM.onSnapshot(fsM.collection(fs, 'family', 'main', 'rooms', code, 'players'), (s) => cb(s.docs.map((d) => ({ uid: d.id, ...d.data() }))), () => {})
+}
 
 const famErr = (e) => new Error(e?.code === 'permission-denied' ? 'Code incorrect, ou famille complète (15 personnes)' : 'Impossible pour le moment, réessaie')
 

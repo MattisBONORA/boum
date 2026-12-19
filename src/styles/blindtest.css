@@ -341,3 +341,48 @@
 @media (max-width: 899px) {
   body:has(.bt-game) .mini { display: none; }
 }
+
+/* ---------- En famille, à distance ---------- */
+.bt-fam { margin: 4px 0 22px; padding: 16px; border-radius: 20px; background: linear-gradient(140deg, rgba(48, 211, 155, .18), rgba(61, 155, 255, .14)); border: 1px solid rgba(255, 255, 255, .08); }
+.bt-fam-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.bt-fam-ic { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: linear-gradient(140deg, #30d39b, #3d9bff); color: #fff; flex: none; }
+.bt-fam-txt { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 3px; }
+.bt-fam-txt b { font: 800 19px/1.15 var(--font-d); }
+.bt-fam-txt span { font-size: 13.5px; color: var(--text-2); }
+.bt-fam-rooms { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.bt-fam-room { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: rgba(0, 0, 0, .25); }
+.bt-fam-rtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bt-fam-code { font: 800 15px/1 var(--font-d); letter-spacing: .12em; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .1); }
+.bt-fam-code.sm { font-size: 12px; padding: 5px 8px; }
+.bt-fam-lobby { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; max-width: 640px; margin: 0 auto; }
+.bt-fam-lobby .bt-top { align-self: stretch; }
+.bt-fam-k { margin-top: 18px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: var(--text-2); }
+.bt-fam-bigcode { font: 900 clamp(56px, 14vw, 96px)/1 var(--font-d); letter-spacing: .14em; background: linear-gradient(140deg, #30d39b, #3d9bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.bt-h3 { margin: 18px 0 4px; font: 800 18px var(--font-d); }
+.bt-fam-players { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 18px; }
+.bt-fam-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; background: rgba(255, 255, 255, .07); font-weight: 650; animation: btFamIn .35s var(--ease) both; }
+.bt-fam-chip .ic { color: #ffd24d; }
+.bt-fam-av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--pc, var(--accent)); color: #fff; font-weight: 800; font-size: 13px; flex: none; }
+.bt-fam-waiting { display: flex; align-items: center; gap: 10px; color: var(--text-2); }
+.bt-fam-waiting .bt-eq { height: 18px; }
+.bt-fam-stage { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
+@media (max-width: 860px) { .bt-fam-stage { grid-template-columns: 1fr; } }
+.bt-fam-left { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.bt-fam-left .bt-choices { align-self: stretch; }
+.bt-fam-answer { display: flex; flex-direction: column; align-items: center; text-align: center; animation: btFamIn .4s var(--ease) both; }
+.bt-fam-answer b { font: 800 24px/1.15 var(--font-d); }
+.bt-fam-answer span { color: var(--text-2); }
+.bt-fam-gain { font: 900 30px var(--font-d); animation: btFamIn .35s var(--ease) both; }
+.bt-fam-gain.ok { color: #30d39b; } .bt-fam-gain.ko { color: #ff4d5e; }
+.bt-fam-scores { display: flex; flex-direction: column; gap: 6px; }
+.bt-fam-scores.big { margin: 14px 0; text-align: left; }
+.bt-fam-score { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, .05); border-left: 3px solid var(--pc); transition: transform .3s var(--ease); }
+.bt-fam-score.me { background: rgba(255, 255, 255, .1); }
+.bt-fam-rank { width: 16px; font-weight: 800; color: var(--text-2); }
+.bt-fam-pname { flex: 1; min-width: 0; font-weight: 650; }
+.bt-fam-ans { min-width: 44px; text-align: right; font-weight: 800; font-size: 13px; color: var(--text-2); }
+.bt-fam-ans.ok { color: #30d39b; } .bt-fam-ans.ko { color: #ff4d5e; }
+.bt-fam-wait { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3, #666); animation: btBlink 1s infinite; }
+@keyframes btBlink { 50% { opacity: .25; } }
+@keyframes btFamIn { from { opacity: 0; transform: scale(.9); } }
+.center { text-align: center; }
