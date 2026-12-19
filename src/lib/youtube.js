@@ -24,6 +24,7 @@ export const ytWarming = signal(false) // le lecteur de relais prépare le titre
 export const ytSkip = signal(false) // pub longue : on montre le bouton « Ignorer » de YouTube
 // Extension « passe-pubs » (ordinateur) : date de la dernière fois qu'on l'a vue, '' si jamais.
 export const ytExt = signal(localStorage.getItem('boum-ext') || '')
+export const ytExtVer = signal(localStorage.getItem('boum-ext-ver') || '')
 export const ytNext = signal(null) // relais : { id, state } du titre suivant préparé (indicateur « suivant sans pub »)
 let extActive = false // vue pendant cette session : elle passe les pubs elle-même
 let extLast = ''
@@ -34,8 +35,9 @@ addEventListener('message', (e) => {
   extActive = true
   if (d.type === 'hello') {
     ytExt.value = new Date().toISOString()
-    try { localStorage.setItem('boum-ext', ytExt.value) } catch {}
-  } else extLast = d.type + (d.d ? ':' + d.d : '')
+    ytExtVer.value = String(d.ver || '1.0')
+    try { localStorage.setItem('boum-ext', ytExt.value); localStorage.setItem('boum-ext-ver', ytExtVer.value) } catch {}
+  } else if (d.type !== 'diag' && d.type !== 'ev' && d.type !== 'cfg') extLast = d.type + (d.d ? ':' + d.d : '')
 })
 
 let apiP = null

@@ -4,7 +4,7 @@ import { settings, setSetting, exportBackup, importBackup, offline, libraryTrack
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow } from '../lib/sync.js'
 import { downloadFile, isIOS, isStandalone, plural } from '../lib/util.js'
-import { ytExt } from '../lib/youtube.js'
+import { ytExt, ytExtVer } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -107,7 +107,7 @@ export function Settings() {
           </div>
           {!isIOS() && (
             <Row icon="puzzle-piece" color="#30d158" title="Extension passe-pubs" hint={ytExt.value ? 'Passe les pubs YouTube toute seule (« Ignorer » ou avance rapide).' : 'Sur ordinateur, elle passe les pubs YouTube toute seule. Installation : dossier « Boum - extension passe-pubs » dans tes Documents (mode d’emploi dedans).'}>
-              <span class="dim2" style={{ fontSize: 13 }}>{ytExt.value ? 'Active' : 'Pas installée'}</span>
+              <span class="dim2" style={{ fontSize: 13 }}>{ytExt.value ? 'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '') : 'Pas installée'}</span>
             </Row>
           )}
           <Row icon="film-strip" color="#ff9f0a" title="Afficher le clip" hint="La vidéo remplace la pochette dans le grand lecteur.">

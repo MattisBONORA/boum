@@ -1,22 +1,29 @@
-# Boum · passe-pubs (extension pour Chrome sur ordinateur)
+# Boum · passe-pubs (extension pour ordinateur)
 
-Passe tout seul les pubs YouTube dans Boum :
+Passe toute seule les pubs YouTube dans Boum :
 
-- clique sur « Ignorer » dès que le bouton apparaît ;
-- sinon, avance la pub jusqu'à sa fin.
+- elle clique sur « Ignorer » dès que le bouton apparaît ;
+- sinon, elle avance la pub jusqu'à sa fin, par petits sauts dans ce que YouTube a déjà chargé
+  (un seul grand saut à la fin bloquait parfois le lecteur jusqu'à 15 secondes).
 
 Elle ne fait rien sur les autres sites (pas même sur youtube.com).
 Elle ne marche que sur ordinateur (Chrome, Edge ou Brave), pas sur iPhone.
 
 ## Installer (une seule fois, 1 minute)
 
-1. Dans Chrome, ouvre la page `chrome://extensions`.
+1. Dans Chrome, ouvre la page `chrome://extensions` (dans Brave : `brave://extensions`).
 2. En haut à droite, active **Mode développeur**.
 3. Clique sur **Charger l'extension non empaquetée**.
 4. Choisis ce dossier (celui qui contient `manifest.json`).
-5. Recharge Boum. Dans **Réglages → Lecture**, la ligne « Extension passe-pubs » doit dire « Active ».
+5. Recharge Boum. Dans **Réglages → Lecture**, la ligne « Extension passe-pubs » doit dire « Active · 1.1 ».
 
 Ne supprime pas ce dossier : Chrome lit l'extension directement dedans.
+
+## Mises à jour
+
+Depuis la version 1.1, Boum peut recharger l'extension tout seul quand ses fichiers changent :
+plus besoin de repasser par la page des extensions. (Pour passer de la 1.0 à la 1.1, il faut
+la recharger une fois à la main : bouton ↻ sur sa carte dans `chrome://extensions`.)
 
 ## À savoir
 
