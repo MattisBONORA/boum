@@ -208,7 +208,7 @@ function Downloads() {
       <ImportBox />
       {est?.quota > 0 && (
         <div style={{ margin: '18px 2px 0' }}>
-          <div class="dim small">{gb(est.used)} utilisés · {gb(Math.max(0, est.quota - est.used))} disponibles pour l’app</div>
+          <div class="dim small">{gb(est.used)} utilisés sur cet appareil · encore {gb(Math.max(0, est.quota - est.used))} possibles (place libre que le navigateur laisse à Boum ici, rien n’est réservé)</div>
           <div class="storage-bar"><i style={{ width: Math.max(1, (est.used / est.quota) * 100) + '%' }} /></div>
         </div>
       )}
