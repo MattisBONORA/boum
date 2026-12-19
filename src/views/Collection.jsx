@@ -2,13 +2,15 @@ import { Artwork, Mosaic, Btn, IconBtn, Icon, TrackList, Section, Shelf, Card, u
 import { route, href, go } from '../lib/router.js'
 import { playList } from '../lib/player.js'
 import {
-  playlists, playlistTracks, updatePlaylist, createPlaylist, likedTracks, libraryAlbums, isAlbumSaved, toggleAlbum, addToLibrary
+  playlists, playlistTracks, updatePlaylist, createPlaylist, likedTracks, libraryAlbums, isAlbumSaved, toggleAlbum, addToLibrary, sharePlaylist
 } from '../lib/store.js'
 import { fmtDuration, plural, downloadFile } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
 import { openSheet, confirmDeletePlaylist, menu } from '../components/menus.jsx'
 import { downloadMany, canDownload } from '../lib/downloads.js'
 import { toast } from '../components/toast.js'
+import { isFamilyMember, user } from '../lib/sync.js'
+const myName = () => (user.value?.email || '').split('@')[0]
 
 export function CollHeader({ kind, title, art, artTracks, artist, artistId, meta, desc, list, actions = [], extra }) {
   const total = list.reduce((s, t) => s + (t.duration || 0), 0)
@@ -98,6 +100,7 @@ export function Playlist() {
       items: [
         { icon: 'pencil-simple', label: 'Renommer', run: edit },
         { icon: 'quotes', label: 'Modifier la description', run: editDesc },
+        !p.shared && isFamilyMember() && { icon: 'users', label: 'Partager avec la famille', run: () => { const nid = sharePlaylist(p.id, myName()); if (nid) { toast('Playlist partagée avec la famille', { icon: 'check-circle-fill' }); go('playlist/' + nid) } } },
         list.some(canDownload) && { icon: 'arrow-circle-down', label: 'Télécharger les titres Audius', run: () => downloadMany(list) },
         { icon: 'export', label: 'Exporter vers Spotify, Apple Music…', run: () => exportPlaylist(p.name, list) },
         { icon: 'lightning', label: 'Blind test avec cette playlist', run: () => go('blindtest?source=playlist:' + p.id) },
@@ -109,7 +112,7 @@ export function Playlist() {
   return (
     <div class="view">
       <BackBar title={p.name} />
-      <CollHeader kind="Playlist" title={p.name} art={p.cover} artTracks={list} meta={p.updated ? 'Modifiée le ' + new Date(p.updated).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : ''} desc={p.desc} list={list}
+      <CollHeader kind={p.shared ? 'Playlist de la famille' : 'Playlist'} title={p.name} art={p.cover} artTracks={list} meta={(p.shared ? 'Partagée' + (p.by ? ' par ' + p.by : '') + ' · ' : '') + (p.updated ? 'Modifiée le ' + new Date(p.updated).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '')} desc={p.desc} list={list}
         actions={[{ icon: 'pencil-simple', label: 'Renommer', run: edit }, { icon: 'export', label: 'Exporter', run: () => exportPlaylist(p.name, list) }, { icon: 'dots-three-bold', label: 'Plus', run: more }]}
         extra={<div class="mobile-only" style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8 }}><Btn kind="gray" class="btn-sm" icon="dots-three-bold" onClick={more}>Options</Btn></div>} />
       {list.length ? <TrackList tracks={list} ctx={{ playlistId: p.id }} /> : (

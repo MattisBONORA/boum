@@ -15,6 +15,8 @@ import { Artist } from './views/Artist.jsx'
 import { Explore, Genre } from './views/Explore.jsx'
 import { Settings } from './views/Settings.jsx'
 import { Gate } from './views/Gate.jsx'
+import { ProfilesSheet } from './components/profiles-sheet.jsx'
+import { openSheet } from './components/menus.jsx'
 import { syncEnabled, isFamilyMember } from './lib/sync.js'
 
 const BlindTest = lazy(() => import('./views/BlindTest.jsx').then((m) => ({ default: m.BlindTest })))
@@ -23,6 +25,7 @@ const Stats = lazy(() => import('./views/Recap.jsx').then((m) => ({ default: m.S
 const Swipe = lazy(() => import('./views/Swipe.jsx').then((m) => ({ default: m.Swipe })))
 
 registerSheet('exportPl', ExportSheet)
+registerSheet('profiles', ProfilesSheet)
 
 const VIEWS = {
   home: Home, search: Search, library: Library, album: Album, playlist: Playlist, liked: Liked,
@@ -80,6 +83,7 @@ function Sidebar() {
         <a class="side-link side-new" href={href('library/playlists')}><Icon name="plus" size={20} /><span>Toutes les playlists</span></a>
       </div>
       <div class="side-foot">
+        <a class="side-link" href="#" onClick={(e) => { e.preventDefault(); openSheet('profiles') }}><Icon name="users" size={20} /><span>Profils</span></a>
         <SideLink to="settings" icon="gear" label="Réglages" active={is('settings')} />
       </div>
     </nav>

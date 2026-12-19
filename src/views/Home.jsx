@@ -6,6 +6,7 @@ import { greeting } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import { pickFiles } from './Library.jsx'
+import { openSheet } from '../components/menus.jsx'
 
 function topArtistId() {
   const count = new Map()
@@ -85,7 +86,7 @@ export function Home() {
   const fresh = !libraryTracks.value.length && !plays.value.length
   return (
     <div class="view">
-      <PageTitle right={<a class="home-avatar" href={href('settings')} aria-label="Réglages"><Icon name="user-circle" size={22} /></a>}>{greeting()}</PageTitle>
+      <PageTitle right={<a class="home-avatar" href="#" onClick={(e) => { e.preventDefault(); openSheet('profiles') }} aria-label="Profils et réglages"><Icon name="user-circle" size={22} /></a>}>{greeting()}</PageTitle>
       {fresh ? <Welcome /> : <RecapBanner />}
       {!fresh && <Quick />}
 

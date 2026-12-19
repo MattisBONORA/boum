@@ -1,7 +1,8 @@
 import { signal } from '@preact/signals'
 import { FIREBASE } from '../config.js'
-import { onChange, allRecords, mergeRemote, markClean, tracks, settings } from './store.js'
+import { onChange, allRecords, mergeRemote, markClean, tracks, settings, setSharedPlaylists, setFamilyPlaylistIO } from './store.js'
 import { debounce } from './util.js'
+import { activeApp, rememberProfile } from './profiles.js'
 
 // Compte + synchronisation iPhone ⇄ ordinateur via Firebase (gratuit).
 // Les fichiers audio ne sont pas synchronisés (trop lourds) : seulement playlists, favoris, historique, réglages.
@@ -14,19 +15,20 @@ export const syncError = signal('')
 // ---------- Famille (accès sur invitation) ----------
 // state : 'unknown' (on vérifie) | 'signedout' | 'none' (compte sans adhésion) | 'member' | 'admin'
 // Le dernier compte membre de cet appareil est retenu : l'app s'ouvre tout de suite, même hors ligne.
-const MEMBER_KEY = 'boum-member'
+const MEMBER_KEY = 'boum-member' + (activeApp() ? ':' + activeApp() : '')
 const cachedMember = localStorage.getItem(MEMBER_KEY) || ''
 export const family = signal({ state: syncEnabled ? (cachedMember ? 'member' : 'unknown') : 'member', size: 0, admin: '', ytKey: '' })
 export const familyKey = () => family.value.ytKey || ''
 export const isFamilyMember = () => family.value.state === 'member' || family.value.state === 'admin'
 let unsubFam = null
+let unsubPl = null
 
 let fb = null, auth = null, fs = null, unsubSnap = null, unsubChange = null, uidCur = null
 
 async function load() {
   if (fb) return fb
   const [appM, authM, fsM] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')])
-  const app = appM.initializeApp(FIREBASE)
+  const app = activeApp() ? appM.initializeApp(FIREBASE, activeApp()) : appM.initializeApp(FIREBASE)
   auth = authM.getAuth(app)
   try { await authM.setPersistence(auth, authM.indexedDBLocalPersistence) } catch {}
   fs = fsM.getFirestore(app)
@@ -46,6 +48,9 @@ export async function initSync() {
       else {
         stop()
         unsubFam?.(); unsubFam = null
+        unsubPl?.(); unsubPl = null
+        setSharedPlaylists([])
+        setFamilyPlaylistIO(null)
         syncState.value = 'signedout'
         localStorage.removeItem(MEMBER_KEY)
         family.value = { ...family.value, state: 'signedout' }
@@ -62,7 +67,12 @@ export async function initSync() {
 async function checkFamily(u) {
   const { fsM } = fb
   let member = false
-  try { member = (await fsM.getDoc(fsM.doc(fs, 'family', 'main', 'members', u.uid))).exists() } catch (e) { member = false }
+  rememberProfile({ app: activeApp(), uid: u.uid, email: u.email || '' })
+  try {
+    const m = await fsM.getDoc(fsM.doc(fs, 'family', 'main', 'members', u.uid))
+    member = m.exists()
+    if (member && m.data()?.name) rememberProfile({ app: activeApp(), name: m.data().name })
+  } catch (e) { member = false }
   if (!member) {
     localStorage.removeItem(MEMBER_KEY)
     family.value = { ...family.value, state: 'none' }
@@ -75,6 +85,15 @@ async function checkFamily(u) {
     const v = d.data() || {}
     family.value = { state: v.admin === u.uid ? 'admin' : 'member', size: v.size || 0, admin: v.admin || '', ytKey: v.ytKey || '' }
   }, () => { family.value = { ...family.value, state: 'member' } })
+  // Playlists partagées : on les suit en direct et on sait les écrire.
+  unsubPl?.()
+  unsubPl = fsM.onSnapshot(fsM.collection(fs, 'family', 'main', 'playlists'), (s) => {
+    setSharedPlaylists(s.docs.map((d) => d.data()).filter((p) => p && p.id))
+  }, () => {})
+  setFamilyPlaylistIO({
+    save: (p) => fsM.setDoc(fsM.doc(fs, 'family', 'main', 'playlists', p.id), p).catch((e) => console.warn('playlist partagée', e)),
+    remove: (id) => fsM.deleteDoc(fsM.doc(fs, 'family', 'main', 'playlists', id)).catch(() => {})
+  })
   start(u.uid)
   setTimeout(() => shareKnown(u.uid), 4000)
 }

@@ -64,7 +64,7 @@ export function openItemMenu(e, item, kind) {
 
 export function confirmDeletePlaylist(p) {
   openSheet('confirm', {
-    title: `Supprimer « ${p.name || p.title} » ?`, text: 'Les titres resteront dans ta bibliothèque.', ok: 'Supprimer', danger: true,
+    title: `Supprimer « ${p.name || p.title} » ?`, text: p.shared ? 'Elle sera supprimée pour toute la famille.' : 'Les titres resteront dans ta bibliothèque.', ok: 'Supprimer', danger: true,
     onOk: () => { deletePlaylist(p.id); go('library/playlists'); toast('Playlist supprimée') }
   })
 }

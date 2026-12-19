@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks'
 import { family, user, signIn, signUp, signOut, resetPassword, joinFamily, createFamily } from '../lib/sync.js'
 import { APP_NAME } from '../config.js'
+import { activeApp, profileList, switchProfile } from '../lib/profiles.js'
 
 /*
   Écran d'entrée : Boum est réservé à la famille (15 personnes au plus).
@@ -16,7 +17,20 @@ export function Gate() {
       <div class="gate-card">
         <div class="gate-logo">{APP_NAME}</div>
         {st === 'signedout' ? <Login /> : <Code />}
+        <Others />
       </div>
+    </div>
+  )
+}
+
+// Les autres profils déjà connectés sur cet appareil : on y revient en un toucher.
+function Others() {
+  const list = profileList().filter((p) => p.uid && p.app !== activeApp())
+  if (!list.length) return null
+  return (
+    <div class="gate-others">
+      <p class="gate-who">Ou reprendre un profil de cet appareil :</p>
+      {list.map((p) => <button class="btn btn-gray btn-sm" onClick={() => switchProfile(p.app)}>{p.name || (p.email || '').split('@')[0]}</button>)}
     </div>
   )
 }

@@ -111,7 +111,7 @@ function Playlists() {
         {likedTracks.value.length > 0 && <Card item={{ title: 'Coups de cœur', tracks: likedTracks.value }} kind="playlist" to={href('liked')} sub={plural(likedTracks.value.length, 'titre', 'titres')} />}
         {playlistList.value.map((p) => {
           const tr = playlistTracks(p)
-          return <Card item={{ ...p, title: p.name, artwork: p.cover, tracks: tr }} kind="playlist" to={href('playlist/' + p.id)} sub={plural(tr.length, 'titre', 'titres')} onPlay={tr.length ? () => playList(tr, 0) : undefined} />
+          return <Card item={{ ...p, title: p.name, artwork: p.cover, tracks: tr }} kind="playlist" to={href('playlist/' + p.id)} sub={(p.shared ? 'Famille · ' : '') + plural(tr.length, 'titre', 'titres')} onPlay={tr.length ? () => playList(tr, 0) : undefined} />
         })}
       </div>
     </div>

@@ -1,9 +1,11 @@
 import { openDB } from 'idb'
+import { activeApp } from './profiles.js'
 
 // records : données synchronisées (titres, playlists, favoris, historique, réglages…)
 // blobs   : fichiers audio stockés sur CET appareil (imports et téléchargements)
 // kv      : petites données locales (file d'attente, recherches récentes…)
-const dbp = openDB('boum', 1, {
+// Une base par profil (le premier garde « boum »).
+const dbp = openDB(activeApp() ? 'boum-' + activeApp() : 'boum', 1, {
   upgrade(db) {
     db.createObjectStore('records', { keyPath: 'key' })
     db.createObjectStore('blobs')

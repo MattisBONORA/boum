@@ -211,3 +211,16 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 .yt-pick-tags .bad { background: rgba(255, 69, 58, 0.15); color: #ff6961; }
 .yt-pick-form { margin: 14px 0 0; }
 .yt-pick-form .input { flex: 1; min-width: 0; }
+
+/* ---------- Profils de l'appareil ---------- */
+.prof-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 10px; }
+.prof-row { display: flex; align-items: center; gap: 12px; padding: 10px 10px; border-radius: 12px; text-align: left; width: 100%; color: var(--text); }
+.prof-row:hover { background: rgba(255, 255, 255, 0.06); }
+.prof-row.on { background: rgba(var(--accent-rgb), 0.14); }
+.prof-av { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 17px; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+.prof-av.add { background: rgba(255, 255, 255, 0.1); }
+.prof-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.prof-now { font-size: 12px; font-weight: 700; color: var(--accent); }
+.prof-foot { display: flex; justify-content: space-between; gap: 8px; }
+.gate-others { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+.gate-others .gate-who { width: 100%; }
