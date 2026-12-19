@@ -6,8 +6,7 @@ import { openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
-  waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly, sleepAt, setSleep
-} from '../lib/player.js'
+  waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly, sleepAt, setSleep, prepOn, setPrepAds } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
 import { ytSlot, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
@@ -101,6 +100,11 @@ function SleepBtn() {
 }
 
 function NextAdPill() {
+  // Touche la pastille pour couper ou relancer la préparation des prochains titres (et de leurs pubs).
+  if (!prepOn()) return <button class="nx-pill nx-off" onClick={() => { setPrepAds(true); toast('Préparation des prochains titres relancée') }} title="Touche pour relancer la préparation des prochains titres"><i />Préparation coupée</button>
+  return <span class="nx-wrap" role="button" onClick={() => { setPrepAds(false); toast('Préparation coupée : seul le titre en cours se charge') }}><NextAdPill0 /></span>
+}
+function NextAdPill0() {
   if (waiting.value) return <span class="nx-pill nx-prep" title="Le titre se prépare : sa pub éventuelle passe en coulisses. La musique d’avant continue en attendant (8 s au plus)."><i />Prêt dans un instant…</span>
   const s = nextAd.value
   if (!s) return null

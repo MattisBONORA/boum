@@ -244,3 +244,8 @@
 .pip-play { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #000; }
 .pip-prog { height: 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
 .pip-prog i { display: block; height: 100%; background: var(--accent); }
+
+/* Préparation coupée */
+.nx-wrap { display: contents; cursor: pointer; }
+.nx-pill.nx-off { background: rgba(255, 255, 255, .08); color: var(--text-2); cursor: pointer; border: 0; font: inherit; }
+.nx-pill.nx-off i { background: #8e8e93 !important; }

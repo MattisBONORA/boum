@@ -293,7 +293,7 @@ export const playlistTracks = (p) => (p?.shared ? p.tracks || [] : (p?.items || 
 let famIO = null
 let famMeV = { uid: '', name: '' }
 export const famMe = () => famMeV // qui je suis dans la famille (pour « ajouté par » et les droits)
-export const setFamilyPlaylistIO = (io, me) => { famIO = io; if (me) famMeV = me }
+export const setFamilyPlaylistIO = (io, me) => { famIO = io; if (me) { famMeV = me; fixNames(Object.values(playlists.value).filter((p) => p.shared)) } }
 // Une playlist de la famille ne peut être supprimée que par celui qui l'a créée (ou l'organisateur).
 export const canDeleteShared = (p, isAdmin) => !p?.shared || isAdmin || !p.byUid || p.byUid === famMeV.uid
 export function setSharedPlaylists(list) {
@@ -301,11 +301,13 @@ export function setSharedPlaylists(list) {
   for (const [k, v] of Object.entries(playlists.value)) if (!v.shared) o[k] = v
   for (const p of list) o[p.id] = { ...p, shared: true, items: (p.tracks || []).map((t) => t.id) }
   playlists.value = o
-  // Anciennes playlists où mon adresse s'affichait à la place de mon prénom : on corrige une fois.
+  fixNames(list)
+}
+// Anciennes playlists où mon adresse s'affichait à la place de mon prénom : on corrige une fois.
+function fixNames(list) {
   const al = famMeV.alias
-  if (al && famMeV.name && famMeV.name !== al) for (const p of list) {
-    if (p.by === al || (p.tracks || []).some((t) => t.addedBy === al)) saveShared(p)
-  }
+  if (!famIO || !al || !famMeV.name || famMeV.name === al) return
+  for (const p of list) if (p.by === al || (p.tracks || []).some((t) => t.addedBy === al)) saveShared(p)
 }
 const named = (n) => (n && n === famMeV.alias && famMeV.name ? famMeV.name : n)
 function sharedTrack(t) {

@@ -123,3 +123,10 @@
 .empty h3 { font: 700 21px/1.2 var(--font-d); }
 .empty p { color: var(--text-2); font-size: 15px; line-height: 1.45; }
 .empty .btn { margin-top: 10px; }
+
+/* Téléphone : la barre de retour reste lisible quand on fait défiler, et rien ne se voit entre le mini-lecteur et les onglets */
+@media (max-width: 899px) {
+  .backbar { background: rgba(0, 0, 0, .72); backdrop-filter: saturate(1.6) blur(20px); -webkit-backdrop-filter: saturate(1.6) blur(20px); }
+  .view.has-hero .backbar { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .app::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--tabbar-h) + var(--mini-h) + 22px); background: linear-gradient(rgba(0, 0, 0, 0), #000 34%); pointer-events: none; z-index: 1; }
+}

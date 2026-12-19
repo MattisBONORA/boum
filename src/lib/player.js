@@ -1,5 +1,5 @@
 import { signal, computed } from '@preact/signals'
-import { offline, localIndex, getBlob, logPlay, upsertTrack, settings, tracks } from './store.js'
+import { offline, localIndex, getBlob, logPlay, upsertTrack, settings, tracks, setSetting } from './store.js'
 import { db } from './db.js'
 import { keyOf, shuffleArr, debounce } from './util.js'
 import * as deezer from './sources/deezer.js'
@@ -428,12 +428,16 @@ function upcomingList(n) {
 
 // À préparer, du plus urgent au moins urgent. search : a-t-on le droit de lancer une recherche
 // YouTube (100 unités) si on ne connaît pas encore sa vidéo ?
+export const prepOn = () => settings.value.prepAds !== false
+export function setPrepAds(on) { setSetting('prepAds', !!on); schedulePrep() }
 function wanted() {
   const list = []
   const cur = current.value
   const up = upcomingList(PREP_N)
   if (pending) list.push({ t: cur, search: true, fast: true }) // le titre que tu viens de demander
   else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false, fast: true }) // reprise : là où tu t'étais arrêté
+  // Préparation coupée : seulement le titre en cours (moins de données, de batterie et de recherches).
+  if (!prepOn()) return list
   if (up[0]) list.push({ t: up[0], search: true, fast: true })
   // Toute la suite tout de suite (le quota de recherches du jour reste surveillé).
   // Économie : une recherche YouTube coûte cher (environ 100 par jour). On ne cherche que pour le

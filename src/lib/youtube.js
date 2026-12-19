@@ -755,8 +755,11 @@ export function knownVideo(t) {
   if (fam && (!own || own === '-') && !String(tracks.value[t.id]?.ytBad || '').split(',').includes(fam)) return fam // trouvée par la famille
   const s = tracks.value[t.id] || {}
   const id = s.yt || t.yt
-  if (!id || id === '-') return null
-  return s.ytPick || t.ytPick || (s.ytv || t.ytv || 0) >= MATCH_V ? id : null
+  if (!id || id === '-') return fam && id !== '-' ? fam : null
+  if (s.ytPick || t.ytPick || (s.ytv || t.ytv || 0) >= MATCH_V) return id
+  // Vidéo d'une ancienne recherche : la famille a mieux, sinon on la garde quand on ne peut plus chercher.
+  if (fam) return fam
+  return quotaOutNow() ? id : null
 }
 
 // Choix fait à la main (menu « Changer de version ») : on ne le remet plus jamais en cause.

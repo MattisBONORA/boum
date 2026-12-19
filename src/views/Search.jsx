@@ -13,6 +13,7 @@ import { searchAll, ytEnabled, searchesLeft } from '../lib/youtube.js'
 import { parseLink, oembed } from '../lib/sources/links.js'
 import { toast } from '../components/toast.js'
 
+import { recentItems, clearRecent } from '../lib/recent.js'
 const recentKey = 'recent-searches'
 
 function Genres() {
@@ -84,14 +85,14 @@ function CatalogResults({ q, onYoutube }) {
               <Artwork src={top.kind === 'artist' ? top.item.picture : top.item.artwork} round={top.kind === 'artist'} />
               <div><h3 class="ellipsis">{top.item.name || top.item.title}</h3><div class="dim">{top.kind === 'artist' ? 'Artiste' : `Titre · ${top.item.artist}`}</div></div>
             </div>
-            <TrackList tracks={data.tracks.slice(0, 4)} />
+            <TrackList tracks={data.tracks.slice(0, 4)} ctx={{ recent: true }} />
           </div>
         </Section>
       )}
-      <Section title="Titres"><TrackList tracks={data.tracks} limit={12} /></Section>
-      {data.artists.length > 0 && <Section title="Artistes"><Shelf>{data.artists.map((a) => <ArtistCard a={a} />)}</Shelf></Section>}
-      {data.albums.length > 0 && <Section title="Albums"><Shelf>{data.albums.map((a) => <Card item={a} kind="album" to={href('album/' + a.id)} sub={`${a.artist}${a.year ? ' · ' + a.year : ''}`} />)}</Shelf></Section>}
-      {data.playlists.length > 0 && <Section title="Playlists"><Shelf>{data.playlists.map((p) => <Card item={p} kind="playlist" to={href('playlist/' + p.id)} sub={p.by} />)}</Shelf></Section>}
+      <Section title="Titres"><TrackList tracks={data.tracks} limit={12} ctx={{ recent: true }} /></Section>
+      {data.artists.length > 0 && <Section title="Artistes"><Shelf>{data.artists.map((a) => <ArtistCard a={a} recent />)}</Shelf></Section>}
+      {data.albums.length > 0 && <Section title="Albums"><Shelf>{data.albums.map((a) => <Card item={a} kind="album" recent to={href('album/' + a.id)} sub={`${a.artist}${a.year ? ' · ' + a.year : ''}`} />)}</Shelf></Section>}
+      {data.playlists.length > 0 && <Section title="Playlists"><Shelf>{data.playlists.map((p) => <Card item={p} kind="playlist" recent to={href('playlist/' + p.id)} sub={p.by} />)}</Shelf></Section>}
       <YtMore go={onYoutube} />
     </>
   )
@@ -102,7 +103,7 @@ function AudiusResults({ q }) {
   if (error) return <ErrorBox error={error} retry={reload} />
   if (loading && !data) return <div class="loading-page"><Spinner /></div>
   if (!data?.length) return <Empty icon="magnifying-glass" title="Aucun résultat sur Audius" text="Audius regroupe surtout des artistes indépendants (électro, rap, lo-fi…)." />
-  return <Section title="Titres complets · Audius" sub="Lecture intégrale gratuite, téléchargeables pour l’écoute hors connexion"><TrackList tracks={data} /></Section>
+  return <Section title="Titres complets · Audius" sub="Lecture intégrale gratuite, téléchargeables pour l’écoute hors connexion"><TrackList tracks={data} ctx={{ recent: true }} /></Section>
 }
 
 // Musique libre : Jamendo (avec ta clé gratuite) et Internet Archive. Titres complets, sans pub,
@@ -112,7 +113,7 @@ function JamendoResults({ q }) {
   if (error) return <ErrorBox error={error} retry={reload} />
   if (loading && !data) return <div class="loading-page"><Spinner /></div>
   if (!data?.length) return <p class="dim free-none">Rien sur Jamendo pour « {q} ».</p>
-  return <Section title="Jamendo" sub="Artistes indépendants · titres complets, la plupart téléchargeables"><TrackList tracks={data} /></Section>
+  return <Section title="Jamendo" sub="Artistes indépendants · titres complets, la plupart téléchargeables"><TrackList tracks={data} ctx={{ recent: true }} /></Section>
 }
 
 function ArchiveResults({ q }) {
@@ -120,7 +121,7 @@ function ArchiveResults({ q }) {
   if (error) return <ErrorBox error={error} retry={reload} />
   if (loading && !data) return <div class="loading-page"><Spinner /></div>
   if (!data?.length) return <p class="dim free-none">Rien sur Internet Archive pour « {q} ».</p>
-  return <Section title="Internet Archive" sub="Enregistrements libres de droits ou sous licence libre · complets et téléchargeables"><TrackList tracks={data} /></Section>
+  return <Section title="Internet Archive" sub="Enregistrements libres de droits ou sous licence libre · complets et téléchargeables"><TrackList tracks={data} ctx={{ recent: true }} /></Section>
 }
 
 function FreeResults({ q }) {
@@ -161,7 +162,7 @@ function YoutubeResults({ q }) {
   if (state.loading) return <div class="loading-page"><Spinner /></div>
   if (state.error) return <ErrorBox error={state.error} retry={run} />
   if (!state.list.length) return <Empty icon="youtube-logo" title="Aucune vidéo" text={`Rien trouvé sur YouTube pour « ${q} ».`} />
-  return <Section title="Toutes les vidéos YouTube" sub="Lecture intégrale dans Boum"><TrackList tracks={state.list} /></Section>
+  return <Section title="Toutes les vidéos YouTube" sub="Lecture intégrale dans Boum"><TrackList tracks={state.list} ctx={{ recent: true }} /></Section>
 }
 
 function LibraryResults({ q }) {
@@ -174,6 +175,28 @@ function LibraryResults({ q }) {
       {p.length > 0 && <Section title="Playlists"><Shelf>{p.map((x) => <Card item={{ ...x, title: x.name }} kind="playlist" to={href('playlist/' + x.id)} sub={`${x.items.length} titres`} />)}</Shelf></Section>}
       {t.length > 0 && <Section title="Titres"><TrackList tracks={t} /></Section>}
     </>
+  )
+}
+
+// Recherches récentes, en cartes (titres, artistes, albums, playlists ouverts depuis la recherche)
+function RecentItems() {
+  const list = recentItems.value
+  if (!list.length) return null
+  const open = (it) => (it.kind === 'track' ? playNow(it.track) : go(it.to))
+  return (
+    <Section title="Recherches récentes" right={<button class="link-danger" onClick={clearRecent}>Effacer</button>}>
+      <div class="recent-grid">
+        {list.map((it) => (
+          <button class="recent-card" onClick={() => open(it)}>
+            <Artwork src={it.artwork} size={64} round={it.kind === 'artist'} icon={it.kind === 'artist' ? 'user' : undefined} />
+            <span class="recent-txt">
+              <span class="recent-title"><span class="ellipsis">{it.title}</span>{it.explicit && <span class="explicit">E</span>}</span>
+              <span class="recent-sub ellipsis">{it.sub}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </Section>
   )
 }
 
@@ -213,8 +236,9 @@ export function Search() {
       {link && <LinkResult link={link} />}
       {!term && (
         <>
+          <RecentItems />
           {recent.length > 0 && (
-            <Section title="Recherches récentes">
+            <Section title="Termes recherchés" right={<button class="link-danger" onClick={() => { setRecent([]); db.kvSet(recentKey, []) }}>Effacer</button>}>
               <div class="chips">{recent.map((r) => <button class="chip" onClick={() => { setQ(r); replace('search?q=' + encodeURIComponent(r)) }}>{r}</button>)}</div>
             </Section>
           )}

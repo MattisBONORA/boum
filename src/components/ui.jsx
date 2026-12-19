@@ -4,6 +4,7 @@ import { href, go } from '../lib/router.js'
 import { fmtTime } from '../lib/util.js'
 import { current, playing, playNow, prepareHint, excerptOnly } from '../lib/player.js'
 import { likes, offline } from '../lib/store.js'
+import { recentTrack, recentArtist, recentItem } from '../lib/recent.js'
 import { openTrackMenu, openItemMenu } from './menus.jsx'
 
 export function Icon({ name, size = 22, class: cls = '', style }) {
@@ -93,7 +94,7 @@ export function useAsync(fn, deps) {
   return { ...state, reload: useCallback(() => setN((x) => x + 1), []) }
 }
 
-export function Section({ title, link, sub, children, class: cls = '' }) {
+export function Section({ title, link, sub, right, children, class: cls = '' }) {
   return (
     <section class={`section ${cls}`}>
       {title && (
@@ -102,6 +103,7 @@ export function Section({ title, link, sub, children, class: cls = '' }) {
             {link ? <a href={link} class="section-title">{title}<Icon name="caret-right-bold" size={16} /></a> : <h2 class="section-title">{title}</h2>}
             {sub && <p class="section-sub">{sub}</p>}
           </div>
+          {right}
         </div>
       )}
       {children}
@@ -171,7 +173,7 @@ export function TrackRow({ track: t, list, index, num, ctx, showArt = true, show
   const isCur = cur && cur.id === t.id
   const lp = useLongPress((e) => openTrackMenu(e, t, { ...ctx, index }))
   // Clic : le titre passe juste après celui en cours, et démarre dès qu'il est prêt (sans pub).
-  const onPlay = () => playNow(t)
+  const onPlay = () => { if (ctx?.recent) recentTrack(t); playNow(t) }
   const hover = useHoverPrep(t)
   const liked = !!likes.value[t.id]
   const off = offline.value.has(t.id)
@@ -216,14 +218,14 @@ export function TrackList({ tracks: list, ctx, numbered, showAlbum = true, limit
 }
 
 // ---- Cartes (album / playlist / titre) ----
-export function Card({ item, to, onPlay, sub, kind, wide }) {
+export function Card({ item, to, onPlay, sub, kind, wide, recent }) {
   const isTrack = !!item.src
   const lp = useLongPress((e) => (isTrack ? openTrackMenu(e, item) : openItemMenu(e, item, kind)))
   const tapPlays = isTrack && onPlay
   const hover = useHoverPrep(isTrack ? item : null)
   return (
     <a class={`card ${wide ? 'wide' : ''}`} href={tapPlays ? undefined : to} role={tapPlays ? 'button' : undefined} {...lp} {...hover}
-      onClick={tapPlays ? (e) => { e.preventDefault(); onPlay() } : undefined}>
+      onClick={tapPlays ? (e) => { e.preventDefault(); onPlay() } : recent ? () => recentItem(item, kind) : undefined}>
       <div class="card-art">
         {item.tracks && !item.artwork ? <Mosaic tracks={item.tracks} /> : <Artwork src={item.artwork} icon={kind === 'playlist' ? 'playlist' : 'vinyl-record'} />}
         {onPlay && (
@@ -238,9 +240,9 @@ export function Card({ item, to, onPlay, sub, kind, wide }) {
   )
 }
 
-export function ArtistCard({ a }) {
+export function ArtistCard({ a, recent }) {
   return (
-    <a class="artist-card" href={href('artist/' + a.id)}>
+    <a class="artist-card" href={href('artist/' + a.id)} onClick={recent ? () => recentArtist(a) : undefined}>
       <Artwork src={a.picture} round icon="user" />
       <div class="card-title ellipsis">{a.name}</div>
     </a>
