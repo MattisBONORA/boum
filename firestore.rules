@@ -1,0 +1,47 @@
+rules_version = '2';
+// Boum · famille sur invitation (15 personnes au plus).
+// - Pour entrer : un compte + le code d'accès choisi par l'organisateur (vérifié ici, côté serveur).
+// - Sans adhésion : aucune donnée lisible, pas de clé YouTube.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function fam() { return /databases/$(db)/documents/family/main; }
+    function signed() { return request.auth != null; }
+    function isAdmin() { return signed() && exists(fam()) && get(fam()).data.admin == request.auth.uid; }
+    function isMember() { return signed() && exists(/databases/$(db)/documents/family/main/members/$(request.auth.uid)); }
+
+    match /family/main {
+      allow read: if isMember();
+      // Création une seule fois, par l'organisateur.
+      allow create: if signed() && request.resource.data.admin == request.auth.uid && request.resource.data.size == 0;
+      // L'organisateur modifie tout ; un nouveau membre ne fait qu'ajouter 1 au compteur (14 invités + l'organisateur).
+      allow update: if isAdmin()
+        || (signed()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['size'])
+          && request.resource.data.size == resource.data.size + 1
+          && request.resource.data.size <= 14
+          && !exists(/databases/$(db)/documents/family/main/members/$(request.auth.uid))
+          && existsAfter(/databases/$(db)/documents/family/main/members/$(request.auth.uid)));
+
+      match /secret/{d} { allow read, write: if isAdmin(); }
+
+      match /members/{uid} {
+        allow read: if signed() && (request.auth.uid == uid || isAdmin());
+        allow create: if signed() && request.auth.uid == uid && (
+          isAdmin()
+          || (request.resource.data.code == get(/databases/$(db)/documents/family/main/secret/code).data.code
+            && getAfter(fam()).data.size == get(fam()).data.size + 1));
+        allow update: if signed() && request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+        allow delete: if isAdmin();
+      }
+
+      // Vidéos trouvées et playlists partagées : pour toute la famille.
+      match /videos/{id} { allow read, write: if isMember(); }
+      match /playlists/{id} { allow read, write: if isMember(); }
+    }
+
+    // Les données de chacun : seulement lui, et seulement s'il fait partie de la famille.
+    match /users/{uid}/{document=**} {
+      allow read, write: if signed() && request.auth.uid == uid && isMember();
+    }
+  }
+}

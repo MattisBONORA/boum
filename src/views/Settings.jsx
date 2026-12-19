@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks'
 import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
-import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow } from '../lib/sync.js'
+import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
 import { downloadFile, isIOS, isStandalone, plural } from '../lib/util.js'
 import { ytExt, ytExtVer, ytQuota, searchesOut } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
@@ -74,6 +74,59 @@ function Account() {
   )
 }
 
+// Famille : 15 personnes au plus. L'organisateur gère le code d'accès, la clé YouTube commune
+// et les membres ; chacun peut aussi mettre sa propre clé (ses 100 recherches à lui).
+function Family() {
+  const f = family.value
+  const admin = f.state === 'admin'
+  const [code, setCode] = useState(null)
+  const [members, setMembers] = useState(null)
+  const showCode = async () => { try { setCode(await getFamilyCode()) } catch { toast('Impossible de lire le code') } }
+  const loadMembers = async () => { try { setMembers(await listMembers()) } catch { toast('Impossible de lire les membres') } }
+  if (!admin) {
+    return (
+      <div class="set-card"><div class="set-text">
+        Tu fais partie de la famille ({f.size + 1} personne{f.size ? 's' : ''}). {f.ytKey ? 'La clé YouTube de la famille est utilisée pour toi, sauf si tu mets la tienne dans « Lecture intégrale » : tu auras alors tes 100 recherches à toi.' : 'L’organisateur n’a pas encore partagé de clé YouTube : mets la tienne dans « Lecture intégrale ».'} Les vidéos trouvées par l’un servent à tous, sans rien dépenser.
+      </div></div>
+    )
+  }
+  return (
+    <div class="set-card">
+      <div class="set-text">
+        Tu es l’organisateur. {f.size + 1} personne{f.size ? 's' : ''} sur 15. Seuls ceux qui ont le code d’accès peuvent entrer ; les autres ne voient que l’écran de connexion.
+      </div>
+      <div class="set-text">
+        <form style={{ display: 'flex', gap: 8 }} onSubmit={async (e) => { e.preventDefault(); const v = e.target.code.value.trim(); if (v.length < 4) { toast('4 caractères au moins'); return } await setFamilyCode(v); setCode(v); e.target.reset(); toast('Nouveau code enregistré : ceux qui sont déjà entrés restent') }}>
+          <input class="input" name="code" placeholder="Nouveau code d’accès" autocomplete="off" />
+          <button class="btn btn-gray" type="submit">Changer</button>
+        </form>
+        <div class="dim2" style={{ fontSize: 12.5, marginTop: 8 }}>
+          {code != null ? <>Code actuel : <b>{code}</b></> : <button class="btn btn-plain btn-sm" onClick={showCode}>Voir le code actuel</button>}
+        </div>
+      </div>
+      <div class="set-text">
+        {f.ytKey ? 'Ta clé YouTube est partagée avec la famille (pour ceux qui n’ont pas la leur).' : 'Ta clé YouTube n’est pas encore partagée avec la famille.'}
+        <div style={{ marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button class="btn btn-gray btn-sm" onClick={async () => { const k = settings.value.ytKey || ''; if (!k) { toast('Mets d’abord ta clé dans « Lecture intégrale »'); return } await setFamilyKey(k); toast('Clé partagée avec la famille') }}>{f.ytKey ? 'Mettre à jour la clé partagée' : 'Partager ma clé avec la famille'}</button>
+          {f.ytKey && <button class="btn btn-plain btn-sm" onClick={async () => { await setFamilyKey(''); toast('Clé retirée') }}>Ne plus partager</button>}
+        </div>
+      </div>
+      <div class="set-text">
+        {members == null ? <button class="btn btn-plain btn-sm" onClick={loadMembers}>Voir les membres</button> : (
+          <div class="fam-members">
+            {members.map((m) => (
+              <div class="fam-row">
+                <span><b>{m.name || 'Sans prénom'}</b> <span class="dim2">{m.email}</span>{m.admin ? ' · organisateur' : ''}</span>
+                {!m.admin && <button class="btn btn-plain btn-sm" onClick={async () => { if (!confirm(`Retirer ${m.name || m.email} de la famille ?`)) return; await removeMember(m.uid); loadMembers() }}>Retirer</button>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function Settings() {
   const s = settings.value
   const [key, setKey] = useState(s.ytKey || '')
@@ -92,6 +145,7 @@ export function Settings() {
       <PageTitle>Réglages</PageTitle>
 
       <div class="set-group"><h3>Compte et synchronisation</h3><Account /></div>
+      {syncEnabled && <div class="set-group"><h3>Famille</h3><Family /></div>}
 
       <div class="set-group">
         <h3>Lecture</h3>

@@ -467,6 +467,7 @@ async function refreshPrep() {
     const found = await Promise.all(wanted().map(async ({ t, search, fast }) => {
       if (!t || !goesToYt(t)) return null
       let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+      if (!id) { try { id = await yt.sharedFind(t) } catch {} } // trouvée par la famille : gratuit
       if (!id && search) { try { id = await yt.findVideo(t) } catch {} }
       if (!id || id === '-') return null
       let start = 0

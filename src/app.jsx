@@ -14,6 +14,8 @@ import { Album, Playlist, Liked, ExportSheet } from './views/Collection.jsx'
 import { Artist } from './views/Artist.jsx'
 import { Explore, Genre } from './views/Explore.jsx'
 import { Settings } from './views/Settings.jsx'
+import { Gate } from './views/Gate.jsx'
+import { syncEnabled, isFamilyMember } from './lib/sync.js'
 
 const BlindTest = lazy(() => import('./views/BlindTest.jsx').then((m) => ({ default: m.BlindTest })))
 const Recap = lazy(() => import('./views/Recap.jsx').then((m) => ({ default: m.Recap })))
@@ -116,6 +118,8 @@ export function App() {
   useEffect(() => { setScroller(scroll.current) }, [])
   useEffect(() => { nowOpen.value = false }, [route.value.key])
   if (!ready.value) return <Loading />
+  // Réservé à la famille : sans compte membre (code d'accès), on ne voit que l'écran d'entrée.
+  if (syncEnabled && !isFamilyMember()) return <Gate />
   const r = route.value
   const View = VIEWS[r.name] || Home
   return (

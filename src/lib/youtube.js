@@ -2,6 +2,7 @@ import { signal } from '@preact/signals'
 import { YT_KEY } from '../config.js'
 import { settings, setSetting, upsertTrack, tracks } from './store.js'
 import { norm, isIOS } from './util.js'
+import { familyKey, sharedVideo, shareVideo } from './sync.js'
 
 /*
   Lecture intégrale via le lecteur YouTube intégré.
@@ -65,7 +66,8 @@ const A = () => slots[cur]
 const relays = () => slots.filter((s) => s !== A())
 const P = () => A().player
 
-export const ytKey = () => (settings.value.ytKey || YT_KEY || '').trim()
+// Ta propre clé si tu en as mis une (tes 100 recherches à toi), sinon celle de la famille.
+export const ytKey = () => (settings.value.ytKey || familyKey() || YT_KEY || '').trim()
 export const ytEnabled = () => !!ytKey() && settings.value.fullPlayback !== false
 export const ytShowVideo = () => !!settings.value.ytVideo
 
@@ -749,14 +751,30 @@ export async function findVideo(t) {
       if (r && usable(r) && (r.official || r.gap == null || r.gap <= 20)) { remember(t, { yt: cached, ytv: MATCH_V }); return cached }
     } catch { return cached }
   }
+  // Déjà trouvée par quelqu'un de la famille : gratuit, aucune recherche dépensée.
+  const sh = await sharedFind(t)
+  if (sh) return sh
   if (!ytKey()) return null
   // On garde aussi les bonnes versions suivantes : « Mauvaise version » passe à la suivante sans
   // nouvelle recherche. Les versions signalées ne sont plus jamais reprises.
   const bad = new Set(String(saved.ytBad || t.ytBad || '').split(',').filter(Boolean))
   const list = (await searchVideos(t)).filter((c) => usable(c) && !bad.has(c.id))
   const best = list[0]
-  remember(t, { yt: best ? best.id : '-', ytv: MATCH_V, ytAlt: list.slice(1, 5).map((c) => c.id).join(',') || undefined })
+  const alt = list.slice(1, 5).map((c) => c.id).join(',') || undefined
+  remember(t, { yt: best ? best.id : '-', ytv: MATCH_V, ytAlt: alt })
+  if (best) shareVideo(t.id, { yt: best.id, ytAlt: alt || '' })
   return best ? best.id : null
+}
+
+// La vidéo trouvée par un autre membre de la famille (sans rien dépenser), ou null.
+export async function sharedFind(t) {
+  if (t.src === 'youtube') return t.yt || null
+  const sh = await sharedVideo(t.id)
+  if (!sh?.yt || sh.yt === '-') return null
+  const bad = new Set(String((tracks.value[t.id] || t).ytBad || '').split(',').filter(Boolean))
+  if (bad.has(sh.yt)) return null
+  remember(t, { yt: sh.yt, ytv: MATCH_V, ytAlt: sh.ytAlt || undefined })
+  return sh.yt
 }
 
 // « Mauvaise version » : la vidéo en cours est écartée pour ce titre, on passe à la suivante gardée
@@ -770,6 +788,7 @@ export function reportBadVersion(t) {
   const alts = String(s.ytAlt || '').split(',').filter((x) => x && !bad.has(x))
   const next = alts[0] || null
   remember(t, { yt: next || undefined, ytv: next ? MATCH_V : undefined, ytPick: undefined, ytBad: [...bad].join(','), ytAlt: alts.slice(1).join(',') || undefined })
+  if (next) shareVideo(t.id, { yt: next, ytAlt: alts.slice(1).join(',') }) // la bonne version pour toute la famille
   return next
 }
 

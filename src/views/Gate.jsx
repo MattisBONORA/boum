@@ -1,0 +1,88 @@
+import { useState } from 'preact/hooks'
+import { family, user, signIn, signUp, signOut, resetPassword, joinFamily, createFamily } from '../lib/sync.js'
+import { APP_NAME } from '../config.js'
+
+/*
+  Écran d'entrée : Boum est réservé à la famille (15 personnes au plus).
+  1. Se connecter (ou créer son compte) avec son e-mail.
+  2. La première fois, entrer le code d'accès donné par l'organisateur.
+  Sans code, on ne peut rien faire : ni écouter en entier, ni voir les données.
+*/
+export function Gate() {
+  const st = family.value.state
+  if (st === 'unknown') return <div class="gate"><div class="spinner" style={{ width: 30, height: 30 }} /></div>
+  return (
+    <div class="gate">
+      <div class="gate-card">
+        <div class="gate-logo">{APP_NAME}</div>
+        {st === 'signedout' ? <Login /> : <Code />}
+      </div>
+    </div>
+  )
+}
+
+function Login() {
+  const [mode, setMode] = useState('in')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const submit = async (e) => {
+    e.preventDefault()
+    const f = e.target
+    setBusy(true); setMsg('')
+    try {
+      if (mode === 'in') await signIn(f.email.value, f.pass.value)
+      else await signUp(f.email.value, f.pass.value)
+    } catch (err) { setMsg(err.message) } finally { setBusy(false) }
+  }
+  const forgot = async (e) => {
+    const email = e.target.closest('form')?.email?.value
+    if (!email) { setMsg('Écris ton e-mail, puis touche « Mot de passe oublié »'); return }
+    try { await resetPassword(email); setMsg('E-mail envoyé pour choisir un nouveau mot de passe') } catch (err) { setMsg(err.message) }
+  }
+  return (
+    <form class="gate-form" onSubmit={submit}>
+      <p class="gate-text">Application privée, réservée à la famille. {mode === 'in' ? 'Connecte-toi.' : 'Crée ton compte : il te faudra ensuite le code d’accès.'}</p>
+      <input class="input" name="email" type="email" placeholder="E-mail" autocomplete="email" required />
+      <input class="input" name="pass" type="password" placeholder="Mot de passe" autocomplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={6} />
+      <button class="btn btn-fill" type="submit" disabled={busy}>{busy ? '…' : mode === 'in' ? 'Se connecter' : 'Créer mon compte'}</button>
+      {msg && <p class="gate-msg">{msg}</p>}
+      <div class="gate-links">
+        <button type="button" class="btn btn-plain btn-sm" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setMsg('') }}>{mode === 'in' ? 'Créer un compte' : 'J’ai déjà un compte'}</button>
+        {mode === 'in' && <button type="button" class="btn btn-plain btn-sm" onClick={forgot}>Mot de passe oublié</button>}
+      </div>
+    </form>
+  )
+}
+
+function Code() {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [first, setFirst] = useState(false)
+  const submit = async (e) => {
+    e.preventDefault()
+    const f = e.target
+    setBusy(true); setMsg('')
+    try {
+      if (first) await createFamily(f.code.value, f.name.value)
+      else await joinFamily(f.code.value, f.name.value)
+    } catch (err) { setMsg(err.message) } finally { setBusy(false) }
+  }
+  return (
+    <form class="gate-form" onSubmit={submit}>
+      <p class="gate-text">
+        {first
+          ? 'Tu crées la famille : choisis le code d’accès que tu donneras aux personnes de ton choix (tu pourras le changer dans Réglages).'
+          : 'Entre le code d’accès qu’on t’a donné. Sans lui, l’app reste fermée.'}
+      </p>
+      <p class="gate-who">Connecté : {user.value?.email}</p>
+      <input class="input" name="name" placeholder="Ton prénom" autocomplete="given-name" required />
+      <input class="input" name="code" placeholder="Code d’accès" autocomplete="off" required minLength={4} />
+      <button class="btn btn-fill" type="submit" disabled={busy}>{busy ? '…' : first ? 'Créer la famille' : 'Entrer'}</button>
+      {msg && <p class="gate-msg">{msg}</p>}
+      <div class="gate-links">
+        <button type="button" class="btn btn-plain btn-sm" onClick={() => signOut()}>Changer de compte</button>
+        <button type="button" class="btn btn-plain btn-sm dim2" onClick={() => { setFirst(!first); setMsg('') }}>{first ? 'J’ai un code' : 'Je suis l’organisateur'}</button>
+      </div>
+    </form>
+  )
+}

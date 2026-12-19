@@ -230,3 +230,15 @@
 .search-tabs .segmented button, .search-tabs [role=tab] { white-space: nowrap; }
 .search-tabs { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
 .search-tabs::-webkit-scrollbar { display: none; }
+
+/* ---------- Écran d'entrée (famille) ---------- */
+.gate { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: radial-gradient(120% 80% at 50% 0%, rgba(var(--accent-rgb), 0.25), #000 70%); z-index: 500; }
+.gate-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 16px; }
+.gate-logo { font: 800 40px/1 var(--font-d); letter-spacing: -0.03em; text-align: center; background: linear-gradient(135deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.gate-form { display: flex; flex-direction: column; gap: 10px; }
+.gate-text { font-size: 14px; color: rgba(255, 255, 255, 0.75); line-height: 1.45; text-align: center; margin: 0 0 4px; }
+.gate-who { font-size: 12.5px; color: rgba(255, 255, 255, 0.5); text-align: center; margin: 0; }
+.gate-msg { font-size: 13px; color: #ff6961; text-align: center; margin: 2px 0 0; }
+.gate-links { display: flex; justify-content: space-between; gap: 8px; }
+.fam-members { display: flex; flex-direction: column; gap: 6px; }
+.fam-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; }

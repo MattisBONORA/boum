@@ -11,6 +11,16 @@ export const syncState = signal(syncEnabled ? 'loading' : 'off') // off | loadin
 export const lastSync = signal(0)
 export const syncError = signal('')
 
+// ---------- Famille (accès sur invitation) ----------
+// state : 'unknown' (on vérifie) | 'signedout' | 'none' (compte sans adhésion) | 'member' | 'admin'
+// Le dernier compte membre de cet appareil est retenu : l'app s'ouvre tout de suite, même hors ligne.
+const MEMBER_KEY = 'boum-member'
+const cachedMember = localStorage.getItem(MEMBER_KEY) || ''
+export const family = signal({ state: syncEnabled ? (cachedMember ? 'member' : 'unknown') : 'member', size: 0, admin: '', ytKey: '' })
+export const familyKey = () => family.value.ytKey || ''
+export const isFamilyMember = () => family.value.state === 'member' || family.value.state === 'admin'
+let unsubFam = null
+
 let fb = null, auth = null, fs = null, unsubSnap = null, unsubChange = null, uidCur = null
 
 async function load() {
@@ -32,14 +42,106 @@ export async function initSync() {
     const { authM } = await load()
     authM.onAuthStateChanged(auth, (u) => {
       user.value = u ? { uid: u.uid, email: u.email } : null
-      if (u) start(u.uid)
-      else { stop(); syncState.value = 'signedout' }
+      if (u) checkFamily(u)
+      else {
+        stop()
+        unsubFam?.(); unsubFam = null
+        syncState.value = 'signedout'
+        localStorage.removeItem(MEMBER_KEY)
+        family.value = { ...family.value, state: 'signedout' }
+      }
     })
   } catch (e) {
     console.error(e)
     syncState.value = 'error'
     syncError.value = 'Service de compte injoignable'
   }
+}
+
+// Fait-il partie de la famille ? Si oui : synchro + écoute des infos de la famille (clé YouTube…).
+async function checkFamily(u) {
+  const { fsM } = fb
+  let member = false
+  try { member = (await fsM.getDoc(fsM.doc(fs, 'family', 'main', 'members', u.uid))).exists() } catch (e) { member = false }
+  if (!member) {
+    localStorage.removeItem(MEMBER_KEY)
+    family.value = { ...family.value, state: 'none' }
+    syncState.value = 'idle'
+    return
+  }
+  localStorage.setItem(MEMBER_KEY, u.uid)
+  unsubFam?.()
+  unsubFam = fsM.onSnapshot(fsM.doc(fs, 'family', 'main'), (d) => {
+    const v = d.data() || {}
+    family.value = { state: v.admin === u.uid ? 'admin' : 'member', size: v.size || 0, admin: v.admin || '', ytKey: v.ytKey || '' }
+  }, () => { family.value = { ...family.value, state: 'member' } })
+  start(u.uid)
+}
+
+const famErr = (e) => new Error(e?.code === 'permission-denied' ? 'Code incorrect, ou famille complète (15 personnes)' : 'Impossible pour le moment, réessaie')
+
+// Entrer dans la famille avec le code d'accès.
+export async function joinFamily(code, name) {
+  const { fsM } = await load()
+  const u = auth.currentUser
+  if (!u) throw new Error('Connecte-toi d’abord')
+  const b = fsM.writeBatch(fs)
+  b.set(fsM.doc(fs, 'family', 'main', 'members', u.uid), { code: String(code).trim(), email: u.email || '', name: (name || '').trim(), joined: Date.now() })
+  b.update(fsM.doc(fs, 'family', 'main'), { size: fsM.increment(1) })
+  try { await b.commit() } catch (e) { throw famErr(e) }
+  await checkFamily(u)
+}
+
+// Première fois seulement : l'organisateur crée la famille et son code.
+export async function createFamily(code, name) {
+  const { fsM } = await load()
+  const u = auth.currentUser
+  if (!u) throw new Error('Connecte-toi d’abord')
+  try {
+    await fsM.setDoc(fsM.doc(fs, 'family', 'main'), { admin: u.uid, size: 0, ytKey: '' })
+    await fsM.setDoc(fsM.doc(fs, 'family', 'main', 'secret', 'code'), { code: String(code).trim() })
+    await fsM.setDoc(fsM.doc(fs, 'family', 'main', 'members', u.uid), { email: u.email || '', name: (name || '').trim(), joined: Date.now(), admin: true })
+  } catch (e) { throw new Error(e?.code === 'permission-denied' ? 'La famille existe déjà : demande le code à son organisateur' : 'Impossible pour le moment') }
+  await checkFamily(u)
+}
+
+// Organisateur : changer le code, la clé YouTube commune, voir et retirer des membres.
+export async function setFamilyCode(code) {
+  const { fsM } = await load()
+  await fsM.setDoc(fsM.doc(fs, 'family', 'main', 'secret', 'code'), { code: String(code).trim() })
+}
+export async function getFamilyCode() {
+  const { fsM } = await load()
+  return (await fsM.getDoc(fsM.doc(fs, 'family', 'main', 'secret', 'code'))).data()?.code || ''
+}
+export async function setFamilyKey(key) {
+  const { fsM } = await load()
+  await fsM.updateDoc(fsM.doc(fs, 'family', 'main'), { ytKey: String(key).trim() })
+}
+export async function listMembers() {
+  const { fsM } = await load()
+  const s = await fsM.getDocs(fsM.collection(fs, 'family', 'main', 'members'))
+  return s.docs.map((d) => ({ uid: d.id, ...d.data(), code: undefined })).sort((a, b) => (a.joined || 0) - (b.joined || 0))
+}
+export async function removeMember(uid) {
+  const { fsM } = await load()
+  const b = fsM.writeBatch(fs)
+  b.delete(fsM.doc(fs, 'family', 'main', 'members', uid))
+  b.update(fsM.doc(fs, 'family', 'main'), { size: fsM.increment(-1) })
+  await b.commit()
+}
+
+// Vidéos trouvées, partagées avec toute la famille : un titre n'est cherché qu'une fois pour tous.
+const vid = (trackId) => String(trackId).replace(/\//g, '∕')
+export async function sharedVideo(trackId) {
+  if (!isFamilyMember() || !auth?.currentUser) return null
+  const { fsM } = fb
+  try { return (await fsM.getDoc(fsM.doc(fs, 'family', 'main', 'videos', vid(trackId)))).data() || null } catch { return null }
+}
+export function shareVideo(trackId, data) {
+  if (!isFamilyMember() || !auth?.currentUser) return
+  const { fsM } = fb
+  fsM.setDoc(fsM.doc(fs, 'family', 'main', 'videos', vid(trackId)), { ...data, at: Date.now() }, { merge: true }).catch(() => {})
 }
 
 function start(uid) {
