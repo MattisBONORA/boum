@@ -101,7 +101,7 @@ export function Playlist() {
         { icon: 'pencil-simple', label: 'Renommer', run: edit },
         { icon: 'quotes', label: 'Modifier la description', run: editDesc },
         !p.shared && isFamilyMember() && { icon: 'users', label: 'Partager avec la famille', run: () => { const nid = sharePlaylist(p.id, myName()); if (nid) { toast('Playlist partagée avec la famille', { icon: 'check-circle-fill' }); go('playlist/' + nid) } } },
-        list.some(canDownload) && { icon: 'arrow-circle-down', label: 'Télécharger les titres Audius', run: () => downloadMany(list) },
+        list.some(canDownload) && { icon: 'arrow-circle-down', label: `Disponible hors connexion (${list.filter(canDownload).length} titre${list.filter(canDownload).length > 1 ? 's' : ''})`, run: () => { downloadMany(list); if (list.some((t) => !canDownload(t) && t.src !== 'local')) toast('Les titres qui passent par YouTube ne peuvent pas être enregistrés : seuls ceux de musique libre le sont') } },
         { icon: 'export', label: 'Exporter vers Spotify, Apple Music…', run: () => exportPlaylist(p.name, list) },
         { icon: 'lightning', label: 'Blind test avec cette playlist', run: () => go('blindtest?source=playlist:' + p.id) },
         { sep: true },

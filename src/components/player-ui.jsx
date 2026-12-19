@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
 import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
-import { openTrackMenu, reportBad } from './menus.jsx'
+import { openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
-  waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly
+  waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly, sleepAt, setSleep
 } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
@@ -77,6 +77,26 @@ const nxTip = () => {
   const n = readyAhead.value
   if (n > 1) return `Suivant · ${n} titres prêts d’avance : tu peux passer ${n} fois sans pub.`
   return nextAd.value ? 'Suivant · ' + NX_TIP[nextAd.value] : undefined
+}
+
+// Minuteur de sommeil : la musique s'arrête toute seule.
+function SleepBtn() {
+  const [, tick] = useState(0)
+  useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 20000); return () => clearInterval(i) }, [])
+  const s = sleepAt.value
+  const left = s > 0 ? Math.max(1, Math.round((s - Date.now()) / 60e3)) : 0
+  const open = (e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    menu.value = {
+      x: r.left, y: r.top, head: { title: 'Minuteur de sommeil', sub: s ? (s === -1 ? 'À la fin du titre' : `Arrêt dans ${left} min`) : 'La musique s’arrête toute seule' },
+      items: [
+        ...[15, 30, 45, 60, 90].map((m) => ({ icon: 'moon', label: `Dans ${m} min`, run: () => setSleep(m) })),
+        { icon: 'moon-stars', label: 'À la fin du titre', run: () => setSleep('end') },
+        s ? { icon: 'x', label: 'Annuler le minuteur', run: () => setSleep(0) } : null
+      ].filter(Boolean)
+    }
+  }
+  return <IconBtn icon={s ? 'moon-stars' : 'moon'} size={22} label="Minuteur de sommeil" active={!!s} badge={s > 0 ? left + '’' : s === -1 ? 'fin' : null} onClick={open} />
 }
 
 function NextAdPill() {
@@ -393,6 +413,7 @@ export function NowPlaying() {
             <div class="np-bottom">
               <IconBtn icon={pnl === 'lyrics' ? 'quotes-fill' : 'quotes'} size={22} label="Paroles" active={pnl === 'lyrics'} onClick={() => (panel.value = pnl === 'lyrics' ? null : 'lyrics')} />
               <NextAdPill />
+              <SleepBtn />
               <IconBtn icon={pnl === 'queue' ? 'queue-fill' : 'queue'} size={22} label="File d’attente" active={pnl === 'queue'} onClick={() => (panel.value = pnl === 'queue' ? null : 'queue')} />
             </div>
           </div>

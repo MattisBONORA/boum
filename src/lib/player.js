@@ -307,7 +307,7 @@ posTimer = setInterval(() => {
   const cur = current.value
   if (cur && playing.value && pos.value >= PREP_AFTER && prepStage !== cur.id) { prepStage = cur.id; schedulePrep() }
   // Fondu enchaîné vers le titre suivant s'il est prêt (au lieu d'un silence à la fin).
-  if (cur && playing.value && !cover && dur.value > 40 && pos.value >= dur.value - 1.2 && endingFor !== cur.id && repeat.value !== 'one') {
+  if (cur && playing.value && !cover && dur.value > 40 && pos.value >= dur.value - 1.2 && endingFor !== cur.id && repeat.value !== 'one' && sleepAt.value !== -1) {
     const n = nextTrack.value
     if (n && goesToYt(n) && isReady(n)) { endingFor = cur.id; next() }
   }
@@ -326,6 +326,7 @@ function skipGaps() {
         endingFor = current.value?.id
         const n = nextTrack.value
         if (repeat.value === 'one') { endingFor = null; seek(0); return } // « Répéter 1 » : on reboucle
+        if (sleepAt.value === -1) { trackEnded(); return } // minuteur « fin du titre »
         n && goesToYt(n) && isReady(n) ? next() : next(true)
       }
       else seek(b)
@@ -562,9 +563,22 @@ function checkPending() {
   if (ready || Date.now() - pending.since > WAIT_MAX || !audible()) load(true, 0, { fade: ready && audible() })
 }
 
+// ---------- Minuteur de sommeil ----------
+// sleepAt : heure d'arrêt (ms), -1 = à la fin du titre en cours, 0 = pas de minuteur.
+export const sleepAt = signal(0)
+let sleepTm = null
+export function setSleep(min) {
+  clearTimeout(sleepTm)
+  if (!min) { sleepAt.value = 0; return }
+  if (min === 'end') { sleepAt.value = -1; return }
+  sleepAt.value = Date.now() + min * 60e3
+  sleepTm = setTimeout(() => { sleepAt.value = 0; pause(); toast('Minuteur : bonne nuit, la musique est en pause', { icon: 'moon' }) }, min * 60e3)
+}
+
 // Le titre en cours est fini (ou on attendait le suivant et l'ancien s'est arrêté).
 function trackEnded() {
   if (stale) return // l'ancien titre finit pendant qu'on charge le nouveau : rien à faire
+  if (sleepAt.value === -1) { sleepAt.value = 0; flushListen(); pause(); toast('Minuteur : bonne nuit, la musique est en pause', { icon: 'moon' }); return }
   if (pending) { load(true); return }
   next(true)
 }
