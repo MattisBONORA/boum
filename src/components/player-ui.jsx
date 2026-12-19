@@ -3,7 +3,7 @@ import { signal } from '@preact/signals'
 import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
 import { openTrackMenu } from './menus.jsx'
 import {
-  current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi,
+  current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext
 } from '../lib/player.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
@@ -56,6 +56,22 @@ function ModePill() {
   return <span class={`mode-pill ${full ? 'full' : ''}`}>{modeLabel.value}</span>
 }
 
+// Si tu passes au titre suivant maintenant, y aura-t-il une pub ?
+const NX_LABEL = { ok: 'Suivant sans pub', prep: 'Suivant en préparation…', risk: 'Suivant : pub possible' }
+const NX_TIP = {
+  ok: 'Le titre suivant démarrera tout de suite, sans pub.',
+  prep: 'Le titre suivant se prépare en coulisses (sa pub éventuelle passe sans le son). Encore quelques secondes.',
+  risk: 'Le titre suivant n’est pas encore prêt : si tu passes maintenant, une pub peut tomber (cachée par l’extrait).'
+}
+const nxCls = () => (nextAd.value ? ' nx nx-' + nextAd.value : '')
+const nxTip = () => (nextAd.value ? 'Suivant · ' + NX_TIP[nextAd.value] : undefined)
+
+function NextAdPill() {
+  const s = nextAd.value
+  if (!s) return null
+  return <span class={`nx-pill nx-${s}`} title={NX_TIP[s]}><i />{NX_LABEL[s]}</span>
+}
+
 function PlayBtn({ size = 28, cls = '' }) {
   return (
     <button class={`icon-btn play-btn ${cls}`} onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'} disabled={!current.value}>
@@ -73,7 +89,7 @@ export function TopBar() {
         <IconBtn icon="shuffle" size={18} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} />
         <IconBtn icon="skip-back-fill" size={22} label="Précédent" onClick={prev} disabled={!t} />
         <PlayBtn size={30} cls="big" />
-        <IconBtn icon="skip-forward-fill" size={22} label="Suivant" onClick={() => next()} disabled={!t} />
+        <IconBtn icon="skip-forward-fill" size={22} label="Suivant" tip={nxTip()} class={nxCls()} onClick={() => next()} disabled={!t} />
         <IconBtn icon={repeat.value === 'one' ? 'repeat-once' : 'repeat'} size={18} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} />
       </div>
       <div class="tb-lcd">
@@ -127,7 +143,7 @@ export function MiniPlayer() {
       </div>
       <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex' }}>
         <PlayBtn size={26} />
-        <IconBtn icon="skip-forward-fill" size={24} label="Suivant" onClick={() => next()} />
+        <IconBtn icon="skip-forward-fill" size={24} label="Suivant" tip={nxTip()} class={nxCls()} onClick={() => next()} />
       </div>
       <div class="mini-prog"><i style={{ width: pct + '%' }} /></div>
     </div>
@@ -283,12 +299,13 @@ export function NowPlaying() {
               <button class="np-play" onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'}>
                 <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={50} />
               </button>
-              <IconBtn icon="skip-forward-fill" size={38} label="Suivant" onClick={() => next()} class="np-skip" />
+              <IconBtn icon="skip-forward-fill" size={38} label="Suivant" tip={nxTip()} onClick={() => next()} class={'np-skip' + nxCls()} />
               <IconBtn icon={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={20} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} class="np-side" />
             </div>
             {!mobile && <div class="np-vol"><Volume /></div>}
             <div class="np-bottom">
               <IconBtn icon={pnl === 'lyrics' ? 'quotes-fill' : 'quotes'} size={22} label="Paroles" active={pnl === 'lyrics'} onClick={() => (panel.value = pnl === 'lyrics' ? null : 'lyrics')} />
+              <NextAdPill />
               <IconBtn icon={pnl === 'queue' ? 'queue-fill' : 'queue'} size={22} label="File d’attente" active={pnl === 'queue'} onClick={() => (panel.value = pnl === 'queue' ? null : 'queue')} />
             </div>
           </div>

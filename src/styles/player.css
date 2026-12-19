@@ -150,3 +150,22 @@
 .yt-host.tap .yt-cap::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .25); animation: pulse 1.4s infinite; }
 @media (max-width: 899px) { .yt-host.tap { bottom: calc(var(--tabbar-h) + var(--mini-h) + 64px + env(safe-area-inset-bottom)); } }
 @keyframes pulse { 50% { transform: scale(1.35); opacity: .7; } }
+
+/* ---------- Indicateur « suivant sans pub » ----------
+   Pastille sur chaque bouton Suivant, étiquette en bas du grand lecteur.
+   Vert : le suivant démarre sans pub. Orange : il se prépare. Rouge : pas encore prêt, pub possible. */
+.icon-btn.nx { position: relative; }
+.icon-btn.nx::after {
+  content: ''; position: absolute; top: 15%; right: 11%; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--nx); pointer-events: none; transition: background 0.3s;
+}
+.nx-ok { --nx: #30d158; }
+.nx-prep { --nx: #ff9f0a; }
+.nx-risk { --nx: #ff453a; }
+.icon-btn.nx-prep::after, .nx-pill.nx-prep i { animation: nxPulse 1.1s ease-in-out infinite; }
+@keyframes nxPulse { 50% { opacity: 0.3; } }
+.nx-pill {
+  display: inline-flex; align-items: center; gap: 7px; align-self: center; padding: 6px 12px; border-radius: 20px;
+  font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.1); white-space: nowrap;
+}
+.nx-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--nx); transition: background 0.3s; }

@@ -24,6 +24,7 @@ export const ytWarming = signal(false) // le lecteur de relais prépare le titre
 export const ytSkip = signal(false) // pub longue : on montre le bouton « Ignorer » de YouTube
 // Extension « passe-pubs » (ordinateur) : date de la dernière fois qu'on l'a vue, '' si jamais.
 export const ytExt = signal(localStorage.getItem('boum-ext') || '')
+export const ytNext = signal(null) // relais : { id, state } du titre suivant préparé (indicateur « suivant sans pub »)
 let extActive = false // vue pendant cette session : elle passe les pubs elle-même
 let extLast = ''
 addEventListener('message', (e) => {
@@ -271,6 +272,8 @@ function startMonitor() {
 function syncWarming() {
   const w = B().warm
   ytWarming.value = !!w && (w.state === 'loading' || w.state === 'ad')
+  const n = ytNext.value
+  if ((n?.id || '') + (n?.state || '') !== (w?.id || '') + (w?.state || '')) ytNext.value = w ? { id: w.id, state: w.state } : null
 }
 
 function warmTick() {
@@ -465,43 +468,114 @@ ytVisible.subscribe((v) => { if (v) ensureHost(); if (host) follow() })
 ytWarming.subscribe((v) => { if (v) ensureHost(); if (host) follow() })
 
 // ---- Recherche du clip correspondant à un titre ----
-const BAD = /\b(live|cover|karaok|remix|sped up|slowed|nightcore|reaction|tutorial|instrumental|8d|lyrics? video|clip officiel extended|fan made)\b/i
+// Version de la façon de choisir : un titre choisi par une version plus ancienne est revérifié une fois.
+const MATCH_V = 2
+// Ce qui trahit une autre version que l'originale : live, reprise, remix, accéléré… et les fausses
+// « exclus » ou versions IA que des fans publient au nom de l'artiste.
+const BAD = /\b(live|cover|reprise|karaok\w*|remix|sped ?up|slowed|reverb|nightcore|reaction|tutorial|instrumental|8d|lyrics? video|fan ?made|type beat|exclu\w*|in[eé]dits?|unreleased|leak\w*|snippet|mashup|ai|ia)\b/i
+const FAN_CH = /\b(fans?|fanpage|lyrics?|paroles|edits?|nightcore|sped|ai|ia|unofficial|non officiel)\b/i
+const unesc = (s = '') => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+const isoSec = (s = '') => { const m = s.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0 }
+
+async function api(path, params) {
+  const u = new URL('https://www.googleapis.com/youtube/v3/' + path)
+  Object.entries({ ...params, key: ytKey() }).forEach(([k, v]) => u.searchParams.set(k, v))
+  const r = await fetch(u)
+  if (r.ok) return r.json()
+  const err = await r.json().catch(() => ({}))
+  throw new Error(err?.error?.errors?.[0]?.reason === 'quotaExceeded' ? 'Quota YouTube du jour atteint' : 'Recherche YouTube impossible')
+}
+
+// Durée, contenu sous licence et pays bloqués de quelques vidéos (1 unité de quota).
+async function details(ids) {
+  const r = await api('videos', { part: 'snippet,contentDetails', id: ids.join(',') })
+  const out = {}
+  for (const v of r.items || []) {
+    const rr = v.contentDetails?.regionRestriction
+    out[v.id] = {
+      id: v.id, title: v.snippet?.title || '', channel: v.snippet?.channelTitle || '',
+      dur: isoSec(v.contentDetails?.duration), licensed: !!v.contentDetails?.licensedContent,
+      blocked: !!(rr && (rr.blocked?.includes('FR') || (rr.allowed && !rr.allowed.includes('FR'))))
+    }
+  }
+  return out
+}
+
+// Note d'une vidéo pour un titre : la version studio officielle gagne, les fausses versions perdent.
+function rate(c, t, i = 0) {
+  const want = norm(t.title), artist = norm(String(t.artist || '').split(',')[0])
+  const vt = norm(c.title)
+  const topic = / - Topic$/.test(c.channel)
+  const ch = norm(c.channel.replace(/ - Topic$/, '').replace(/\s*vevo$/i, ''))
+  const official = !!artist && (ch === artist || ch.replace(/ /g, '') === artist.replace(/ /g, '') || ch === artist + ' officiel' || ch === artist + ' official')
+  const fake = (!BAD.test(`${t.title} ${t.version || ''}`) && BAD.test(c.title)) || (!official && FAN_CH.test(c.channel))
+  const exp = t.duration || 0
+  const gap = exp && c.dur ? Math.abs(c.dur - exp) : null
+  let s = -i * 2
+  // Le titre doit s'y retrouver (tous ses mots, ou presque) : sinon c'est un autre morceau.
+  const words = want.split(' ').filter(Boolean), have = new Set(vt.split(' '))
+  const titleOk = !!want && (vt.includes(want) || words.filter((w) => have.has(w)).length >= Math.max(1, Math.ceil(words.length * 0.8)))
+  if (titleOk) s += 30
+  if (artist && vt.includes(artist)) s += 8
+  if (official) s += topic ? 45 : 30 // « Artiste - Topic » : la version studio, sans intro de clip
+  else if (/vevo/i.test(c.channel)) s += 10
+  else if (artist && ch.includes(artist)) s -= 20 // au nom de l'artiste sans être sa chaîne : souvent des fans
+  if (c.licensed) s += 12 // vidéo gérée par une maison de disques
+  if (/official audio|audio officiel/i.test(c.title)) s += 14
+  else if (/official (music )?video|clip officiel/i.test(c.title)) s += 6
+  if (gap != null) s += gap <= 2 ? 30 : gap <= 6 ? 18 : gap <= 15 ? 4 : gap <= 60 ? -12 : -30
+  if (fake) s -= 60
+  return { ...c, s, fake, official, titleOk, durOk: gap != null && gap <= 3, gap }
+}
+const usable = (c) => !c.fake && !c.blocked && c.titleOk
+
+// Les vidéos candidates pour un titre, de la meilleure à la moins bonne (recherche : 100 unités).
+export async function searchVideos(t) {
+  if (!ytKey()) throw new Error('Ajoute ta clé YouTube dans Réglages')
+  const q = `${String(t.artist || '').split(',')[0]} ${t.title}`
+  const r = await api('search', { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' })
+  const items = (r.items || []).filter((it) => it.id?.videoId)
+  let det = {}
+  try { det = await details(items.map((it) => it.id.videoId)) } catch {}
+  return items
+    .map((it, i) => rate(det[it.id.videoId] || { id: it.id.videoId, title: unesc(it.snippet.title), channel: unesc(it.snippet.channelTitle) }, t, i))
+    .filter((c) => !c.blocked)
+    .sort((a, b) => b.s - a.s)
+}
+
+function remember(t, patch) {
+  patchTrack(t.id, patch)
+  Object.assign(t, patch)
+}
+
+// Vidéo déjà choisie et vérifiée pour ce titre (sans réseau), sinon null.
+export function knownVideo(t) {
+  if (t.src === 'youtube') return t.yt || null
+  const s = tracks.value[t.id] || {}
+  const id = s.yt || t.yt
+  if (!id || id === '-') return null
+  return s.ytPick || t.ytPick || (s.ytv || t.ytv || 0) >= MATCH_V ? id : null
+}
+
+// Choix fait à la main (menu « Changer de version ») : on ne le remet plus jamais en cause.
+export function pickVideo(t, id) { remember(t, { yt: id, ytPick: 1, ytv: MATCH_V }) }
 
 export async function findVideo(t) {
-  const cached = tracks.value[t.id]?.yt || t.yt
-  if (cached) return cached
-  const key = ytKey()
-  if (!key) return null
-  const q = `${t.artist.split(',')[0]} ${t.title}`
-  const u = new URL('https://www.googleapis.com/youtube/v3/search')
-  Object.entries({ part: 'snippet', type: 'video', maxResults: '8', q, key, videoEmbeddable: 'true', videoCategoryId: '10', regionCode: 'FR' })
-    .forEach(([k, v]) => u.searchParams.set(k, v))
-  const r = await fetch(u)
-  if (!r.ok) {
-    const err = await r.json().catch(() => ({}))
-    throw new Error(err?.error?.errors?.[0]?.reason === 'quotaExceeded' ? 'Quota YouTube du jour atteint' : 'Recherche YouTube impossible')
+  if (t.src === 'youtube') return t.yt || null
+  const saved = tracks.value[t.id] || {}
+  const cached = saved.yt || t.yt
+  if (cached === '-') return null // aucune bonne vidéo la dernière fois : l'extrait joue à la place
+  if (cached && (saved.ytPick || t.ytPick || (saved.ytv || t.ytv || 0) >= MATCH_V || !ytKey())) return cached
+  if (cached) {
+    // Choisi par l'ancienne méthode : on le revérifie une fois (1 unité) et on le garde s'il est bon.
+    try {
+      const c = (await details([cached]))[cached]
+      const r = c && rate(c, t)
+      if (r && usable(r) && (r.official || r.gap == null || r.gap <= 20)) { remember(t, { yt: cached, ytv: MATCH_V }); return cached }
+    } catch { return cached }
   }
-  const items = (await r.json()).items || []
-  const title = norm(t.title), artist = norm(t.artist.split(',')[0])
-  const allowBad = BAD.test(t.title + ' ' + (t.version || ''))
-  let best = null, bestScore = -1e9
-  items.forEach((it, i) => {
-    const s = it.snippet
-    const vt = norm(s.title), ch = s.channelTitle || ''
-    let score = -i * 2
-    if (vt.includes(title)) score += 30
-    if (vt.includes(artist) || norm(ch).includes(artist)) score += 20
-    // Les « Artiste - Topic » sont les versions audio officielles : son studio, pas d'intro de clip.
-    if (/ - Topic$/.test(ch)) score += 28
-    if (/vevo/i.test(ch)) score += 10
-    if (/official audio|audio officiel/i.test(s.title)) score += 14
-    else if (/official (music video|video)|clip officiel/i.test(s.title)) score += 6
-    if (!allowBad && BAD.test(s.title)) score -= 40
-    if (score > bestScore) { bestScore = score; best = it }
-  })
-  if (!best) return null
-  const id = best.id.videoId
-  patchTrack(t.id, { yt: id })
-  t.yt = id
-  return id
+  if (!ytKey()) return null
+  const best = (await searchVideos(t)).find(usable)
+  remember(t, { yt: best ? best.id : '-', ytv: MATCH_V })
+  return best ? best.id : null
 }

@@ -284,12 +284,28 @@ posTimer = setInterval(() => {
 const PREP_AFTER = 6
 let prepFor = null
 
-function upcoming() {
+const nextTrack = computed(() => {
   if (repeat.value === 'one') return null // la boucle relance le même lecteur
   if (qi.value < queue.value.length - 1) return queue.value[qi.value + 1]
   if (repeat.value === 'all') return queue.value[0] || null
   return null
-}
+})
+const upcoming = () => nextTrack.value
+
+// Indicateur « suivant sans pub » : si tu passes au titre suivant maintenant…
+// 'ok' : il démarre tout de suite, sans pub (préparé en coulisses, ou pas sur YouTube) ;
+// 'prep' : il est en préparation (sa pub éventuelle passe en coulisses) ;
+// 'risk' : pas encore préparé, une pub peut tomber (cachée par l'extrait).
+export const nextAd = computed(() => {
+  const n = nextTrack.value
+  if (!n || !current.value) return null
+  if (!goesToYt(n)) return yt.ytEnabled() ? 'ok' : null
+  const id = n.src === 'youtube' ? n.yt : tracks.value[n.id]?.yt || n.yt
+  if (id === '-') return 'ok' // pas de bonne vidéo : ce sera l'extrait, sans pub
+  const w = yt.ytNext.value
+  if (!id || !w || w.id !== id) return 'risk'
+  return w.state === 'ready' ? 'ok' : w.state === 'failed' ? 'risk' : 'prep'
+})
 
 // Ce titre passera-t-il par YouTube ? (même ordre de choix que resolve)
 function goesToYt(t) {
@@ -372,6 +388,9 @@ export async function next(auto = false) {
   }
   if (auto) { flushListen(); pause(); seek(0) }
 }
+
+// Relance le titre en cours depuis le début (après un changement de version).
+export function replay() { if (current.value) load(true, 0) }
 
 export function prev() {
   if (pos.value > 4 || qi.value <= 0) { seek(0); return }
@@ -513,7 +532,7 @@ export async function initPlayer() {
     // Sa vidéo est déjà connue : on la prépare tout de suite, pub comprise, pour que
     // « Lecture » démarre le morceau directement.
     const t = current.value
-    const id = t && (tracks.value[t.id]?.yt || t.yt)
+    const id = t && yt.knownVideo(t)
     if (id && goesToYt(t)) setTimeout(() => { if (!playing.value && current.value === t) { prepFor = 'start>' + t.id; yt.ytPrepare(id, t.duration) } }, 2500)
   }
   addEventListener('pagehide', () => flushListen())

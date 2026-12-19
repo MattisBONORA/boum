@@ -6,7 +6,7 @@ export function platformLinks(t) {
     { id: 'apple', name: 'Apple Music', icon: 'apple-logo', url: `https://music.apple.com/fr/search?term=${q(t)}`, resolve: () => appleLink(t) },
     { id: 'spotify', name: 'Spotify', icon: 'spotify-logo', url: `https://open.spotify.com/search/${q(t)}` },
     { id: 'deezer', name: 'Deezer', icon: 'waveform', url: t.src === 'deezer' && t.link ? t.link : `https://www.deezer.com/search/${q(t)}` },
-    { id: 'youtube', name: 'YouTube Music', icon: 'youtube-logo', url: t.yt ? `https://music.youtube.com/watch?v=${t.yt}` : `https://music.youtube.com/search?q=${q(t)}` },
+    { id: 'youtube', name: 'YouTube Music', icon: 'youtube-logo', url: t.yt && t.yt !== '-' ? `https://music.youtube.com/watch?v=${t.yt}` : `https://music.youtube.com/search?q=${q(t)}` },
     { id: 'soundcloud', name: 'SoundCloud', icon: 'soundcloud-logo', url: t.src === 'soundcloud' && t.link ? t.link : `https://soundcloud.com/search?q=${q(t)}` }
   ]
 }

@@ -3,14 +3,15 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast } from './toast.js'
 import { go, href } from '../lib/router.js'
-import { playNext, addToQueue, playList, removeFromQueue } from '../lib/player.js'
+import { playNext, addToQueue, playList, removeFromQueue, current, replay } from '../lib/player.js'
+import { ytEnabled, searchVideos, pickVideo } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
-  removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists
+  removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists, tracks
 } from '../lib/store.js'
 import { canDownload, download, removeDownload } from '../lib/downloads.js'
-import { platformLinks } from '../lib/sources/links.js'
-import { isMobile } from '../lib/util.js'
+import { platformLinks, parseLink } from '../lib/sources/links.js'
+import { isMobile, fmtTime } from '../lib/util.js'
 
 export const menu = signal(null)
 export const sheet = signal(null)
@@ -39,6 +40,7 @@ export function openTrackMenu(e, t, ctx = {}) {
     t.albumId?.startsWith('dz:') && { icon: 'vinyl-record', label: 'Aller à l’album', run: () => go('album/' + t.albumId) },
     t.artistId && !t.artistId.startsWith('lib:') && { icon: 'user', label: 'Aller à l’artiste', run: () => go('artist/' + t.artistId) },
     { icon: 'arrow-square-out', label: 'Ouvrir dans…', run: () => openSheet('openIn', { track: t }) },
+    ytEnabled() && !['local', 'audius', 'youtube'].includes(t.src) && { icon: 'youtube-logo', label: 'Changer de version…', run: () => openSheet('ytPick', { track: t }) },
     { icon: 'share-network', label: 'Partager', run: () => shareTrack(t) }
   ].filter(Boolean)
   menu.value = { x: e?.clientX ?? innerWidth / 2, y: e?.clientY ?? innerHeight / 2, head: { art: t.artwork, title: t.title, sub: t.artist }, items }
@@ -204,7 +206,64 @@ function Confirm({ title, text, ok = 'OK', danger, onOk }) {
   )
 }
 
-const SHEETS = { addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm }
+// Mauvaise version (fausse « exclu », version IA, live…) : on choisit la bonne vidéo YouTube,
+// ou on colle un lien. Le choix est gardé et synchronisé.
+function YtPick({ track: t }) {
+  const [list, setList] = useState(null)
+  const [err, setErr] = useState('')
+  const [link, setLink] = useState('')
+  const cur = tracks.value[t.id]?.yt || t.yt
+  useEffect(() => { searchVideos(t).then(setList).catch((e) => { setErr(e.message); setList([]) }) }, [])
+  const choose = (id) => {
+    pickVideo(t, id)
+    closeSheet()
+    toast('Version changée', { icon: 'check-circle-fill' })
+    if (current.value?.id === t.id) replay()
+  }
+  const paste = (e) => {
+    e.preventDefault()
+    const l = parseLink(link.trim())
+    if (l?.type === 'youtube') choose(l.id)
+    else toast('Ce n’est pas un lien YouTube')
+  }
+  return (
+    <>
+      <h3 class="sheet-title">Choisir la version</h3>
+      <div class="sheet-track"><Artwork src={t.artwork} size={56} /><div><div class="b ellipsis">{t.title}</div><div class="dim ellipsis">{t.artist}{t.duration ? ' · ' + fmtTime(t.duration) : ''}</div></div></div>
+      {list === null
+        ? <div class="yt-pick-wait"><div class="spinner" /></div>
+        : (
+          <div class="pl-pick-list yt-pick-list">
+            {err && <p class="dim sheet-text">{err}</p>}
+            {!err && !list.length && <p class="dim sheet-text">Aucune vidéo trouvée.</p>}
+            {list.map((c) => (
+              <button class={`pl-pick yt-pick ${c.id === cur ? 'on' : ''}`} onClick={() => choose(c.id)}>
+                <img class="yt-pick-img" src={`https://i.ytimg.com/vi/${c.id}/mqdefault.jpg`} alt="" loading="lazy" />
+                <div class="pl-pick-txt">
+                  <div class="yt-pick-title">{c.title}</div>
+                  <div class="dim ellipsis">{c.channel}{c.dur ? ' · ' + fmtTime(c.dur) : ''}</div>
+                  {(c.official || c.durOk || c.fake) && (
+                    <div class="yt-pick-tags">
+                      {c.official && <span class="good">Chaîne officielle</span>}
+                      {c.durOk && <span class="good">Même durée</span>}
+                      {c.fake && <span class="bad">Fausse version ?</span>}
+                    </div>
+                  )}
+                </div>
+                {c.id === cur && <Icon name="check-bold" size={18} />}
+              </button>
+            ))}
+          </div>
+        )}
+      <form class="sheet-form yt-pick-form" onSubmit={paste}>
+        <input class="input" placeholder="Ou colle un lien YouTube" value={link} onInput={(e) => setLink(e.target.value)} />
+        <button type="submit" class="btn btn-fill" disabled={!link.trim()}>OK</button>
+      </form>
+    </>
+  )
+}
+
+const SHEETS = { addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm, ytPick: YtPick }
 export const registerSheet = (type, comp) => { SHEETS[type] = comp }
 
 function Sheet() {
