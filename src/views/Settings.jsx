@@ -106,7 +106,7 @@ export function Settings() {
             </form>
           </div>
           {!isIOS() && (
-            <Row icon="puzzle-piece" color="#30d158" title="Extension passe-pubs" hint={ytExt.value ? 'Passe les pubs YouTube toute seule (« Ignorer » ou avance rapide).' : 'Sur ordinateur, elle passe les pubs YouTube toute seule. Installation : dossier « Boum - extension passe-pubs » dans tes Documents (mode d’emploi dedans).'}>
+            <Row icon="puzzle-piece" color="#30d158" title="Extension passe-pubs" hint={ytExt.value ? 'Avance les pubs YouTube jusqu’au bout, en une seconde environ.' : 'Sur ordinateur, elle passe les pubs YouTube toute seule. Installation : dossier « Boum - extension passe-pubs » dans tes Documents (mode d’emploi dedans).'}>
               <span class="dim2" style={{ fontSize: 13 }}>{ytExt.value ? 'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '') : 'Pas installée'}</span>
             </Row>
           )}
