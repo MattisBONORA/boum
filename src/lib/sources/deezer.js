@@ -178,3 +178,6 @@ export async function searchPlaylists(q, limit = 10) {
 // Pour la découverte (Swipe) : artistes proches (avec leur nombre de fans) et leurs titres phares.
 export const related = (artistId, limit = 25) => dz(`/artist/${raw(artistId)}/related`, { limit }, 6 * 3600e3).then((r) => r.data.map(mapArtist))
 export const artistTop = (artistId, limit = 5) => dz(`/artist/${raw(artistId)}/top`, { limit }, 3600e3).then((r) => r.data.map((t) => mapTrack(t)))
+// Radios thématiques Deezer (genres, ambiances, années) et leurs titres : de quoi varier Swipe.
+export const radios = () => dz('/radio', { limit: 200 }, 24 * 3600e3).then((r) => r.data.map((x) => ({ id: x.id, title: x.title })))
+export const radioTracks = (id, limit = 40) => dz(`/radio/${id}/tracks`, { limit }, 0).then((r) => r.data.map((t) => mapTrack(t)))

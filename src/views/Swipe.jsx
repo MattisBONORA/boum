@@ -6,7 +6,7 @@ import { playNow, prepareHint, pause, playing, nowOpen, volume } from '../lib/pl
 import { likes, toggleLike } from '../lib/store.js'
 import { pickSeeds, feedback, nudge, disliked } from '../lib/taste.js'
 import * as deezer from '../lib/sources/deezer.js'
-import { shuffleArr } from '../lib/util.js'
+import { shuffleArr, debounce } from '../lib/util.js'
 
 /*
   Onglet Swipe : un extrait de 30 s par écran, qu'on fait défiler comme sur TikTok.
@@ -34,7 +34,8 @@ const DWELL = 8000 // temps passé sur un titre avant de préparer sa version co
 // Un fil = un mélange : proche de tes goûts (radio d'un artiste que tu aimes), pépites de niche
 // (artistes voisins peu connus, moins de 150 000 fans) et un peu de tendances pour explorer.
 // Les artistes zappés plusieurs fois ne reviennent plus ; jamais deux fois le même artiste d'affilée.
-async function batch(seen, round, feedArtists) {
+// emit(liste) est appelé dès qu'une source répond : on n'attend pas la plus lente.
+async function batch(seen, round, feedArtists, emit) {
   let seeds = pickSeeds(3)
   if (!seeds.length) seeds = shuffleArr(feedArtists).slice(0, 2)
   const jobs = []
@@ -50,23 +51,61 @@ async function batch(seen, round, feedArtists) {
       return tops.flatMap((l) => shuffleArr(l).slice(0, 2)).map((t) => ({ t, k: niche.some((x) => x.id === t.artistId) ? 'niche' : 'proche' }))
     }).catch(() => []))
   }
-  if (round % 3 === 0 || !seeds.length) jobs.push(deezer.chart(0).then((c) => shuffleArr(c.tracks).slice(0, 8).map((t) => ({ t, k: 'tendance' }))).catch(() => []))
-  const out = []
-  for (const { t, k } of shuffleArr((await Promise.all(jobs)).flat())) {
-    if (!t.preview || seen.has(t.id) || disliked(t.artistId)) continue
-    seen.add(t.id)
-    out.push({ ...t, _at: Date.now(), _k: k })
+  // Exploration : une radio thématique Deezer au hasard (genres, ambiances, années) à chaque fois,
+  // et le classement d'un genre au hasard une fois sur deux.
+  // (deux radios si on ne connaît pas encore tes goûts)
+  for (let r = 0; r < (seeds.length ? 1 : 2); r++) {
+    jobs.push(deezer.radios().then((rs) => deezer.radioTracks(rs[Math.floor(Math.random() * rs.length)].id)).then((l) => shuffleArr(l).slice(0, 10).map((t) => ({ t, k: 'explore' }))).catch(() => []))
   }
-  // Jamais deux fois le même artiste d'affilée.
-  const res = []
-  while (out.length) {
-    const i = out.findIndex((t) => t.artistId !== res[res.length - 1]?.artistId)
-    res.push(out.splice(i < 0 ? 0 : i, 1)[0])
+  if (round % 2 === 0 || !seeds.length) {
+    jobs.push(deezer.genres().then((g) => deezer.chart(round === 0 ? 0 : g[Math.floor(Math.random() * g.length)].id)).then((c) => shuffleArr(c.tracks).slice(0, 8).map((t) => ({ t, k: 'tendance' }))).catch(() => []))
+  }
+  const old = seenBefore()
+  let total = 0
+  const again = [] // déjà vus une autre fois : seulement si rien de neuf n'arrive
+  await Promise.all(jobs.map((j) => j.then((part) => {
+    const out = []
+    for (const { t, k } of shuffleArr(part)) {
+      if (!t.preview || seen.has(t.id) || disliked(t.artistId)) continue
+      if (old.has(t.id)) { again.push({ ...t, _at: Date.now(), _k: k }); continue }
+      seen.add(t.id)
+      remember(t.id)
+      out.push({ ...t, _at: Date.now(), _k: k })
+    }
+    total += out.length
+    if (out.length) emit(out)
+  })))
+  if (!total && again.length) {
+    const back = shuffleArr(again).filter((t) => !seen.has(t.id)).slice(0, 15)
+    back.forEach((t) => seen.add(t.id))
+    if (back.length) emit(back)
+    total = back.length
+  }
+  return total
+}
+
+// Ajoute des titres au fil en évitant deux fois le même artiste d'affilée.
+function mix(list, add) {
+  const res = list.slice()
+  const rest = add.slice()
+  while (rest.length) {
+    const i = rest.findIndex((t) => t.artistId !== res[res.length - 1]?.artistId)
+    res.push(rest.splice(i < 0 ? 0 : i, 1)[0])
   }
   return res
 }
 
-const KIND = { niche: 'Pépite à découvrir', tendance: 'Tendance' }
+const KIND = { niche: 'Pépite à découvrir', tendance: 'Tendance', explore: 'Exploration' }
+
+// Titres déjà montrés (gardés d'une fois sur l'autre) : Swipe ne les remontre plus.
+const SEEN_KEY = 'boum-swipe-seen'
+let seenCache = null
+function seenBefore() {
+  if (!seenCache) { try { seenCache = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')) } catch { seenCache = new Set() } }
+  return seenCache
+}
+const saveSeen = debounce(() => { try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenBefore()].slice(-4000))) } catch {} }, 1500)
+function remember(id) { seenBefore().add(id); saveSeen() }
 
 export function Swipe() {
   const [items, setItems] = useState([])
@@ -106,9 +145,7 @@ export function Swipe() {
     let got = 0
     try {
       const feedArtists = [...new Set(items.map((t) => t.artistId).filter(Boolean))]
-      const b = await batch(seen.current, round.current++, feedArtists)
-      got = b.length
-      if (got) setItems((x) => [...x, ...b])
+      got = await batch(seen.current, round.current++, feedArtists, (part) => setItems((x) => mix(x, part)))
     } finally { busyRef.current = false; setBusy(false) }
     // Catalogue lent ou indisponible : on réessaie deux fois tout seul, puis on propose un bouton.
     if (got) { fails.current = 0; setFailed(false) }
