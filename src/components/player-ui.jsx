@@ -7,7 +7,7 @@ import {
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext
 } from '../lib/player.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
-import { ytSlot, ytNeedsTap, ytVisible } from '../lib/youtube.js'
+import { ytSlot, ytNeedsTap, ytVisible, ytAd } from '../lib/youtube.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile } from '../lib/util.js'
 import { go } from '../lib/router.js'
@@ -215,10 +215,12 @@ export function NowPlaying() {
   const start = useRef(null)
   const slotRef = useRef()
   const isYt = mode.value === 'yt' && ytVisible.value
+  // Le clip ne s'affiche que si on l'a demandé (Réglages) ou pour le premier toucher sur iPhone ; jamais pendant une pub.
+  const showClip = isYt && !ytAd.value && (ytNeedsTap.value || !!settings.value.ytVideo)
   useEffect(() => {
-    if (open && isYt && slotRef.current) ytSlot.value = slotRef.current
+    if (open && showClip && slotRef.current) ytSlot.value = slotRef.current
     else ytSlot.value = null
-  }, [open, isYt, panel.value])
+  }, [open, showClip, panel.value])
   useEffect(() => {
     if (!open) return
     const k = (e) => { if (e.key === 'Escape') nowOpen.value = false }
@@ -246,8 +248,8 @@ export function NowPlaying() {
         </div>
         <div class="np-body">
           <div class="np-left">
-            <div class={`np-art-wrap ${isYt ? 'video' : ''}`}>
-              {isYt ? (
+            <div class={`np-art-wrap ${showClip ? 'video' : ''}`}>
+              {showClip ? (
                 <div class="yt-slot" ref={slotRef}>
                   {ytNeedsTap.value && <div class="yt-tap"><Icon name="hand-tap" size={22} /> Touche la vidéo pour lancer</div>}
                 </div>

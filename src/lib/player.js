@@ -5,6 +5,7 @@ import { keyOf, shuffleArr, debounce } from './util.js'
 import * as deezer from './sources/deezer.js'
 import * as audius from './sources/audius.js'
 import * as yt from './youtube.js'
+import { startAmbient, stopAmbient } from './ambient.js'
 import { toast } from '../components/toast.js'
 
 /*
@@ -12,7 +13,7 @@ import { toast } from '../components/toast.js'
     1. fichier sur l'appareil (importé ou téléchargé) → complet, hors connexion, écran verrouillé
     2. même titre présent dans tes fichiers → idem
     3. Audius → complet en streaming
-    4. YouTube intégré → complet (vidéo visible, app au premier plan)
+    4. YouTube intégré → complet (lecteur invisible, pubs masquées, app au premier plan)
     5. extrait de 30 s
 */
 
@@ -44,6 +45,61 @@ let posTimer = null
 
 const MODE_LABEL = { file: 'Sur l’appareil', stream: 'Audius · complet', yt: 'Lecture intégrale', preview: 'Extrait 30 s' }
 export const modeLabel = computed(() => MODE_LABEL[mode.value] || '')
+
+// ---------- Masquage des pubs YouTube ----------
+// Pendant une pub (son coupé et vidéo cachée par youtube.js), on joue l'extrait du
+// morceau sur notre propre lecteur audio, avec un fondu, puis on rend la main au
+// morceau complet. Sans extrait : une nappe d'ambiance générée.
+let cover = false
+let fadeTimer = null
+
+function fadeAudio(to, ms) {
+  clearInterval(fadeTimer)
+  return new Promise((done) => {
+    const from = audio.volume
+    const steps = Math.max(1, Math.round(ms / 50))
+    let i = 0
+    fadeTimer = setInterval(() => {
+      i++
+      audio.volume = Math.max(0, Math.min(1, from + (to - from) * (i / steps)))
+      if (i >= steps) { clearInterval(fadeTimer); done() }
+    }, 50)
+  })
+}
+
+async function coverStart() {
+  const t = current.value
+  if (!t || cover) return
+  cover = true
+  let url = null
+  try { url = t.src === 'deezer' ? await deezer.freshPreview(t.id) : t.preview } catch {}
+  if (!cover || engine !== 'yt') return
+  if (url) {
+    audio.loop = true
+    audio.volume = 0
+    audio.src = url
+    try {
+      await audio.play()
+      fadeAudio(volume.value, 700)
+      return
+    } catch {}
+  }
+  startAmbient(volume.value)
+}
+
+function coverStop(hard = false) {
+  if (!cover && !hard) return
+  cover = false
+  stopAmbient()
+  const end = () => {
+    if (cover) return
+    audio.pause()
+    audio.loop = false
+    if (engine === 'yt') audio.removeAttribute('src')
+    audio.volume = volume.value
+  }
+  if (hard || audio.paused) { clearInterval(fadeTimer); end() } else fadeAudio(0, 900).then(end)
+}
 
 // ---------- Historique ----------
 function flushListen() {
@@ -97,6 +153,7 @@ async function load(autoplay = true, start = 0) {
   const t = current.value
   const token = ++loadToken
   flushListen()
+  coverStop(true)
   if (!t) { stopAll(); return }
   upsertTrack(t)
   loading.value = true
@@ -119,8 +176,9 @@ async function load(autoplay = true, start = 0) {
   lastT = start
   if (src.kind === 'yt') {
     audio.pause()
+    audio.removeAttribute('src')
     engine = 'yt'
-    yt.ytLoad(src.id, start)
+    yt.ytLoad(src.id, start, t.duration)
     if (!autoplay) setTimeout(() => yt.ytPause(), 400)
   } else {
     if (engine === 'yt') yt.ytStop()
@@ -140,6 +198,7 @@ async function load(autoplay = true, start = 0) {
 }
 
 function stopAll() {
+  coverStop(true)
   audio.pause()
   audio.removeAttribute('src')
   yt.ytStop()
@@ -150,7 +209,7 @@ function stopAll() {
 // ---------- Événements audio ----------
 audio.addEventListener('playing', () => { playing.value = true; loading.value = false })
 audio.addEventListener('pause', () => { if (engine === 'audio') playing.value = false })
-audio.addEventListener('waiting', () => { loading.value = true })
+audio.addEventListener('waiting', () => { if (engine === 'audio') loading.value = true })
 audio.addEventListener('canplay', () => { loading.value = false })
 audio.addEventListener('timeupdate', () => {
   if (engine !== 'audio') return
@@ -158,8 +217,8 @@ audio.addEventListener('timeupdate', () => {
   tickListen(audio.currentTime)
   positionState()
 })
-audio.addEventListener('durationchange', () => { if (isFinite(audio.duration)) dur.value = audio.duration })
-audio.addEventListener('ended', () => next(true))
+audio.addEventListener('durationchange', () => { if (engine === 'audio' && isFinite(audio.duration)) dur.value = audio.duration })
+audio.addEventListener('ended', () => { if (engine === 'audio') next(true) })
 audio.addEventListener('error', () => {
   if (engine !== 'audio' || !audio.getAttribute('src')) return
   loading.value = false
@@ -171,12 +230,19 @@ yt.on({
   state(s) {
     if (engine !== 'yt') return
     if (s === 1) { playing.value = true; loading.value = false; dur.value = yt.ytDuration() || dur.value }
-    else if (s === 2) playing.value = false
-    else if (s === 3) loading.value = true
-    else if (s === 0) next(true)
+    else if (s === 2) { playing.value = false; if (cover) audio.pause() }
+    else if (s === 3) { if (!cover) loading.value = true }
+    // Fin du morceau (et pas la fin d'une pub : là, la position du morceau est à 0).
+    else if (s === 0 && yt.ytTime() > 1) next(true)
+  },
+  ad(on) {
+    if (engine !== 'yt') return
+    if (on) { loading.value = false; playing.value = true; coverStart() }
+    else coverStop()
   },
   error() {
     if (engine !== 'yt') return
+    coverStop(true)
     const t = current.value
     if (t) { toast('Vidéo indisponible · extrait à la place'); upsertTrack({ ...t, yt: undefined }) }
     // on retombe sur l'extrait
@@ -189,7 +255,7 @@ yt.on({
 })
 
 posTimer = setInterval(() => {
-  if (engine === 'yt' && yt.ytVisible.value) {
+  if (engine === 'yt' && yt.ytVisible.value && !yt.ytAd.value) {
     const t = yt.ytTime()
     pos.value = t
     tickListen(t)
@@ -223,7 +289,11 @@ export const playTrack = (t) => playList([t], 0)
 
 export function toggle() {
   if (!current.value) return
-  if (engine === 'yt') { playing.value ? yt.ytPause() : yt.ytPlay(); return }
+  if (engine === 'yt') {
+    if (playing.value) { yt.ytPause(); if (cover) { audio.pause(); stopAmbient() } playing.value = false }
+    else { yt.ytPlay(); if (cover) { audio.getAttribute('src') ? audio.play().catch(() => {}) : startAmbient(volume.value); playing.value = true } }
+    return
+  }
   if (!audio.getAttribute('src')) { load(true, pos.value); return }
   if (audio.paused) audio.play().catch(() => {})
   else audio.pause()
@@ -382,3 +452,6 @@ export async function initPlayer() {
   }
   addEventListener('pagehide', () => flushListen())
 }
+
+// En développement seulement : état lisible depuis la console pour les tests.
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, audio, cover: () => cover }

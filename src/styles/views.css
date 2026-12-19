@@ -2,7 +2,7 @@
 .home-hero {
   position: relative; overflow: hidden; border-radius: 20px; padding: 28px; margin-top: 4px; min-height: 190px;
   display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; isolation: isolate;
-  background: radial-gradient(120% 140% at 0% 0%, rgba(var(--accent-rgb), .9), transparent 55%), radial-gradient(120% 140% at 100% 100%, #5b3cff, transparent 60%), #17171a;
+  background: radial-gradient(120% 140% at 0% 0%, rgba(var(--accent-rgb), .9), transparent 55%), radial-gradient(120% 140% at 100% 100%, var(--accent-2), transparent 60%), #17171a;
 }
 .home-hero::before { content: ''; position: absolute; inset: 0; z-index: -1; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.08'/%3E%3C/svg%3E"); }
 .home-hero .eyebrow { font-size: 13px; font-weight: 600; color: rgba(255,255,255,.8); }
@@ -50,9 +50,10 @@
 .top-card h3 { font: 700 26px/1.15 var(--font-d); letter-spacing: -.02em; }
 @media (max-width: 899px) { .top-result { grid-template-columns: 1fr; gap: 10px; } .top-card { flex-direction: row; align-items: center; padding: 12px; } .top-card .art { width: 72px; } .top-card h3 { font-size: 19px; } }
 
-.link-card { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; background: rgba(var(--accent-rgb), .12); margin-top: 8px; }
-.link-card .ic { color: var(--accent); }
-.link-card .grow { flex: 1; }
+.link-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px; border-radius: 16px; margin-top: 8px; background: linear-gradient(135deg, rgba(var(--accent-rgb), .16), rgba(124, 92, 255, .10)); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .18); }
+.link-card-ic { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: rgba(var(--accent-rgb), .18); color: var(--accent); }
+.link-card .small { font-size: 13px; margin-top: 1px; }
+@media (max-width: 599px) { .link-card { grid-template-columns: auto minmax(0, 1fr); } .link-card .btn { grid-column: 1 / -1; width: 100%; height: 40px; } }
 
 /* ---------- Bibliothèque ---------- */
 .lib-nav { display: flex; flex-direction: column; margin-top: -4px; }
@@ -121,10 +122,12 @@
 .set-group { margin-top: 26px; }
 .set-group > h3 { font-size: 13px; font-weight: 600; color: var(--text-2); padding: 0 16px 8px; }
 .set-card { background: var(--surface); border-radius: 14px; overflow: hidden; }
-.set-row { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 10px 16px; border-bottom: .5px solid var(--sep); font-size: 15px; }
+.set-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 14px; row-gap: 4px; min-height: 52px; padding: 11px 16px; border-bottom: .5px solid var(--sep); font-size: 15px; }
+.set-row.no-ic { grid-template-columns: minmax(0, 1fr) auto; }
 .set-row:last-child { border-bottom: 0; }
-.set-row .grow { flex: 1; }
-.set-row .hint { font-size: 13px; color: var(--text-2); margin-top: 2px; line-height: 1.4; }
+.set-row .set-title { font-weight: 500; }
+.set-row .hint { grid-column: 2 / -1; font-size: 13px; color: var(--text-2); line-height: 1.4; }
+.set-row.no-ic .hint { grid-column: 1 / -1; }
 .set-ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: #fff; flex: none; }
 .set-text { padding: 14px 16px; font-size: 14px; color: var(--text-2); line-height: 1.55; }
 .set-text ol { margin: 6px 0 0; padding-left: 20px; }
@@ -133,7 +136,7 @@
 .switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; z-index: 1; }
 .switch span { position: absolute; inset: 0; border-radius: 20px; background: rgba(120,120,128,.32); transition: background .25s; }
 .switch span::after { content: ''; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.2); transition: transform .25s var(--spring); }
-.switch input:checked + span { background: #30d158; }
+.switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(20px); }
 .swatches { display: flex; gap: 12px; flex-wrap: wrap; padding: 14px 16px; }
 .swatch { width: 38px; height: 38px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(0,0,0,.25); transition: transform .2s var(--spring); position: relative; }

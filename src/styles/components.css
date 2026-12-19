@@ -192,3 +192,6 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 .scrub.thin .scrub-track { height: 3px; border-radius: 0; }
 .scrub.thin:hover .scrub-track { height: 5px; }
 .scrub.thin .scrub-fill { background: rgba(255, 255, 255, 0.6); }
+
+/* Miniatures YouTube (4:3 avec bandes noires) : on recadre sur l'image pour une pochette carrée propre. */
+.art img.yt-thumb { object-fit: cover; scale: 1.34; }

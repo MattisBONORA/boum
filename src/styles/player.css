@@ -66,13 +66,14 @@
 .np-mini-head { display: none; }
 .np-meta { display: flex; align-items: center; gap: 10px; }
 .np-title-block { flex: 1; overflow: hidden; }
-.np-title { font: 700 22px/1.25 var(--font-d); letter-spacing: -.01em; display: flex; align-items: center; }
+.np-title { font: 700 22px/1.25 var(--font-d); letter-spacing: -.01em; }
 .np-artist { display: block; max-width: 100%; text-align: left; font-size: 20px; color: rgba(255,255,255,.6); }
 .np-circle { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.14); transition: transform .15s var(--ease); }
 .np-circle:active { transform: scale(.88); }
 .np-circle.on { color: var(--accent); background: rgba(255,255,255,.9); }
 .np-scrub { margin-top: 16px; }
 .np-scrub .scrub-track { background: rgba(255,255,255,.22); }
+.np-scrub .scrub-fill { background: linear-gradient(90deg, #fff, rgba(255,255,255,.92) 60%, rgb(var(--accent-rgb))); }
 .np-times { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.55); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .np-times .mode-pill { background: rgba(255,255,255,.14); color: rgba(255,255,255,.8); }
 .np-controls { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px; }
@@ -125,8 +126,25 @@
 }
 
 /* ---------- Lecteur YouTube (persistant) ---------- */
-.yt-host { position: fixed; z-index: 40; display: none; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 16px 40px rgba(0,0,0,.55); }
-.yt-host.on { display: block; right: 18px; bottom: 18px; width: 256px; height: 144px; }
-.yt-host.on.docked { z-index: 150; right: auto; bottom: auto; box-shadow: none; border-radius: 12px; }
+/* Lecteur YouTube : invisible par défaut (« ghost »), posé sur la pochette (clip affiché),
+   ou carte flottante pour le tout premier toucher sur iPhone. */
+.yt-host { position: fixed; z-index: 40; display: none; }
+.yt-host.on { display: block; }
+.yt-frame { width: 100%; height: 100%; border-radius: inherit; overflow: hidden; background: #000; }
 .yt-host iframe { width: 100%; height: 100%; border: 0; display: block; }
-@media (max-width: 899px) { .yt-host.on:not(.docked) { right: 12px; bottom: calc(var(--tabbar-h) + var(--mini-h) + 18px); width: 176px; height: 99px; } }
+.yt-cap { display: none; }
+.yt-host.ghost { left: 0; bottom: 0; width: 320px; height: 180px; opacity: 0; pointer-events: none; z-index: -1; }
+.yt-host.docked { z-index: 150; border-radius: 16px; box-shadow: 0 30px 70px rgba(0,0,0,.55); animation: fadeIn .35s; }
+.yt-host.tap {
+  left: 50%; bottom: 112px; width: min(340px, calc(100vw - 40px)); aspect-ratio: 16 / 9; transform: translateX(-50%);
+  z-index: 160; border-radius: 20px; padding: 6px; background: rgba(28,28,32,.92); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  box-shadow: 0 24px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); animation: fadeIn .3s;
+}
+.yt-host.tap .yt-frame { border-radius: 15px; }
+.yt-host.tap .yt-cap {
+  display: flex; align-items: center; justify-content: center; gap: 8px; position: absolute; left: 0; right: 0; top: -38px;
+  font-size: 13.5px; font-weight: 650; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.6); pointer-events: none;
+}
+.yt-host.tap .yt-cap::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .25); animation: pulse 1.4s infinite; }
+@media (max-width: 899px) { .yt-host.tap { bottom: calc(var(--tabbar-h) + var(--mini-h) + 64px + env(safe-area-inset-bottom)); } }
+@keyframes pulse { 50% { transform: scale(1.35); opacity: .7; } }

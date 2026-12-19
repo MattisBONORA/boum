@@ -34,7 +34,7 @@ export function Artwork({ src, size, round, class: cls = '', alt = '', icon = 'm
   return (
     <div class={`art ${round ? 'round' : ''} ${cls}`} style={size ? { width: size, height: size } : null}>
       {src && !err
-        ? <img src={src} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setErr(true)} draggable={false} />
+        ? <img src={src} alt={alt} class={/ytimg\.com\/vi\/.*\/(hq|sd)default/.test(src) ? 'yt-thumb' : null} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setErr(true)} draggable={false} />
         : <div class="art-ph"><Icon name={icon} size={size ? Math.max(16, size * 0.38) : 40} /></div>}
     </div>
   )

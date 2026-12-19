@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS = {
   accent: ACCENTS[0].value,
   fullPlayback: true, // lecture intégrale via YouTube quand aucune autre source complète n'existe
   ytKey: '',
+  ytVideo: false, // afficher le clip à la place de la pochette dans le grand lecteur
   autoplay: true, // continuer avec des titres similaires à la fin de la file
   explicit: true,
   name: ''
@@ -291,6 +292,12 @@ export function setSetting(k, v) {
   if (k === 'accent') applyAccent()
 }
 export function applyAccent() {
+  // Nouvelle DA : l'ancien accent par défaut (corail) passe une seule fois au nouveau « Boum ».
+  // Seulement s'il existe déjà des réglages : sinon on écraserait ceux du compte sur un nouvel appareil.
+  if (!settings.value.da2 && recs.get('s') && !recs.get('s').d) {
+    const old = settings.value.accent
+    write('s', { ...settings.value, accent: !old || old === '#ff4d5e' ? ACCENTS[0].value : old, da2: true })
+  }
   const c = settings.value.accent || ACCENTS[0].value
   const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16)
   document.documentElement.style.setProperty('--accent', c)

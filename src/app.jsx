@@ -29,7 +29,7 @@ const VIEWS = {
 function Logo({ size = 30 }) {
   return (
     <svg class="brand-logo" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)" /><stop offset="1" stop-color="#7a3cff" /></linearGradient></defs>
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)" /><stop offset="1" stop-color="var(--accent-2)" /></linearGradient></defs>
       <rect width="64" height="64" rx="15" fill="url(#lg)" />
       <g fill="#fff"><rect x="13" y="26" width="6" height="12" rx="3" /><rect x="23" y="17" width="6" height="30" rx="3" /><rect x="33" y="11" width="6" height="42" rx="3" /><rect x="43" y="21" width="6" height="22" rx="3" /></g>
     </svg>

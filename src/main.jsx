@@ -1,6 +1,7 @@
 import { runImport } from './views/Library.jsx'
 import { render } from 'preact'
 import '@fontsource-variable/inter'
+import '@fontsource-variable/bricolage-grotesque'
 import './styles/base.css'
 import './styles/layout.css'
 import './styles/components.css'

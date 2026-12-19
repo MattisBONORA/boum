@@ -16,6 +16,7 @@ export const FIREBASE = {
 // export const FIREBASE = { apiKey: '...', authDomain: '....firebaseapp.com', projectId: '...', appId: '...' }
 
 export const ACCENTS = [
+  { name: 'Boum', value: '#ff6b3d' },
   { name: 'Corail', value: '#ff4d5e' },
   { name: 'Rose', value: '#ff4fa3' },
   { name: 'Violet', value: '#9b87ff' },

@@ -56,9 +56,9 @@ function LinkResult({ link }) {
   }
   return (
     <div class="link-card">
-      <Icon name="link" size={24} />
-      <div class="grow"><div class="b">{label} détecté</div><div class="dim small">{link.type === 'youtube' ? 'Ajouter et écouter en entier dans l’app' : link.type === 'deezer' ? 'Ouvrir dans Boum' : 'Trouver ce titre dans le catalogue'}</div></div>
-      <Btn kind="fill" class="btn-sm" onClick={act} disabled={busy}>{busy ? '…' : link.type === 'youtube' ? 'Ajouter' : 'Ouvrir'}</Btn>
+      <div class="link-card-ic"><Icon name={link.type === 'youtube' ? 'youtube-logo' : 'link'} size={22} /></div>
+      <div><div class="b">{label} détecté</div><div class="dim small">{link.type === 'youtube' ? 'À écouter en entier dans Boum' : link.type === 'deezer' ? 'Ouvrir dans Boum' : 'Trouver ce titre dans le catalogue'}</div></div>
+      <Btn kind="fill" class="btn-sm" onClick={act} disabled={busy}>{busy ? '…' : link.type === 'youtube' ? 'Ajouter et écouter' : 'Ouvrir'}</Btn>
     </div>
   )
 }

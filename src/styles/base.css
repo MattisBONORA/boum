@@ -12,15 +12,19 @@
   --text: #fff;
   --text-2: rgba(235, 235, 245, 0.62);
   --text-3: rgba(235, 235, 245, 0.36);
-  --accent: #ff4d5e;
-  --accent-rgb: 255, 77, 94;
+  --accent: #ff6b3d;
+  --accent-rgb: 255, 107, 61;
+  /* Signature Boum : l'accent qui file vers le violet. */
+  --accent-2: #7c5cff;
+  --grad: linear-gradient(135deg, var(--accent), var(--accent-2));
+  --grad-soft: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--accent-2)));
   --danger: #ff453a;
   --r-s: 6px;
   --r: 10px;
   --r-l: 14px;
   --r-xl: 22px;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Inter', system-ui, 'Segoe UI', Roboto, sans-serif;
-  --font-d: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', 'Inter', system-ui, sans-serif;
+  --font-d: 'Bricolage Grotesque Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', system-ui, sans-serif;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --st: env(safe-area-inset-top, 0px);
@@ -83,7 +87,7 @@ h1, h2, h3, h4, p { margin: 0; }
   transition: transform 0.15s var(--ease), background 0.2s, opacity 0.2s;
 }
 .btn:active:not(:disabled) { transform: scale(0.96); }
-.btn-fill { background: var(--accent); color: #fff; }
+.btn-fill { background-color: var(--accent); background-image: var(--grad-soft); color: #fff; box-shadow: 0 6px 18px rgba(var(--accent-rgb), .28); }
 .btn-fill:hover { filter: brightness(1.08); }
 .btn-tinted { background: var(--surface-2); color: var(--accent); }
 .btn-tinted:hover { background: var(--surface-3); }

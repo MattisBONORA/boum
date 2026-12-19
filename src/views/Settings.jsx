@@ -11,10 +11,11 @@ import { href } from '../lib/router.js'
 function Row({ icon, color, title, hint, children, onClick }) {
   const Tag = onClick ? 'button' : 'div'
   return (
-    <Tag class="set-row" onClick={onClick} style={onClick ? { width: '100%', textAlign: 'left' } : null}>
+    <Tag class={`set-row ${icon ? '' : 'no-ic'}`} onClick={onClick} style={onClick ? { width: '100%', textAlign: 'left' } : null}>
       {icon && <div class="set-ic" style={{ background: color }}><Icon name={icon} size={18} /></div>}
-      <div class="grow"><div>{title}</div>{hint && <div class="hint">{hint}</div>}</div>
+      <div class="set-title">{title}</div>
       {children}
+      {hint && <div class="hint">{hint}</div>}
     </Tag>
   )
 }
@@ -94,7 +95,7 @@ export function Settings() {
       <div class="set-group">
         <h3>Lecture</h3>
         <div class="set-card">
-          <Row icon="play-circle-fill" color="#ff3b30" title="Lecture intégrale de tout le catalogue" hint={hasKey ? 'Les titres sans fichier se lisent en entier via le lecteur YouTube intégré (connexion requise, app au premier plan).' : 'Ajoute une clé YouTube (gratuite) ci-dessous pour écouter n’importe quel titre en entier. Sans clé : extraits de 30 s.'}>
+          <Row icon="play-circle-fill" color="#ff3b30" title="Lecture intégrale" hint={hasKey ? 'Chaque titre en entier. Pubs coupées et cachées : l’extrait du morceau joue à la place.' : 'Colle ta clé YouTube ci-dessous pour tout écouter en entier. Sans clé : extraits de 30 s.'}>
             <Switch checked={s.fullPlayback !== false} onChange={(v) => setSetting('fullPlayback', v)} label="Lecture intégrale" />
           </Row>
           <div class="set-text">
@@ -103,6 +104,9 @@ export function Settings() {
               <button class="btn btn-gray" type="submit">OK</button>
             </form>
           </div>
+          <Row icon="film-strip" color="#ff9f0a" title="Afficher le clip" hint="La vidéo remplace la pochette dans le grand lecteur.">
+            <Switch checked={!!s.ytVideo} onChange={(v) => setSetting('ytVideo', v)} label="Afficher le clip" />
+          </Row>
           <Row icon="infinity" color="#5e5ce6" title="Lecture automatique" hint="À la fin de la file, enchaîne avec des titres similaires">
             <Switch checked={s.autoplay} onChange={(v) => setSetting('autoplay', v)} label="Lecture automatique" />
           </Row>
@@ -122,7 +126,7 @@ export function Settings() {
         <h3>Ma musique</h3>
         <div class="set-card">
           <Row icon="upload-simple" color="#0a84ff" title="Importer des fichiers audio" hint="Lecture complète, hors connexion, écran verrouillé" onClick={pickFiles}><Icon name="caret-right" size={16} class="dim2" /></Row>
-          <a href={href('library/downloads')} class="set-row"><div class="set-ic" style={{ background: '#30d158' }}><Icon name="arrow-circle-down-fill" size={18} /></div><div class="grow">Sur cet appareil<div class="hint">{plural(offline.value.size, 'titre disponible hors connexion', 'titres disponibles hors connexion')}</div></div><Icon name="caret-right" size={16} class="dim2" /></a>
+          <a href={href('library/downloads')} class="set-row"><div class="set-ic" style={{ background: '#30d158' }}><Icon name="arrow-circle-down-fill" size={18} /></div><div class="set-title">Sur cet appareil</div><Icon name="caret-right" size={16} class="dim2" /><div class="hint">{plural(offline.value.size, 'titre disponible hors connexion', 'titres disponibles hors connexion')}</div></a>
           <Row icon="export" color="#8e8e93" title="Sauvegarder mes données" hint={`${plural(libraryTracks.value.length, 'titre', 'titres')}, ${plural(playlistList.value.length, 'playlist', 'playlists')}, ${plural(plays.value.length, 'écoute', 'écoutes')}`} onClick={() => downloadFile(`boum-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`, exportBackup(), 'application/json')}><Icon name="caret-right" size={16} class="dim2" /></Row>
           <Row icon="download-simple" color="#8e8e93" title="Restaurer une sauvegarde" onClick={restore}><Icon name="caret-right" size={16} class="dim2" /></Row>
         </div>

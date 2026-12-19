@@ -50,7 +50,7 @@ function Welcome() {
 
 function Quick() {
   const items = []
-  if (likedTracks.value.length) items.push({ to: 'liked', label: 'Coups de cœur', icon: 'heart-fill', grad: 'linear-gradient(135deg,#ff4d5e,#ff8a5c)' })
+  if (likedTracks.value.length) items.push({ to: 'liked', label: 'Coups de cœur', icon: 'heart-fill', grad: 'var(--grad)' })
   for (const p of playlistList.value.slice(0, 5)) items.push({ to: 'playlist/' + p.id, label: p.name, art: p.cover || playlistTracks(p)[0]?.artwork })
   items.push({ to: 'blindtest', label: 'Blind test', icon: 'lightning-fill', grad: 'linear-gradient(135deg,#7b5cff,#3d9bff)' })
   if (items.length < 4) items.push({ to: 'library/downloads', label: 'Mes sons', icon: 'arrow-circle-down-fill', grad: 'linear-gradient(135deg,#30d39b,#1a8f6a)' })
