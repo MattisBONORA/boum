@@ -7,9 +7,12 @@ import { playNext, addToQueue, playList, removeFromQueue, current, replay } from
 import { ytEnabled, searchVideos, pickVideo, pickedVideo, reportBadVersion } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
-  removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists, tracks
+  removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists, tracks, canDeleteShared
 } from '../lib/store.js'
 import { canDownload, download, removeDownload } from '../lib/downloads.js'
+import { family, isFamilyMember, people, sendTrack, myUid } from '../lib/sync.js'
+import { videoOf } from '../lib/player.js'
+import { slim } from '../lib/store.js'
 import { platformLinks, parseLink } from '../lib/sources/links.js'
 import { isMobile, fmtTime } from '../lib/util.js'
 
@@ -42,6 +45,7 @@ export function openTrackMenu(e, t, ctx = {}) {
     { icon: 'arrow-square-out', label: 'Ouvrir dans…', run: () => openSheet('openIn', { track: t }) },
     ytEnabled() && !['local', 'audius', 'youtube', 'jamendo', 'archive'].includes(t.src) && { icon: 'warning', label: 'Mauvaise version (remix, live…)', run: () => reportBad(t) },
     ytEnabled() && !['local', 'audius', 'youtube', 'jamendo', 'archive'].includes(t.src) && { icon: 'youtube-logo', label: 'Changer de version…', run: () => openSheet('ytPick', { track: t }) },
+    isFamilyMember() && people.value.length > 1 && { icon: 'paper-plane-tilt', label: 'Envoyer à quelqu’un de la famille', run: () => openSheet('sendTo', { track: t }) },
     { icon: 'share-network', label: 'Partager', run: () => shareTrack(t) }
   ].filter(Boolean)
   menu.value = { x: e?.clientX ?? innerWidth / 2, y: e?.clientY ?? innerHeight / 2, head: { art: t.artwork, title: t.title, sub: t.artist }, items }
@@ -57,7 +61,7 @@ export function openItemMenu(e, item, kind) {
     if (item.artistId) items.push({ icon: 'user', label: 'Aller à l’artiste', run: () => go('artist/' + item.artistId) })
   } else if (kind === 'playlist') {
     items.push({ icon: 'playlist', label: 'Ouvrir', run: () => go('playlist/' + item.id) })
-    if (playlists.value[item.id]) items.push({ icon: 'trash', label: 'Supprimer la playlist', danger: true, run: () => confirmDeletePlaylist(item) })
+    if (playlists.value[item.id] && canDeleteShared(playlists.value[item.id], family.value.state === 'admin')) items.push({ icon: 'trash', label: 'Supprimer la playlist', danger: true, run: () => confirmDeletePlaylist(item) })
   } else return
   menu.value = { x: e?.clientX ?? innerWidth / 2, y: e?.clientY ?? innerHeight / 2, head: { art: item.artwork, title: item.title || item.name, sub: item.artist || item.by || '' }, items }
 }
@@ -264,7 +268,34 @@ function YtPick({ track: t }) {
   )
 }
 
-const SHEETS = { addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm, ytPick: YtPick }
+// Envoyer un titre à quelqu'un de la famille (avec sa vidéo : il l'écoute en entier sans recherche).
+function SendTo({ track: t }) {
+  const list = people.value.filter((p) => p.uid !== myUid())
+  const send = async (p) => {
+    const v = videoOf(t)
+    try {
+      await sendTrack(p.uid, { ...slim(t), ...(v && v !== '-' ? { yt: v, ytv: 2 } : {}) })
+      toast(`Envoyé à ${p.name}`, { icon: 'paper-plane-tilt' })
+      closeSheet()
+    } catch { toast('Envoi impossible pour le moment') }
+  }
+  return (
+    <>
+      <h3 class="sheet-title">Envoyer « {t.title} » à…</h3>
+      <div class="prof-list">
+        {list.map((p) => (
+          <button class="prof-row" onClick={() => send(p)}>
+            <span class="prof-av">{(p.name || '?').slice(0, 1).toUpperCase()}</span>
+            <span class="prof-txt"><b>{p.name || 'Sans prénom'}</b></span>
+            <Icon name="paper-plane-tilt" size={18} class="dim2" />
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
+const SHEETS = { addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm, ytPick: YtPick, sendTo: SendTo }
 export const registerSheet = (type, comp) => { SHEETS[type] = comp }
 
 function Sheet() {

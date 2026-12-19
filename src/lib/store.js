@@ -251,11 +251,11 @@ export function deletePlaylist(id) {
   if (playlists.value[id]?.shared) { famIO?.remove(id); return }
   write('p:' + id, null, true)
 }
-export function addToPlaylist(id, list) {
+export function addToPlaylist(id, list, by = '') {
   const p = playlists.value[id]
   if (!p) return 0
   if (p.shared) {
-    const add = [].concat(list).map(sharedTrack)
+    const add = [].concat(list).map((t) => ({ ...sharedTrack(t), addedBy: by || famMe().name }))
     saveShared({ ...p, tracks: [...(p.tracks || []), ...add] })
     return add.length
   }
@@ -291,7 +291,11 @@ export const playlistTracks = (p) => (p?.shared ? p.tracks || [] : (p?.items || 
 // Rangées dans l'espace commun (sync.js), avec les titres entiers ET leur vidéo YouTube : un
 // membre les écoute en entier sans dépenser de recherche. Mêlées aux tiennes, avec shared: true.
 let famIO = null
-export const setFamilyPlaylistIO = (io) => { famIO = io }
+let famMeV = { uid: '', name: '' }
+export const famMe = () => famMeV // qui je suis dans la famille (pour « ajouté par » et les droits)
+export const setFamilyPlaylistIO = (io, me) => { famIO = io; if (me) famMeV = me }
+// Une playlist de la famille ne peut être supprimée que par celui qui l'a créée (ou l'organisateur).
+export const canDeleteShared = (p, isAdmin) => !p?.shared || isAdmin || !p.byUid || p.byUid === famMeV.uid
 export function setSharedPlaylists(list) {
   const o = {}
   for (const [k, v] of Object.entries(playlists.value)) if (!v.shared) o[k] = v
@@ -306,7 +310,7 @@ function sharedTrack(t) {
   return s
 }
 function saveShared(p) {
-  const v = { id: p.id, name: p.name, desc: p.desc || '', tracks: p.tracks || [], by: p.by || '', cover: p.cover || '', created: p.created || Date.now(), updated: Date.now() }
+  const v = { id: p.id, name: p.name, desc: p.desc || '', tracks: p.tracks || [], by: p.by || famMeV.name, byUid: p.byUid || famMeV.uid, cover: p.cover || '', created: p.created || Date.now(), updated: Date.now() }
   playlists.value = { ...playlists.value, [p.id]: { ...v, shared: true, items: v.tracks.map((t) => t.id) } }
   famIO?.save(v)
 }
@@ -315,14 +319,14 @@ export function sharePlaylist(id, by) {
   const p = playlists.value[id]
   if (!p || p.shared || !famIO) return null
   const nid = 'f' + uid()
-  saveShared({ id: nid, name: p.name, desc: p.desc, cover: p.cover, by, created: Date.now(), tracks: playlistTracks(p).map(sharedTrack) })
+  saveShared({ id: nid, name: p.name, desc: p.desc, cover: p.cover, by: by || famMeV.name, byUid: famMeV.uid, created: Date.now(), tracks: playlistTracks(p).map((t) => ({ ...sharedTrack(t), addedBy: by || famMeV.name })) })
   write('p:' + id, null, true)
   return nid
 }
 export function createSharedPlaylist(name, by) {
   if (!famIO) return null
   const nid = 'f' + uid()
-  saveShared({ id: nid, name: name || 'Playlist de la famille', by, created: Date.now(), tracks: [] })
+  saveShared({ id: nid, name: name || 'Playlist de la famille', by: by || famMeV.name, byUid: famMeV.uid, created: Date.now(), tracks: [] })
   return nid
 }
 

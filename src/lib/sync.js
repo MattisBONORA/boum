@@ -3,6 +3,8 @@ import { FIREBASE } from '../config.js'
 import { onChange, allRecords, mergeRemote, markClean, tracks, settings, setSharedPlaylists, setFamilyPlaylistIO } from './store.js'
 import { debounce } from './util.js'
 import { activeApp, rememberProfile } from './profiles.js'
+import { myStats } from './famstats.js'
+import { toast } from '../components/toast.js'
 
 // Compte + synchronisation iPhone ⇄ ordinateur via Firebase (gratuit).
 // Les fichiers audio ne sont pas synchronisés (trop lourds) : seulement playlists, favoris, historique, réglages.
@@ -22,6 +24,19 @@ export const familyKey = () => family.value.ytKey || ''
 export const isFamilyMember = () => family.value.state === 'member' || family.value.state === 'admin'
 let unsubFam = null
 let unsubPl = null
+let unsubPeople = null, unsubInbox = null
+let me = { uid: '', name: '' }
+export const people = signal([]) // les membres (prénoms), pour « Envoyer à… »
+export const inbox = signal([]) // titres reçus de la famille
+// Vidéos trouvées par la famille, gardées sur l'appareil (titre → vidéo) et mises à jour en direct :
+// on ne relit que les nouvelles, pour rester dans les limites gratuites de la base.
+const FV_KEY = 'boum-famvideos'
+function readFV() { try { return JSON.parse(localStorage.getItem(FV_KEY) || '{"m":{},"last":0}') } catch { return { m: {}, last: 0 } } }
+const fv0 = readFV()
+export const famVideos = signal(fv0.m || {})
+let fvLast = fv0.last || 0
+let unsubFV = null
+const saveFV = debounce(() => { try { localStorage.setItem(FV_KEY, JSON.stringify({ m: famVideos.value, last: fvLast })) } catch {} }, 2000)
 
 let fb = null, auth = null, fs = null, unsubSnap = null, unsubChange = null, uidCur = null
 
@@ -90,10 +105,40 @@ async function checkFamily(u) {
   unsubPl = fsM.onSnapshot(fsM.collection(fs, 'family', 'main', 'playlists'), (s) => {
     setSharedPlaylists(s.docs.map((d) => d.data()).filter((p) => p && p.id))
   }, () => {})
+  const myName = (await fsM.getDoc(fsM.doc(fs, 'family', 'main', 'members', u.uid)).catch(() => null))?.data()?.name || (u.email || '').split('@')[0]
   setFamilyPlaylistIO({
     save: (p) => fsM.setDoc(fsM.doc(fs, 'family', 'main', 'playlists', p.id), p).catch((e) => console.warn('playlist partagée', e)),
     remove: (id) => fsM.deleteDoc(fsM.doc(fs, 'family', 'main', 'playlists', id)).catch(() => {})
-  })
+  }, { uid: u.uid, name: myName })
+  me = { uid: u.uid, name: myName }
+  // Annuaire (prénoms), titres reçus, et mes chiffres pour le Récap de la famille.
+  fsM.setDoc(fsM.doc(fs, 'family', 'main', 'people', u.uid), { name: myName, at: Date.now() }, { merge: true }).catch(() => {})
+  unsubPeople?.()
+  unsubPeople = fsM.onSnapshot(fsM.collection(fs, 'family', 'main', 'people'), (s) => { people.value = s.docs.map((d) => ({ uid: d.id, ...d.data() })) }, () => {})
+  unsubInbox?.()
+  let first = true
+  unsubInbox = fsM.onSnapshot(fsM.collection(fs, 'family', 'main', 'inbox', u.uid, 'items'), (s) => {
+    const list = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.at || 0) - (a.at || 0))
+    if (!first) for (const ch of s.docChanges()) if (ch.type === 'added') { const d = ch.doc.data(); toast(`${d.from || 'Quelqu’un'} t’a envoyé « ${d.track?.title || 'un titre'} »`, { icon: 'paper-plane-tilt' }) }
+    first = false
+    inbox.value = list
+  }, () => {})
+  unsubFV?.()
+  unsubFV = fsM.onSnapshot(fsM.query(fsM.collection(fs, 'family', 'main', 'videos'), fsM.where('at', '>', fvLast)), (s) => {
+    if (!s.docChanges().length) return
+    const m = { ...famVideos.value }
+    for (const ch of s.docChanges()) {
+      const d = ch.doc.data()
+      if (!d?.yt) continue
+      m[ch.doc.id.replace(/∕/g, '/')] = d.yt
+      if ((d.at || 0) > fvLast) fvLast = d.at
+    }
+    famVideos.value = m
+    saveFV()
+  }, () => {})
+  const pub = () => fsM.setDoc(fsM.doc(fs, 'family', 'main', 'stats', u.uid), { ...myStats(), name: myName, at: Date.now() }).catch(() => {})
+  setTimeout(pub, 8000)
+  setInterval(pub, 3600e3)
   start(u.uid)
   setTimeout(() => shareKnown(u.uid), 4000)
 }
@@ -125,6 +170,22 @@ async function shareKnown(uid) {
     localStorage.setItem(flag + ':n', String(list.length))
   } catch (e) { console.warn('partage des vidéos', e) }
 }
+
+// Envoyer un titre à quelqu'un de la famille (il le retrouve dans « Pour toi »).
+export async function sendTrack(toUid, track) {
+  const { fsM } = await load()
+  await fsM.addDoc(fsM.collection(fs, 'family', 'main', 'inbox', toUid, 'items'), { track, from: me.name, fromUid: me.uid, at: Date.now() })
+}
+export async function dismissInbox(id) {
+  const { fsM } = await load()
+  if (me.uid) await fsM.deleteDoc(fsM.doc(fs, 'family', 'main', 'inbox', me.uid, 'items', id)).catch(() => {})
+}
+export async function familyStats() {
+  const { fsM } = await load()
+  const s = await fsM.getDocs(fsM.collection(fs, 'family', 'main', 'stats'))
+  return s.docs.map((d) => ({ uid: d.id, ...d.data() }))
+}
+export const myUid = () => me.uid
 
 const famErr = (e) => new Error(e?.code === 'permission-denied' ? 'Code incorrect, ou famille complète (15 personnes)' : 'Impossible pour le moment, réessaie')
 
@@ -188,6 +249,7 @@ export async function sharedVideo(trackId) {
 }
 export function shareVideo(trackId, data) {
   if (!isFamilyMember() || !auth?.currentUser) return
+  if (data?.yt) famVideos.value = { ...famVideos.value, [trackId]: data.yt }
   const { fsM } = fb
   fsM.setDoc(fsM.doc(fs, 'family', 'main', 'videos', vid(trackId)), { ...data, at: Date.now() }, { merge: true }).catch(() => {})
 }

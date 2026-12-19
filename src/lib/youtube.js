@@ -2,7 +2,7 @@ import { signal } from '@preact/signals'
 import { YT_KEY } from '../config.js'
 import { settings, setSetting, upsertTrack, tracks } from './store.js'
 import { norm, isIOS } from './util.js'
-import { family, familyKey, sharedVideo, shareVideo } from './sync.js'
+import { family, familyKey, sharedVideo, shareVideo, famVideos } from './sync.js'
 
 /*
   Lecture intégrale via le lecteur YouTube intégré.
@@ -750,6 +750,9 @@ export const pickedVideo = (t) => settings.value.ytPicks?.[t.id] || null
 export function knownVideo(t) {
   if (t.src === 'youtube') return t.yt || null
   if (pickedVideo(t)) return pickedVideo(t)
+  const fam = famVideos.value[t.id]
+  const own = tracks.value[t.id]?.yt
+  if (fam && (!own || own === '-') && !String(tracks.value[t.id]?.ytBad || '').split(',').includes(fam)) return fam // trouvée par la famille
   const s = tracks.value[t.id] || {}
   const id = s.yt || t.yt
   if (!id || id === '-') return null

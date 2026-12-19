@@ -7,6 +7,7 @@ import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import { pickFiles } from './Library.jsx'
 import { openSheet } from '../components/menus.jsx'
+import { inbox, dismissInbox, isFamilyMember } from '../lib/sync.js'
 
 function topArtistId() {
   const count = new Map()
@@ -78,6 +79,27 @@ function ForYou() {
   )
 }
 
+// Titres envoyés par la famille.
+function FromFamily() {
+  const list = inbox.value
+  if (!list.length) return null
+  return (
+    <Section title="Pour toi" sub="Envoyés par ta famille">
+      <div class="add-list">
+        {list.map((it) => (
+          <div class="add-row">
+            <div class="add-main" role="button" onClick={() => playNow(it.track)}>
+              <Artwork src={it.track?.artwork} size={44} />
+              <div class="trow-main"><div class="ellipsis">{it.track?.title}</div><div class="ellipsis dim small">{it.track?.artist} · de {it.from}</div></div>
+            </div>
+            <button class="add-btn" aria-label="Retirer" onClick={() => dismissInbox(it.id)}><Icon name="x" size={16} /></button>
+          </div>
+        ))}
+      </div>
+    </Section>
+  )
+}
+
 export function Home() {
   const chart = useAsync(() => deezer.chart(0), [])
   const rel = useAsync(() => deezer.releases(), [])
@@ -87,7 +109,9 @@ export function Home() {
   return (
     <div class="view">
       <PageTitle right={<a class="home-avatar" href="#" onClick={(e) => { e.preventDefault(); openSheet('profiles') }} aria-label="Profils et réglages"><Icon name="user-circle" size={22} /></a>}>{greeting()}</PageTitle>
+      <FromFamily />
       {fresh ? <Welcome /> : <RecapBanner />}
+      {isFamilyMember() && <a class="fam-recap-link" href={href('famille')}><Icon name="users" size={20} /><span><b>Récap de la famille</b><span class="dim small">Qui écoute quoi, vos titres en commun</span></span><Icon name="caret-right" size={16} class="dim2" /></a>}
       {!fresh && <Quick />}
 
       {recent.length > 0 && (

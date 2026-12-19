@@ -245,3 +245,33 @@
 .yt-more { display: flex; justify-content: center; padding: 22px 0 6px; }
 .pl-section { font: 750 20px/1.2 var(--font-d); margin: 18px 0 12px; }
 .pl-hint { margin: 10px 2px 0; }
+
+/* ---------- Playlist : ajouter des titres ---------- */
+.pl-add-open { display: flex; justify-content: center; margin: 4px 0 14px; }
+.pl-add { margin: 4px 0 18px; display: flex; flex-direction: column; gap: 10px; }
+.add-list { display: flex; flex-direction: column; gap: 2px; }
+.add-row { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: 10px; }
+.add-row:hover { background: rgba(255, 255, 255, 0.05); }
+.add-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.add-main .art { border-radius: 6px; }
+.add-btn { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, 0.1); transition: transform 0.15s, background 0.2s; }
+.add-btn:hover { background: var(--accent); }
+.add-btn:active { transform: scale(0.9); }
+.add-btn.done { background: rgba(48, 209, 88, 0.25); color: #30d158; cursor: default; }
+.added-by { color: var(--accent); opacity: 0.85; }
+
+/* ---------- Famille : Récap, liens ---------- */
+.fam-recap-link { display: flex; align-items: center; gap: 12px; margin: 10px 0 6px; padding: 12px 14px; border-radius: 14px; background: rgba(var(--accent-rgb), 0.1); color: var(--text); }
+.fam-recap-link > span { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.fam-recap-link .ic:first-child { color: var(--accent); }
+.fr-podium { display: flex; flex-direction: column; gap: 8px; }
+.fr-person { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; overflow: hidden; background: rgba(255, 255, 255, 0.04); }
+.fr-person.me { box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.5); }
+.fr-person > *:not(.fr-bar) { position: relative; z-index: 1; }
+.fr-bar { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.28), rgba(var(--accent-rgb), 0.05)); }
+.fr-rank { width: 18px; font-weight: 800; color: var(--accent); }
+.fr-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fr-min { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fr-n { width: 22px; font-weight: 800; color: var(--accent); text-align: center; flex: none; }
+.fr-artists { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.fr-artist { display: flex; flex-direction: column; gap: 3px; padding: 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }

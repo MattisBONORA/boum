@@ -1,15 +1,17 @@
 import { Artwork, Mosaic, Btn, IconBtn, Icon, TrackList, Section, Shelf, Card, useAsync, ErrorBox, Loading, Empty, BackBar } from '../components/ui.jsx'
 import { route, href, go } from '../lib/router.js'
-import { playList } from '../lib/player.js'
+import { playList, playNow } from '../lib/player.js'
+import { useState, useEffect, useRef } from 'preact/hooks'
 import {
-  playlists, playlistTracks, updatePlaylist, createPlaylist, likedTracks, libraryAlbums, isAlbumSaved, toggleAlbum, addToLibrary, sharePlaylist
+  playlists, playlistTracks, updatePlaylist, createPlaylist, likedTracks, libraryAlbums, isAlbumSaved, toggleAlbum, addToLibrary, sharePlaylist, addToPlaylist, canDeleteShared, famMe
 } from '../lib/store.js'
 import { fmtDuration, plural, downloadFile } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
 import { openSheet, confirmDeletePlaylist, menu } from '../components/menus.jsx'
 import { downloadMany, canDownload } from '../lib/downloads.js'
 import { toast } from '../components/toast.js'
-import { isFamilyMember, user } from '../lib/sync.js'
+import { isFamilyMember, user, family } from '../lib/sync.js'
+import { TrackRow } from '../components/ui.jsx'
 const myName = () => (user.value?.email || '').split('@')[0]
 
 export function CollHeader({ kind, title, art, artTracks, artist, artistId, meta, desc, list, actions = [], extra }) {
@@ -105,7 +107,7 @@ export function Playlist() {
         { icon: 'export', label: 'Exporter vers Spotify, Apple Music…', run: () => exportPlaylist(p.name, list) },
         { icon: 'lightning', label: 'Blind test avec cette playlist', run: () => go('blindtest?source=playlist:' + p.id) },
         { sep: true },
-        { icon: 'trash', label: 'Supprimer la playlist', danger: true, run: () => confirmDeletePlaylist(p) }
+        canDeleteShared(p, family.value.state === 'admin') && { icon: 'trash', label: p.shared ? 'Supprimer pour toute la famille' : 'Supprimer la playlist', danger: true, run: () => confirmDeletePlaylist(p) }
       ].filter(Boolean)
     }
   }
@@ -115,12 +117,79 @@ export function Playlist() {
       <CollHeader kind={p.shared ? 'Playlist de la famille' : 'Playlist'} title={p.name} art={p.cover} artTracks={list} meta={(p.shared ? 'Partagée' + (p.by ? ' par ' + p.by : '') + ' · ' : '') + (p.updated ? 'Modifiée le ' + new Date(p.updated).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '')} desc={p.desc} list={list}
         actions={[{ icon: 'pencil-simple', label: 'Renommer', run: edit }, { icon: 'export', label: 'Exporter', run: () => exportPlaylist(p.name, list) }, { icon: 'dots-three-bold', label: 'Plus', run: more }]}
         extra={<div class="mobile-only" style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8 }}><Btn kind="gray" class="btn-sm" icon="dots-three-bold" onClick={more}>Options</Btn></div>} />
-      {list.length ? <TrackList tracks={list} ctx={{ playlistId: p.id }} /> : (
-        <Empty icon="music-notes" title="Playlist vide" text="Ajoute des titres depuis la recherche : touche « … » puis « Ajouter à une playlist ».">
-          <Btn icon="magnifying-glass" onClick={() => go('search')}>Chercher des titres</Btn>
-        </Empty>
-      )}
+      <PlaylistAdd p={p} list={list} />
+      {list.length > 0 && (p.shared ? (
+        // Playlist de la famille : chaque titre dit qui l'a ajouté. On ne retire que ses propres ajouts
+        // (l'organisateur et le créateur de la playlist peuvent tout retirer).
+        <div class="tlist">
+          {list.map((t, i) => {
+            const mine = !t.addedBy || t.addedBy === famMe().name || p.byUid === famMe().uid || family.value.state === 'admin'
+            return <TrackRow key={t.id + ':' + i} track={t} list={list} index={i} ctx={mine ? { playlistId: p.id } : {}} sub={<>{t.artist}{t.addedBy ? <span class="added-by"> · ajouté par {t.addedBy}</span> : null}</>} />
+          })}
+        </div>
+      ) : <TrackList tracks={list} ctx={{ playlistId: p.id }} />)}
+      <Suggest p={p} list={list} />
     </div>
+  )
+}
+
+// ---------- Ajouter des titres sans quitter la playlist ----------
+function AddRow({ t, inList, onAdd }) {
+  return (
+    <div class="add-row">
+      <div class="add-main" onClick={() => playNow(t)} role="button">
+        <Artwork src={t.artwork} size={44} />
+        <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+      </div>
+      <button class={`add-btn ${inList ? 'done' : ''}`} aria-label={inList ? 'Déjà dans la playlist' : 'Ajouter'} onClick={() => !inList && onAdd(t)}>
+        <Icon name={inList ? 'check-bold' : 'plus-bold'} size={18} />
+      </button>
+    </div>
+  )
+}
+
+function PlaylistAdd({ p, list }) {
+  const [open, setOpen] = useState(!list.length)
+  const [q, setQ] = useState('')
+  const [res, setRes] = useState(null)
+  const tm = useRef(0)
+  const ids = new Set(list.map((t) => t.id))
+  useEffect(() => {
+    clearTimeout(tm.current)
+    if (!q.trim()) { setRes(null); return }
+    tm.current = setTimeout(() => deezer.searchTracks(q.trim(), 20).then(setRes).catch(() => setRes([])), 400)
+  }, [q])
+  const add = (t) => { addToPlaylist(p.id, [t], (user.value?.email || '').split('@')[0]); toast('Ajouté : ' + t.title, { icon: 'check-circle-fill' }) }
+  if (!open) return <div class="pl-add-open"><Btn kind="tinted" icon="plus-bold" onClick={() => setOpen(true)}>Ajouter des titres</Btn></div>
+  return (
+    <div class="pl-add">
+      <div class="search-field">
+        <Icon name="magnifying-glass-bold" size={18} />
+        <input class="input" type="search" placeholder="Chercher un titre à ajouter…" value={q} onInput={(e) => setQ(e.target.value)} autoFocus />
+        {list.length > 0 && <button type="button" class="search-clear" onClick={() => { setOpen(false); setQ('') }} aria-label="Fermer"><Icon name="x-bold" size={12} /></button>}
+      </div>
+      {res && (res.length ? <div class="add-list">{res.map((t) => <AddRow t={t} inList={ids.has(t.id)} onAdd={add} />)}</div> : <p class="dim small">Rien trouvé.</p>)}
+    </div>
+  )
+}
+
+// Suggestions d'après les artistes de la playlist (ou les tendances si elle est vide).
+function Suggest({ p, list }) {
+  const ids = new Set(list.map((t) => t.id))
+  const seeds = [...new Set(list.map((t) => t.artistId).filter((a) => a && a.startsWith('dz:')))].slice(-3)
+  const key = seeds.join(',') || 'chart'
+  const { data } = useAsync(async () => {
+    const lists = seeds.length ? await Promise.all(seeds.map((a) => deezer.radioFor(a).catch(() => []))) : [(await deezer.chart(0)).tracks]
+    const seen = new Set()
+    return lists.flat().filter((t) => !seen.has(t.id) && seen.add(t.id)).sort(() => Math.random() - 0.5)
+  }, [key])
+  const add = (t) => { addToPlaylist(p.id, [t], (user.value?.email || '').split('@')[0]); toast('Ajouté : ' + t.title, { icon: 'check-circle-fill' }) }
+  const show = (data || []).filter((t) => !ids.has(t.id)).slice(0, 8)
+  if (!show.length) return null
+  return (
+    <Section title={list.length ? 'Titres qui iraient bien ici' : 'Pour commencer'}>
+      <div class="add-list">{show.map((t) => <AddRow t={t} inList={false} onAdd={add} />)}</div>
+    </Section>
   )
 }
 

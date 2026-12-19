@@ -23,13 +23,14 @@ const BlindTest = lazy(() => import('./views/BlindTest.jsx').then((m) => ({ defa
 const Recap = lazy(() => import('./views/Recap.jsx').then((m) => ({ default: m.Recap })))
 const Stats = lazy(() => import('./views/Recap.jsx').then((m) => ({ default: m.Stats })))
 const Swipe = lazy(() => import('./views/Swipe.jsx').then((m) => ({ default: m.Swipe })))
+const FamilyRecap = lazy(() => import('./views/FamilyRecap.jsx').then((m) => ({ default: m.FamilyRecap })))
 
 registerSheet('exportPl', ExportSheet)
 registerSheet('profiles', ProfilesSheet)
 
 const VIEWS = {
   home: Home, search: Search, library: Library, album: Album, playlist: Playlist, liked: Liked,
-  artist: Artist, explore: Explore, genre: Genre, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats, swipe: Swipe
+  artist: Artist, explore: Explore, genre: Genre, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats, swipe: Swipe, famille: FamilyRecap
 }
 
 function Logo({ size = 30 }) {

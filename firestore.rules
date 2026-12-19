@@ -34,9 +34,25 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
 
-      // Vidéos trouvées et playlists partagées : pour toute la famille.
+      // Vidéos trouvées : pour toute la famille.
       match /videos/{id} { allow read, write: if isMember(); }
-      match /playlists/{id} { allow read, write: if isMember(); }
+      // Playlists de la famille : tout le monde les modifie, mais seul leur créateur (ou
+      // l'organisateur) peut les supprimer, et personne ne peut s'en approprier une autre.
+      match /playlists/{id} {
+        allow read: if isMember();
+        allow create: if isMember() && request.resource.data.byUid == request.auth.uid;
+        allow update: if isMember() && request.resource.data.byUid == resource.data.byUid;
+        allow delete: if isMember() && (resource.data.byUid == request.auth.uid || isAdmin());
+      }
+      // Annuaire (prénoms) : chacun écrit le sien.
+      match /people/{uid} { allow read: if isMember(); allow write: if isMember() && request.auth.uid == uid; }
+      // Titres envoyés : n'importe quel membre peut envoyer, seul le destinataire lit et efface.
+      match /inbox/{uid}/items/{id} {
+        allow create: if isMember() && request.resource.data.fromUid == request.auth.uid;
+        allow read, delete: if signed() && request.auth.uid == uid;
+      }
+      // Récap de la famille : chacun publie ses chiffres, tous les membres les lisent.
+      match /stats/{uid} { allow read: if isMember(); allow write: if isMember() && request.auth.uid == uid; }
     }
 
     // Les données de chacun : seulement lui, et seulement s'il fait partie de la famille.

@@ -371,7 +371,7 @@ export const nextAd = computed(() => {
 })
 
 // Vidéo YouTube connue pour ce titre (sans réseau).
-export const videoOf = (t) => (t.src === 'youtube' ? t.yt : yt.pickedVideo(t) || tracks.value[t.id]?.yt || t.yt)
+export const videoOf = (t) => (t.src === 'youtube' ? t.yt : yt.pickedVideo(t) || yt.knownVideo(t) || tracks.value[t.id]?.yt || t.yt)
 // 'ok' : démarre sans pub ; 'prep' : en préparation ; 'risk' : pas préparé ; null : rien à dire.
 export function readiness(t) {
   if (!goesToYt(t)) return yt.ytEnabled() ? 'ok' : null
