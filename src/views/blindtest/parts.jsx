@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon } from '../../components/ui.jsx'
 import { toggleLike, likes } from '../../lib/store.js'
-import { playList } from '../../lib/player.js'
+import { playNow } from '../../lib/player.js'
 import { toast } from '../../components/toast.js'
 import { ROUND_SECONDS } from './data.js'
 
@@ -74,7 +74,7 @@ export function RevealActions({ track, onStop }) {
       <button class={`chip ${liked ? 'on' : ''}`} onClick={() => toast(toggleLike(track) ? 'Ajouté à tes coups de cœur' : 'Retiré des coups de cœur', { icon: 'heart-fill' })}>
         <Icon name={liked ? 'heart-fill' : 'heart'} size={16} />{liked ? 'Coup de cœur' : 'J’aime'}
       </button>
-      <button class="chip" onClick={() => { onStop?.(); playList([track], 0); toast('Lecture du titre en entier', { icon: 'play-fill' }) }}>
+      <button class="chip" onClick={() => { onStop?.(); playNow(track); toast('Lecture du titre en entier', { icon: 'play-fill' }) }}>
         <Icon name="play-fill" size={16} />Écouter en entier
       </button>
     </div>

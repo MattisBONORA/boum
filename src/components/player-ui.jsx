@@ -4,8 +4,10 @@ import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
 import { openTrackMenu } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
-  toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext
+  toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
+  waiting, readiness, curGaps, curVideo
 } from '../lib/player.js'
+import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
 import { ytSlot, ytNeedsTap, ytVisible, ytAd } from '../lib/youtube.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
@@ -51,6 +53,7 @@ function Volume() {
 }
 
 function ModePill() {
+  if (waiting.value) return <span class="mode-pill wait" title="Sa pub éventuelle passe en coulisses ; la musique d’avant continue en attendant (8 s au plus).">Prêt dans un instant…</span>
   if (!mode.value) return null
   const full = mode.value !== 'preview'
   return <span class={`mode-pill ${full ? 'full' : ''}`}>{modeLabel.value}</span>
@@ -67,6 +70,7 @@ const nxCls = () => (nextAd.value ? ' nx nx-' + nextAd.value : '')
 const nxTip = () => (nextAd.value ? 'Suivant · ' + NX_TIP[nextAd.value] : undefined)
 
 function NextAdPill() {
+  if (waiting.value) return <span class="nx-pill nx-prep" title="Le titre se prépare : sa pub éventuelle passe en coulisses. La musique d’avant continue en attendant (8 s au plus)."><i />Prêt dans un instant…</span>
   const s = nextAd.value
   if (!s) return null
   return <span class={`nx-pill nx-${s}`} title={NX_TIP[s]}><i />{NX_LABEL[s]}</span>
@@ -75,7 +79,7 @@ function NextAdPill() {
 function PlayBtn({ size = 28, cls = '' }) {
   return (
     <button class={`icon-btn play-btn ${cls}`} onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'} disabled={!current.value}>
-      {loading.value && playing.value ? <div class="spinner" style={{ width: size * 0.8, height: size * 0.8 }} /> : <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={size} />}
+      {(loading.value && playing.value) || waiting.value ? <div class="spinner" style={{ width: size * 0.8, height: size * 0.8 }} /> : <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={size} />}
     </button>
   )
 }
@@ -151,9 +155,19 @@ export function MiniPlayer() {
 }
 
 // ---------- Paroles ----------
+// Décalage réglé à la main (bouton « Recaler »), par vidéo (ou par titre hors YouTube), synchronisé.
+const lyricsKey = (t) => (curVideo.value ? 'v:' + curVideo.value : t?.id)
+function saveOffset(t, o) {
+  const all = { ...(settings.value.lyricsOffsets || {}) }
+  if (Math.abs(o) < 0.15) delete all[lyricsKey(t)]
+  else all[lyricsKey(t)] = +o.toFixed(2)
+  setSetting('lyricsOffsets', all)
+}
+
 function Lyrics({ compact }) {
   const t = current.value
   const [data, setData] = useState(undefined)
+  const [fix, setFix] = useState(false)
   const box = useRef()
   const userScroll = useRef(0)
   useEffect(() => {
@@ -164,7 +178,11 @@ function Lyrics({ compact }) {
     return () => { alive = false }
   }, [t?.id])
   const lines = data?.synced
-  const p = pos.value + 0.25
+  const g = curGaps.value
+  const off = (settings.value.lyricsOffsets || {})[lyricsKey(t)] || 0
+  // Temps de la chanson : sans les passages parlés du clip, et avec le décalage réglé à la main.
+  const song = musicTime(g, pos.value)
+  const p = song - off + 0.25
   let idx = -1
   if (lines) for (let i = 0; i < lines.length; i++) { if (lines[i].t <= p) idx = i; else break }
   useEffect(() => {
@@ -176,21 +194,50 @@ function Lyrics({ compact }) {
   if (data === undefined) return <div class="lyrics-msg"><div class="spinner" style={{ width: 24, height: 24 }} /></div>
   if (!data || (!data.synced && !data.plain)) return <div class="lyrics-msg">{data?.instrumental ? 'Instrumental ♪' : 'Paroles indisponibles pour ce titre'}</div>
   if (!lines) return <div class={`lyrics plain ${compact ? 'compact' : ''}`}>{data.plain.split('\n').map((l) => <p>{l || '\u00a0'}</p>)}</div>
+  const tap = (l) => {
+    userScroll.current = 0
+    if (fix) {
+      // La ligne que tu entends maintenant commence ici : on en déduit le décalage.
+      saveOffset(t, song - l.t)
+      setFix(false)
+      toast('Paroles recalées', { icon: 'check-circle-fill' })
+    } else seek(videoTime(g, l.t + off))
+  }
   return (
-    <div class={`lyrics ${compact ? 'compact' : ''}`} ref={box} onWheel={() => (userScroll.current = Date.now())} onTouchMove={() => (userScroll.current = Date.now())}>
+    <div class={`lyrics ${compact ? 'compact' : ''} ${fix ? 'fixing' : ''}`} ref={box} onWheel={() => (userScroll.current = Date.now())} onTouchMove={() => (userScroll.current = Date.now())}>
+      <div class="lyrics-tools">
+        {fix ? (
+          <>
+            <span class="lyrics-hint">Touche la ligne que tu entends</span>
+            <button class="chip" onClick={() => setFix(false)}>Annuler</button>
+          </>
+        ) : (
+          <>
+            <button class="chip" onClick={() => setFix(true)} title="Les paroles sont en avance ou en retard ? Touche ensuite la ligne que tu entends."><Icon name="clock-clockwise" size={15} />Recaler</button>
+            {off !== 0 && <button class="chip on" onClick={() => saveOffset(t, 0)} title="Revenir au calage d’origine">{(off > 0 ? '+' : '') + off.toFixed(1).replace('.', ',')} s<Icon name="x" size={13} /></button>}
+          </>
+        )}
+      </div>
       <div class="lyrics-pad" />
       {lines.map((l, i) => (
-        <p data-i={i} class={i === idx ? 'on' : i < idx ? 'past' : ''} onClick={() => { userScroll.current = 0; seek(l.t) }}>
+        <p data-i={i} class={i === idx ? 'on' : i < idx ? 'past' : ''} onClick={() => tap(l)}>
           {l.text || '♪'}
         </p>
       ))}
       <div class="lyrics-pad" />
-      <div class="lyrics-credit">Paroles : LRCLIB</div>
+      <div class="lyrics-credit">Paroles : LRCLIB{g.length ? ' · Passages sans musique du clip : SponsorBlock' : ''}</div>
     </div>
   )
 }
 
 // ---------- File d'attente ----------
+const QDOT_TIP = { ok: 'Prêt : démarrera tout de suite, sans pub', prep: 'En préparation (sa pub éventuelle passe en coulisses)' }
+function QDot({ t }) {
+  const r = readiness(t)
+  if (r !== 'ok' && r !== 'prep') return null
+  return <i class={`q-dot nx-${r}`} title={QDOT_TIP[r]} />
+}
+
 function Queue() {
   const list = upNext.value
   const base = qi.value + 1
@@ -207,6 +254,7 @@ function Queue() {
         <div class="qrow" onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+          <QDot t={t} />
           <button class="trow-more" aria-label="Retirer" onClick={(e) => { e.stopPropagation(); removeFromQueue(base + i) }}><Icon name="x" size={16} /></button>
         </div>
       ))}

@@ -6,6 +6,7 @@ import * as deezer from './sources/deezer.js'
 import * as audius from './sources/audius.js'
 import * as yt from './youtube.js'
 import { startAmbient, stopAmbient, ambientState } from './ambient.js'
+import { gaps, knownGaps, introEnd } from './sources/segments.js'
 import { toast } from '../components/toast.js'
 
 /*
@@ -149,11 +150,15 @@ async function resolve(t) {
   return { kind: 'audio', url, mode: 'preview' }
 }
 
-async function load(autoplay = true, start = 0) {
+async function load(autoplay = true, start = 0, opts = {}) {
   const t = current.value
   const token = ++loadToken
+  endPending()
+  stale = false
   flushListen()
   coverStop(true)
+  curGaps.value = []
+  curVideo.value = null
   if (!t) { stopAll(); return }
   upsertTrack(t)
   loading.value = true
@@ -175,16 +180,28 @@ async function load(autoplay = true, start = 0) {
   mode.value = src.mode
   lastT = start
   if (src.kind === 'yt') {
-    audio.pause()
-    audio.removeAttribute('src')
+    curVideo.value = src.id
+    const g = knownGaps(src.id)
+    if (g) curGaps.value = g
+    else gaps(src.id).then((x) => { if (curVideo.value === src.id) curGaps.value = x })
+    // Intro parlée du clip : on démarre directement sur la musique.
+    if (!start && g && skipIntros()) start = introEnd(g)
+    if (engine === 'audio' && opts.fade && !audio.paused && audio.getAttribute('src')) {
+      const old = audio
+      fadeAudio(0, 600).then(() => { if (engine === 'yt' && !cover) { old.pause(); old.removeAttribute('src'); old.volume = volume.value } })
+    } else {
+      audio.pause()
+      audio.removeAttribute('src')
+    }
     engine = 'yt'
-    yt.ytLoad(src.id, start, t.duration)
+    yt.ytLoad(src.id, start, t.duration, { fade: !!opts.fade })
     if (!autoplay) setTimeout(() => yt.ytPause(), 400)
   } else {
     if (engine === 'yt') yt.ytStop()
     engine = 'audio'
     if (objectUrl) URL.revokeObjectURL(objectUrl)
     objectUrl = src.blob ? src.url : null
+    audio.volume = volume.value
     audio.src = src.url
     if (start) audio.currentTime = start
     if (autoplay) {
@@ -195,9 +212,11 @@ async function load(autoplay = true, start = 0) {
     } else loading.value = false
   }
   persist()
+  schedulePrep()
 }
 
 function stopAll() {
+  endPending()
   coverStop(true)
   audio.pause()
   audio.removeAttribute('src')
@@ -212,13 +231,13 @@ audio.addEventListener('pause', () => { if (engine === 'audio') playing.value = 
 audio.addEventListener('waiting', () => { if (engine === 'audio') loading.value = true })
 audio.addEventListener('canplay', () => { loading.value = false })
 audio.addEventListener('timeupdate', () => {
-  if (engine !== 'audio') return
+  if (engine !== 'audio' || pending || stale) return
   pos.value = audio.currentTime
   tickListen(audio.currentTime)
   positionState()
 })
 audio.addEventListener('durationchange', () => { if (engine === 'audio' && isFinite(audio.duration)) dur.value = audio.duration })
-audio.addEventListener('ended', () => { if (engine === 'audio') next(true) })
+audio.addEventListener('ended', () => { if (engine === 'audio' && !cover) trackEnded() })
 // Pub plus longue que l'extrait : fondu de l'extrait vers la nappe d'ambiance.
 audio.addEventListener('timeupdate', () => {
   if (!cover || engine !== 'yt' || ambientState() || !isFinite(audio.duration)) return
@@ -239,7 +258,7 @@ yt.on({
     else if (s === 2) { playing.value = false; if (cover) audio.pause() }
     else if (s === 3) { if (!cover) loading.value = true }
     // Fin du morceau (et pas la fin d'une pub : là, la position du morceau est à 0).
-    else if (s === 0 && yt.ytTime() > 1) next(true)
+    else if (s === 0 && yt.ytTime() > 1) trackEnded()
   },
   ad(on) {
     if (engine !== 'yt') return
@@ -264,25 +283,60 @@ yt.on({
 yt.setDiagExtra(() => (!cover ? '' : audio.getAttribute('src') && !audio.paused ? 'x' + audio.volume.toFixed(1) : ambientState() ? 'a:' + ambientState() : '!'))
 
 posTimer = setInterval(() => {
+  if (pending || stale) { checkPending(); return }
   if (engine === 'yt' && yt.ytVisible.value && !yt.ytAd.value) {
     const t = yt.ytTime()
     pos.value = t
     tickListen(t)
     const d = yt.ytDuration()
     if (d) dur.value = d
+    if (playing.value) skipGaps()
   } else if (engine === 'yt' && yt.ytAd.value && !dur.value) {
     dur.value = yt.ytDuration()
   }
-  if (playing.value && pos.value >= PREP_AFTER) prepareNext()
+  // Après quelques secondes d'écoute, on prépare aussi les titres d'après.
+  const cur = current.value
+  if (cur && playing.value && pos.value >= PREP_AFTER && prepStage !== cur.id) { prepStage = cur.id; schedulePrep() }
+  // Fondu enchaîné vers le titre suivant s'il est prêt (au lieu d'un silence à la fin).
+  if (cur && playing.value && !cover && dur.value > 40 && pos.value >= dur.value - 1.2 && endingFor !== cur.id && repeat.value !== 'one') {
+    const n = nextTrack.value
+    if (n && goesToYt(n) && isReady(n)) { endingFor = cur.id; next() }
+  }
 }, 300)
 
-// ---------- Titre suivant préparé en coulisses ----------
-// Après quelques secondes d'écoute, le lecteur YouTube de relais charge le titre suivant
-// sans le son : sa pub passe pendant que tu écoutes celui-ci. Au changement de titre,
-// le morceau démarre directement, sans pub. (Pas tout de suite : si tu zappes vite,
-// on n'use pas le quota de recherches YouTube pour rien.)
+// Passages sans musique du clip (d'après SponsorBlock) : on les saute. Fin sans musique : titre suivant.
+const skipIntros = () => settings.value.skipIntros !== false
+function skipGaps() {
+  const g = curGaps.value
+  if (!g.length || !skipIntros()) return
+  const p = pos.value, d = dur.value
+  for (const [a, b] of g) {
+    if (p >= a && p < b - 0.4) {
+      if (d && b >= d - 2) {
+        if (endingFor === current.value?.id) return
+        endingFor = current.value?.id
+        const n = nextTrack.value
+        n && goesToYt(n) && isReady(n) ? next() : next(true)
+      }
+      else seek(b)
+      return
+    }
+  }
+}
+
+// ---------- Titres préparés en coulisses ----------
+// Les lecteurs YouTube de relais chargent à l'avance les prochains titres de la file
+// (3 sur ordinateur, 2 sur iPhone), sans le son : leur pub passe pendant que tu écoutes.
+// Au changement de titre, le morceau démarre directement, sans pub. Le suivant est préparé
+// tout de suite ; ceux d'après au bout de quelques secondes d'écoute (si tu zappes vite,
+// on n'use pas les recherches YouTube du jour pour rien).
+const PREP_N = yt.SLOTS - 1
 const PREP_AFTER = 6
-let prepFor = null
+let prepStage = null
+let endingFor = null
+let hint = null // titre survolé à la souris ou regardé dans Swipe : { t, at }
+export const curVideo = signal(null) // vidéo YouTube du titre en cours
+export const curGaps = signal([]) // ses passages sans musique : [[début, fin], …]
 
 const nextTrack = computed(() => {
   if (repeat.value === 'one') return null // la boucle relance le même lecteur
@@ -299,13 +353,20 @@ const upcoming = () => nextTrack.value
 export const nextAd = computed(() => {
   const n = nextTrack.value
   if (!n || !current.value) return null
-  if (!goesToYt(n)) return yt.ytEnabled() ? 'ok' : null
-  const id = n.src === 'youtube' ? n.yt : yt.pickedVideo(n) || tracks.value[n.id]?.yt || n.yt
-  if (id === '-') return 'ok' // pas de bonne vidéo : ce sera l'extrait, sans pub
-  const w = yt.ytNext.value
-  if (!id || !w || w.id !== id) return 'risk'
-  return w.state === 'ready' ? 'ok' : w.state === 'failed' ? 'risk' : 'prep'
+  return readiness(n)
 })
+
+// Vidéo YouTube connue pour ce titre (sans réseau).
+export const videoOf = (t) => (t.src === 'youtube' ? t.yt : yt.pickedVideo(t) || tracks.value[t.id]?.yt || t.yt)
+// 'ok' : démarre sans pub ; 'prep' : en préparation ; 'risk' : pas préparé ; null : rien à dire.
+export function readiness(t) {
+  if (!goesToYt(t)) return yt.ytEnabled() ? 'ok' : null
+  const id = videoOf(t)
+  if (id === '-') return 'ok' // pas de bonne vidéo : ce sera l'extrait, sans pub
+  const st = id && yt.ytReady.value[id]
+  return st === 'ready' ? 'ok' : !st || st === 'failed' ? 'risk' : 'prep'
+}
+const isReady = (t) => readiness(t) === 'ok'
 
 // Ce titre passera-t-il par YouTube ? (même ordre de choix que resolve)
 function goesToYt(t) {
@@ -316,29 +377,140 @@ function goesToYt(t) {
   return t.src === 'youtube' ? !!t.yt : yt.ytEnabled()
 }
 
-async function prepareNext(n = upcoming()) {
-  const key = (current.value?.id || '') + '>' + (n?.id || '')
-  if (prepFor === key) return
-  prepFor = key
-  // Fin de la file avec la lecture automatique : on ajoute dès maintenant les titres similaires
-  // (au lieu d'attendre la fin), pour que le suivant soit préparé et sa pub passée en coulisses.
-  if (!n && repeat.value !== 'one' && settings.value.autoplay && current.value && qi.value === queue.value.length - 1) {
-    const cur = current.value
-    try {
-      const more = await similarTo(cur)
-      if (more.length && current.value === cur && qi.value === queue.value.length - 1) {
-        queue.value = [...queue.value, ...more]
-        persist()
-        n = more[0]
-        prepFor = (cur.id || '') + '>' + (n.id || '')
-      }
-    } catch {}
+// Les prochains titres de la file (en tenant compte de « répéter tout »).
+function upcomingList(n) {
+  const out = []
+  const q = queue.value
+  if (repeat.value === 'one' || !q.length) return out
+  for (let k = 1; k <= n; k++) {
+    let i = qi.value + k
+    if (i >= q.length) { if (repeat.value !== 'all') break; i %= q.length }
+    if (i === qi.value) break
+    out.push(q[i])
   }
-  if (!goesToYt(n)) return
+  return out
+}
+
+// À préparer, du plus urgent au moins urgent. search : a-t-on le droit de lancer une recherche
+// YouTube (100 unités) si on ne connaît pas encore sa vidéo ?
+function wanted() {
+  const list = []
+  const cur = current.value
+  const up = upcomingList(PREP_N)
+  if (pending) list.push({ t: cur, search: true }) // le titre que tu viens de demander
+  else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false }) // reprise : là où tu t'étais arrêté
+  if (up[0]) list.push({ t: up[0], search: true })
+  if (hint && Date.now() - hint.at < 90000) list.push({ t: hint.t, search: yt.searchesLeft() > 40 })
+  const settled = playing.value && pos.value >= PREP_AFTER
+  for (const t of up.slice(1)) list.push({ t, search: settled && yt.searchesLeft() > 20 })
+  return list
+}
+
+let prepBusy = false
+let prepAgain = false
+let moreFor = null
+async function refreshPrep() {
+  if (prepBusy) { prepAgain = true; return }
+  prepBusy = true
   try {
-    const id = n.src === 'youtube' ? n.yt : await yt.findVideo(n)
-    if (id && prepFor === key) yt.ytPrepare(id, n.duration)
-  } catch {}
+    // Lecture automatique : la file ne se vide jamais, des titres similaires arrivent avant la fin.
+    const cur = current.value
+    if (cur && settings.value.autoplay && repeat.value === 'off' && moreFor !== cur.id && upcomingList(PREP_N).length < PREP_N) {
+      moreFor = cur.id
+      const more = await similarTo(cur)
+      if (more.length && current.value === cur) { queue.value = [...queue.value, ...more]; persist() }
+    }
+    if (!yt.ytEnabled()) return
+    const items = []
+    for (const { t, search } of wanted()) {
+      if (!t || !goesToYt(t)) continue
+      let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+      if (!id && search) { try { id = await yt.findVideo(t) } catch {} }
+      if (!id || id === '-') continue
+      let start = 0
+      if (skipIntros()) { try { start = introEnd(await gaps(id)) } catch {} }
+      items.push({ id, dur: t.duration, start })
+    }
+    yt.ytWant(items)
+  } finally {
+    prepBusy = false
+    if (prepAgain) { prepAgain = false; refreshPrep() }
+  }
+}
+const schedulePrep = debounce(refreshPrep, 150)
+
+// Ordinateur : la souris reste sur un titre → on commence à le préparer (pareil dans Swipe).
+export function prepareHint(t) {
+  if (!t || !goesToYt(t) || (hint && hint.t.id === t.id)) return
+  hint = { t, at: Date.now() }
+  schedulePrep()
+}
+
+// ---------- Changement de titre en douceur ----------
+// Le titre demandé passe par YouTube et n'est pas encore prêt (sa pub passe en coulisses) :
+// celui en cours continue, moins fort, et l'écran affiche déjà le nouveau. Dès qu'il est prêt,
+// fondu enchaîné. Au-delà de 8 s, on y va quand même : la pub restante est cachée et coupée,
+// l'extrait du morceau joue par-dessus.
+const WAIT_MAX = 8000
+export const waiting = signal(false)
+let pending = null // { t, since, from }
+let stale = false // le moteur contient encore l'ancien titre (mis en pause pendant l'attente)
+
+function audible() {
+  if (!playing.value || cover) return false
+  return engine === 'yt' ? yt.ytVisible.value && !yt.ytAd.value : !!audio.getAttribute('src') && !audio.paused
+}
+
+function duck(on) {
+  if (engine === 'yt') yt.ytDuck(on)
+  else if (audio.getAttribute('src')) fadeAudio(on ? volume.value * 0.4 : volume.value, 400)
+}
+
+function endPending() {
+  if (!pending) return
+  pending = null
+  waiting.value = false
+}
+
+// Démarre le titre n° i de la file. auto : le précédent vient de finir (rien à prolonger).
+// from : le titre qu'on entend (à donner si la file vient d'être remplacée).
+function startTrack(i, auto = false, from = null) {
+  const playingNow = pending ? pending.from : from || current.value
+  const keep = !auto && !!(pending || audible())
+  qi.value = i
+  const t = current.value
+  if (!t) return
+  // C'est le titre qu'on entend déjà : il continue, on annule simplement l'attente.
+  if (keep && playingNow && t.id === playingNow.id) {
+    endPending()
+    duck(false)
+    pos.value = engine === 'yt' ? yt.ytTime() : audio.currentTime
+    persist()
+    schedulePrep()
+    return
+  }
+  if (!keep || !goesToYt(t) || isReady(t)) { load(true, 0, { fade: keep }); return }
+  if (!pending) { flushListen(); duck(true) }
+  pending = { t, since: Date.now(), from: playingNow }
+  waiting.value = true
+  pos.value = 0
+  dur.value = t.duration || 0
+  updateMediaSession(t)
+  persist()
+  schedulePrep()
+}
+
+function checkPending() {
+  if (stale || !pending) return
+  const t = current.value
+  const ready = isReady(t)
+  if (ready || Date.now() - pending.since > WAIT_MAX || !audible()) load(true, 0, { fade: ready && audible() })
+}
+
+// Le titre en cours est fini (ou on attendait le suivant et l'ancien s'est arrêté).
+function trackEnded() {
+  if (pending) { load(true); return }
+  next(true)
 }
 
 // ---------- Commandes ----------
@@ -357,15 +529,39 @@ export function playList(list, start = 0, opts = {}) {
     shuffleOn.value = false
     origOrder = null
   }
+  const from = pending ? pending.from : current.value
   queue.value = l
-  qi.value = i
-  load(true)
+  startTrack(i, false, from)
 }
 
 export const playTrack = (t) => playList([t], 0)
 
+// Clic sur un titre : il passe juste après celui en cours, et on y va dès qu'il est prêt
+// (sans pub) ; en attendant, la musique en cours continue. Déjà dans la file : on y saute.
+export function playNow(t) {
+  if (!t) return
+  if (!current.value) { playList([t], 0); return }
+  if (current.value.id === t.id && !pending) { play(); return }
+  const q = queue.value
+  const at = q.findIndex((x, i) => i > qi.value && x.id === t.id)
+  if (at > -1) { startTrack(at); return }
+  const nq = q.slice()
+  nq.splice(qi.value + 1, 0, t)
+  queue.value = nq
+  startTrack(qi.value + 1)
+}
+
 export function toggle() {
   if (!current.value) return
+  // En attente du titre demandé : pause = on coupe tout ; lecture = on lance le nouveau titre.
+  if (pending) {
+    endPending()
+    if (engine === 'yt') yt.ytPause(); else audio.pause()
+    playing.value = false
+    stale = true
+    return
+  }
+  if (stale) { load(true, pos.value); return }
   if (engine === 'yt') {
     if (playing.value) { yt.ytPause(); if (cover) { audio.pause(); stopAmbient() } playing.value = false }
     else { yt.ytPlay(); if (cover) { audio.getAttribute('src') ? audio.play().catch(() => {}) : startAmbient(volume.value); playing.value = true } }
@@ -380,11 +576,11 @@ export const pause = () => { if (playing.value) toggle() }
 
 export async function next(auto = false) {
   if (auto && repeat.value === 'one') { seek(0); engine === 'yt' ? yt.ytPlay() : audio.play().catch(() => {}); return }
-  if (qi.value < queue.value.length - 1) { qi.value++; load(true); return }
-  if (repeat.value === 'all' && queue.value.length) { qi.value = 0; load(true); return }
+  if (qi.value < queue.value.length - 1) { startTrack(qi.value + 1, auto); return }
+  if (repeat.value === 'all' && queue.value.length) { startTrack(0, auto); return }
   if (settings.value.autoplay && current.value) {
     const more = await similarTo(current.value)
-    if (more.length) { queue.value = [...queue.value, ...more]; qi.value++; load(true); return }
+    if (more.length) { queue.value = [...queue.value, ...more]; startTrack(qi.value + 1, auto); return }
   }
   if (auto) { flushListen(); pause(); seek(0) }
 }
@@ -393,15 +589,17 @@ export async function next(auto = false) {
 export function replay() { if (current.value) load(true, 0) }
 
 export function prev() {
-  if (pos.value > 4 || qi.value <= 0) { seek(0); return }
-  qi.value--
-  load(true)
+  if (!pending && (pos.value > 4 || qi.value <= 0)) { seek(0); return }
+  if (qi.value <= 0) return
+  startTrack(qi.value - 1)
 }
 
 export function seek(s) {
+  if (pending) return
   s = Math.max(0, Math.min(s, dur.value || s))
   lastT = s
   pos.value = s
+  if (stale) return
   if (engine === 'yt') yt.ytSeek(s)
   else if (audio.getAttribute('src')) audio.currentTime = s
 }
@@ -419,12 +617,14 @@ export function playNext(list) {
   q.splice(qi.value + 1, 0, ...items)
   queue.value = q
   persist()
+  schedulePrep()
 }
 export function addToQueue(list) {
   const items = [].concat(list)
   if (!current.value) { playList(items, 0); return }
   queue.value = [...queue.value, ...items]
   persist()
+  schedulePrep()
 }
 export function removeFromQueue(index) {
   if (index === qi.value) return
@@ -433,6 +633,7 @@ export function removeFromQueue(index) {
   if (index < qi.value) qi.value--
   queue.value = q
   persist()
+  schedulePrep()
 }
 export function moveInQueue(from, to) {
   const q = queue.value.slice()
@@ -442,9 +643,10 @@ export function moveInQueue(from, to) {
   queue.value = q
   qi.value = q.indexOf(cur)
   persist()
+  schedulePrep()
 }
-export function jumpTo(index) { qi.value = index; load(true) }
-export function clearUpNext() { queue.value = queue.value.slice(0, qi.value + 1); persist() }
+export function jumpTo(index) { startTrack(index) }
+export function clearUpNext() { queue.value = queue.value.slice(0, qi.value + 1); persist(); schedulePrep() }
 
 export function toggleShuffle() {
   const cur = current.value
@@ -462,6 +664,7 @@ export function toggleShuffle() {
     shuffleOn.value = false
   }
   persist()
+  schedulePrep()
 }
 export function cycleRepeat() {
   repeat.value = repeat.value === 'off' ? 'all' : repeat.value === 'all' ? 'one' : 'off'
@@ -529,12 +732,11 @@ export async function initPlayer() {
     repeat.value = s.repeat || 'off'
     dur.value = current.value?.duration || 0
     if (current.value) updateMediaSession(current.value)
-    // Sa vidéo est déjà connue : on la prépare tout de suite, pub comprise, pour que
-    // « Lecture » démarre le morceau directement.
-    const t = current.value
-    const id = t && yt.knownVideo(t)
-    if (id && goesToYt(t)) setTimeout(() => { if (!playing.value && current.value === t) { prepFor = 'start>' + t.id; yt.ytPrepare(id, t.duration) } }, 2500)
+    stale = true // rien n'est chargé : « Lecture » chargera le titre
   }
+  // Dès l'ouverture : le titre où tu t'étais arrêté et les suivants se préparent, pub comprise,
+  // pour que la première écoute du jour démarre sans pub.
+  setTimeout(schedulePrep, 2500)
   addEventListener('pagehide', () => flushListen())
 }
 

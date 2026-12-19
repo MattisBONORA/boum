@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { PageTitle, Section, Shelf, Card, ArtistCard, TrackGrid, TrackList, useAsync, ErrorBox, Loading, BackBar, Segmented } from '../components/ui.jsx'
 import { route, href } from '../lib/router.js'
-import { playList } from '../lib/player.js'
+import { playNow } from '../lib/player.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 
@@ -26,7 +26,7 @@ function AudiusExplore() {
         {['', ...audius.GENRES].map((x) => <button class={`chip ${g === x ? 'on' : ''}`} onClick={() => setG(x)}>{x || 'Tout'}</button>)}
       </div>
       {error ? <ErrorBox error={error} retry={reload} /> : loading && !data ? <Loading /> : (
-        <Shelf>{(data || []).map((t, i) => <Card item={t} sub={t.artist} onPlay={() => playList(data, i)} />)}</Shelf>
+        <Shelf>{(data || []).map((t, i) => <Card item={t} sub={t.artist} onPlay={() => playNow(t)} />)}</Shelf>
       )}
     </Section>
   )

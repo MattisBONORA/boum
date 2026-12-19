@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Section, Shelf, Card, ArtistCard, TrackList, Icon, Artwork, useAsync, ErrorBox, Spinner, Segmented, Empty, Btn } from '../components/ui.jsx'
 import { route, href, go, replace } from '../lib/router.js'
 import { libraryTracks, playlistList, addToLibrary, upsertTrack } from '../lib/store.js'
-import { playList } from '../lib/player.js'
+import { playNow } from '../lib/player.js'
 import { norm, debounce } from '../lib/util.js'
 import { db } from '../lib/db.js'
 import * as deezer from '../lib/sources/deezer.js'
@@ -35,14 +35,14 @@ function LinkResult({ link }) {
     setBusy(true)
     try {
       if (link.type === 'deezer') {
-        if (link.kind === 'track') { const t = await deezer.track(link.id); playList([t], 0); addToLibrary(t); toast('Ajouté à ta bibliothèque') }
+        if (link.kind === 'track') { const t = await deezer.track(link.id); playNow(t); addToLibrary(t); toast('Ajouté à ta bibliothèque') }
         else go(`${link.kind}/${link.id}`)
       } else if (link.type === 'youtube') {
         const d = await oembed(link.url)
         const [artist, title] = d.title.includes(' - ') ? d.title.split(' - ', 2) : [d.author_name, d.title]
         const t = { id: 'yt:' + link.id, src: 'youtube', yt: link.id, title: title.replace(/\(.*?(clip|video|audio).*?\)/i, '').trim(), artist: artist.trim(), artwork: `https://i.ytimg.com/vi/${link.id}/hqdefault.jpg`, link: link.url }
         upsertTrack(t, { added: Date.now() })
-        playList([t], 0)
+        playNow(t)
         toast('Ajouté à ta bibliothèque')
       } else {
         // SoundCloud / Spotify / Apple : on récupère le titre puis on le cherche dans le catalogue
@@ -75,7 +75,7 @@ function CatalogResults({ q }) {
       {top && (
         <Section title="Meilleur résultat">
           <div class="top-result">
-            <div class="top-card" onClick={() => top.kind === 'artist' ? go('artist/' + top.item.id) : playList(data.tracks, 0)}>
+            <div class="top-card" onClick={() => top.kind === 'artist' ? go('artist/' + top.item.id) : playNow(data.tracks[0])}>
               <Artwork src={top.kind === 'artist' ? top.item.picture : top.item.artwork} round={top.kind === 'artist'} />
               <div><h3 class="ellipsis">{top.item.name || top.item.title}</h3><div class="dim">{top.kind === 'artist' ? 'Artiste' : `Titre · ${top.item.artist}`}</div></div>
             </div>

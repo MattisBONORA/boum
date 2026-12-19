@@ -169,3 +169,21 @@
   font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.1); white-space: nowrap;
 }
 .nx-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--nx); transition: background 0.3s; }
+
+/* ---------- Titre demandé en préparation (la musique d'avant continue) ---------- */
+.mode-pill.wait { background: rgba(255, 159, 10, 0.16); color: #ff9f0a; animation: nxPulse 1.4s ease-in-out infinite; }
+/* File d'attente : pastille verte = prêt sans pub, orange = en préparation */
+.q-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--nx); margin-right: 2px; }
+.q-dot.nx-prep { animation: nxPulse 1.1s ease-in-out infinite; }
+
+/* ---------- Paroles : recaler ---------- */
+.lyrics-tools {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 8px 0 4px; pointer-events: none;
+}
+.lyrics-tools > * { pointer-events: auto; }
+.lyrics-tools .chip { background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.85); font-size: 12.5px; padding: 5px 11px; }
+.lyrics-tools .chip.on { background: rgba(var(--accent-rgb), 0.22); color: #fff; }
+.lyrics-hint { font-size: 13px; font-weight: 650; color: #fff; padding: 5px 10px; border-radius: 20px; background: rgba(var(--accent-rgb), 0.35); }
+.lyrics.fixing p { color: rgba(255, 255, 255, 0.6); filter: none; }
+.lyrics.fixing p:hover { color: #fff; background: rgba(255, 255, 255, 0.06); border-radius: 10px; }

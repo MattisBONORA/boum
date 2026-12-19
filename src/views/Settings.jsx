@@ -4,7 +4,7 @@ import { settings, setSetting, exportBackup, importBackup, offline, libraryTrack
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow } from '../lib/sync.js'
 import { downloadFile, isIOS, isStandalone, plural } from '../lib/util.js'
-import { ytExt, ytExtVer } from '../lib/youtube.js'
+import { ytExt, ytExtVer, ytQuota } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -104,12 +104,20 @@ export function Settings() {
               <input class="input" placeholder={YT_KEY ? 'Clé intégrée à l’app (facultatif)' : 'Clé YouTube Data API v3'} value={key} onInput={(e) => setKey(e.target.value)} autocomplete="off" spellcheck={false} />
               <button class="btn btn-gray" type="submit">OK</button>
             </form>
+            {hasKey && (
+              <div class="dim2" style={{ fontSize: 12.5, marginTop: 8 }}>
+                Recherches de vidéos aujourd’hui sur cet appareil : {ytQuota.value.s || 0} sur 100 environ. Seuls les titres jamais écoutés en demandent une : ceux déjà trouvés sont gardés dans ton compte.
+              </div>
+            )}
           </div>
           {!isIOS() && (
             <Row icon="puzzle-piece" color="#30d158" title="Extension passe-pubs" hint={ytExt.value ? 'Avance les pubs YouTube jusqu’au bout, en une seconde environ.' : 'Sur ordinateur, elle passe les pubs YouTube toute seule. Installation : dossier « Boum - extension passe-pubs » dans tes Documents (mode d’emploi dedans).'}>
               <span class="dim2" style={{ fontSize: 13 }}>{ytExt.value ? 'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '') : 'Pas installée'}</span>
             </Row>
           )}
+          <Row icon="clock-clockwise" color="#64d2ff" title="Sauter les intros parlées des clips" hint="D’après SponsorBlock (base collaborative) : le morceau démarre sur la musique et les paroles restent calées.">
+            <Switch checked={s.skipIntros !== false} onChange={(v) => setSetting('skipIntros', v)} label="Sauter les intros parlées des clips" />
+          </Row>
           <Row icon="film-strip" color="#ff9f0a" title="Afficher le clip" hint="La vidéo remplace la pochette dans le grand lecteur.">
             <Switch checked={!!s.ytVideo} onChange={(v) => setSetting('ytVideo', v)} label="Afficher le clip" />
           </Row>
@@ -152,13 +160,17 @@ export function Settings() {
       <div class="set-group">
         <h3>Reconnaître un son (comme Shazam)</h3>
         <div class="set-card"><div class="set-text">
-          Sur iPhone, crée un raccourci une fois pour toutes :
+          Sur iPhone, crée ce raccourci une fois pour toutes (3 minutes). Pour chaque action : <b>Ajouter une action</b> (ou la barre de recherche en bas), tape le mot indiqué, puis touche l’action.
           <ol>
-            <li>App <b>Raccourcis</b> → <b>+</b> → ajoute l’action <b>Reconnaître la musique</b> (Shazam).</li>
-            <li>Ajoute <b>Ouvrir les URL</b> avec : <b>{location.origin + location.pathname}#/search?q=</b> suivi de la variable <b>Titre</b> et <b>Artiste</b>.</li>
-            <li>Nomme-le « Boum, c’est quoi ? » et ajoute-le à l’écran d’accueil ou au bouton Action.</li>
+            <li>Ouvre l’app <b>Raccourcis</b>, onglet <b>Raccourcis</b>, puis <b>+</b> en haut à droite.</li>
+            <li>Tape « Shazam » → action <b>Reconnaître la musique</b>.</li>
+            <li>Tape « texte » → action <b>Texte</b>. Dans sa case, touche <b>Variables</b> au-dessus du clavier et choisis le résultat de Shazam ; touche-le et prends <b>Titre</b>. Tape une espace, puis ajoute encore le résultat de Shazam, cette fois avec <b>Artiste</b>.</li>
+            <li>Tape « encoder » → action <b>Encoder l’URL</b> (elle prend le Texte de l’étape 3 : les espaces et accents passeront).</li>
+            <li>Tape « ouvrir l’URL » → action <b>Ouvrir les URL</b>. Dans sa case, écris <b>{location.origin + location.pathname}#/search?q=</b> puis, juste après le « = », ajoute la variable de l’étape 4 (texte encodé).</li>
+            <li>En haut, touche le nom du raccourci → <b>Renommer</b> → « Boum, c’est quoi ? ».</li>
+            <li>Pour le lancer d’un geste : bouton de partage du raccourci → <b>Ajouter à l’écran d’accueil</b> ; ou <b>Réglages → Bouton Action → Raccourci</b> (iPhone 15 Pro et plus récents) ; ou « Dis Siri, Boum c’est quoi ».</li>
           </ol>
-          Le son reconnu s’ouvre directement dans {APP_NAME} : un toucher pour l’écouter ou l’ajouter à une playlist.
+          La première fois, l’iPhone demande d’autoriser le micro et l’ouverture du lien : touche <b>Autoriser</b>. Le son reconnu s’ouvre dans {APP_NAME}, dans Safari (iOS n’ouvre pas les apps installées depuis un lien) : connecte-toi une fois à ton compte dans Safari pour y retrouver ta bibliothèque. Un toucher pour l’écouter ou l’ajouter à une playlist.
         </div></div>
       </div>
 

@@ -18,12 +18,13 @@ import { Settings } from './views/Settings.jsx'
 const BlindTest = lazy(() => import('./views/BlindTest.jsx').then((m) => ({ default: m.BlindTest })))
 const Recap = lazy(() => import('./views/Recap.jsx').then((m) => ({ default: m.Recap })))
 const Stats = lazy(() => import('./views/Recap.jsx').then((m) => ({ default: m.Stats })))
+const Swipe = lazy(() => import('./views/Swipe.jsx').then((m) => ({ default: m.Swipe })))
 
 registerSheet('exportPl', ExportSheet)
 
 const VIEWS = {
   home: Home, search: Search, library: Library, album: Album, playlist: Playlist, liked: Liked,
-  artist: Artist, explore: Explore, genre: Genre, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats
+  artist: Artist, explore: Explore, genre: Genre, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats, swipe: Swipe
 }
 
 function Logo({ size = 30 }) {
@@ -59,6 +60,7 @@ function Sidebar() {
       <div class="side-group">
         <SideLink to="" icon="house-fill" label="Accueil" active={is('home')} />
         <SideLink to="explore" icon="squares-four-fill" label="Explorer" active={is('explore') || is('genre')} />
+        <SideLink to="swipe" icon="cards-three-fill" label="Swipe" active={is('swipe')} />
         <SideLink to="blindtest" icon="lightning-fill" label="Blind test" active={is('blindtest')} />
         <SideLink to="recap" icon="sparkle-fill" label="Récap" active={is('recap') || is('stats')} />
       </div>
@@ -87,6 +89,7 @@ function TabBar() {
   const tabs = [
     ['', 'home', 'house', 'Accueil'],
     ['explore', 'explore', 'squares-four', 'Explorer'],
+    ['swipe', 'swipe', 'cards-three', 'Swipe'],
     ['blindtest', 'blindtest', 'lightning', 'Blind test'],
     ['library', 'library', 'books', 'Bibliothèque'],
     ['search', 'search', 'magnifying-glass', 'Recherche']
@@ -121,7 +124,7 @@ export function App() {
       <div class="main">
         <TopBar />
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-          <main class="content" ref={scroll}>
+          <main class={`content ${r.name === 'swipe' ? 'swipe-mode' : ''}`} ref={scroll}>
             <Suspense fallback={<Loading />}><View key={r.name + '/' + r.params.join('/')} /></Suspense>
           </main>
           <SidePanel />

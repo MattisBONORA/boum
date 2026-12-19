@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'preact/hooks'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime } from '../lib/util.js'
-import { current, playing, playList } from '../lib/player.js'
+import { current, playing, playNow, prepareHint } from '../lib/player.js'
 import { likes, offline } from '../lib/store.js'
 import { openTrackMenu, openItemMenu } from './menus.jsx'
 
@@ -154,16 +154,28 @@ export function useLongPress(cb, ms = 480) {
   }
 }
 
+// Ordinateur : la souris reste une demi-seconde sur un titre → on commence à le préparer
+// en coulisses (sa pub passe sans le son), pour qu'un clic le lance sans attendre.
+export function useHoverPrep(t) {
+  const tm = useRef(0)
+  return {
+    onPointerEnter: (e) => { if (e.pointerType === 'mouse' && t?.src) { clearTimeout(tm.current); tm.current = setTimeout(() => prepareHint(t), 500) } },
+    onPointerLeave: () => clearTimeout(tm.current)
+  }
+}
+
 // ---- Ligne de titre ----
 export function TrackRow({ track: t, list, index, num, ctx, showArt = true, showAlbum = true, sub }) {
   const cur = current.value
   const isCur = cur && cur.id === t.id
   const lp = useLongPress((e) => openTrackMenu(e, t, { ...ctx, index }))
-  const onPlay = () => playList(list || [t], list ? index : 0)
+  // Clic : le titre passe juste après celui en cours, et démarre dès qu'il est prêt (sans pub).
+  const onPlay = () => playNow(t)
+  const hover = useHoverPrep(t)
   const liked = !!likes.value[t.id]
   const off = offline.value.has(t.id)
   return (
-    <div class={`trow ${isCur ? 'cur' : ''}`} onClick={onPlay} {...lp} role="button" tabIndex={0}
+    <div class={`trow ${isCur ? 'cur' : ''}`} onClick={onPlay} {...lp} {...hover} role="button" tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && onPlay()}>
       {num != null && (
         <div class="trow-num">{isCur ? <Bars /> : <span>{num}</span>}<Icon name="play-fill" size={14} class="trow-hoverplay" /></div>
@@ -207,8 +219,9 @@ export function Card({ item, to, onPlay, sub, kind, wide }) {
   const isTrack = !!item.src
   const lp = useLongPress((e) => (isTrack ? openTrackMenu(e, item) : openItemMenu(e, item, kind)))
   const tapPlays = isTrack && onPlay
+  const hover = useHoverPrep(isTrack ? item : null)
   return (
-    <a class={`card ${wide ? 'wide' : ''}`} href={tapPlays ? undefined : to} role={tapPlays ? 'button' : undefined} {...lp}
+    <a class={`card ${wide ? 'wide' : ''}`} href={tapPlays ? undefined : to} role={tapPlays ? 'button' : undefined} {...lp} {...hover}
       onClick={tapPlays ? (e) => { e.preventDefault(); onPlay() } : undefined}>
       <div class="card-art">
         {item.tracks && !item.artwork ? <Mosaic tracks={item.tracks} /> : <Artwork src={item.artwork} icon={kind === 'playlist' ? 'playlist' : 'vinyl-record'} />}

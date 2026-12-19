@@ -1,6 +1,6 @@
 import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
 import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks } from '../lib/store.js'
-import { playList } from '../lib/player.js'
+import { playNow } from '../lib/player.js'
 import { href, go } from '../lib/router.js'
 import { greeting } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
@@ -91,7 +91,7 @@ export function Home() {
 
       {recent.length > 0 && (
         <Section title="Écoutés récemment">
-          <Shelf>{recent.map((t, i) => <Card item={t} to={t.albumId?.startsWith('dz:') ? href('album/' + t.albumId) : undefined} sub={t.artist} onPlay={() => playList(recent, i)} />)}</Shelf>
+          <Shelf>{recent.map((t, i) => <Card item={t} to={t.albumId?.startsWith('dz:') ? href('album/' + t.albumId) : undefined} sub={t.artist} onPlay={() => playNow(t)} />)}</Shelf>
         </Section>
       )}
 
@@ -121,7 +121,7 @@ export function Home() {
       <ForYou />
       {au.data?.length > 0 && (
         <Section title="Gratuits et en entier" sub="Tendances Audius · lecture complète et téléchargeable">
-          <Shelf>{au.data.map((t, i) => <Card item={t} sub={t.artist} onPlay={() => playList(au.data, i)} to={href('artist/' + t.artistId)} />)}</Shelf>
+          <Shelf>{au.data.map((t, i) => <Card item={t} sub={t.artist} onPlay={() => playNow(t)} to={href('artist/' + t.artistId)} />)}</Shelf>
         </Section>
       )}
     </div>
