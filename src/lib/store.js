@@ -180,7 +180,7 @@ export function markClean(pushed) {
 }
 
 // ---------- Titres ----------
-const SLIM = ['id', 'src', 'title', 'version', 'artist', 'artistId', 'artistPicture', 'album', 'albumId', 'artwork', 'duration', 'explicit', 'link', 'genre', 'year', 'added', 'yt', 'ytTitle', 'ytv', 'ytPick', 'trackNo', 'isrc', 'url', 'dl']
+const SLIM = ['id', 'src', 'title', 'version', 'artist', 'artistId', 'artistPicture', 'album', 'albumId', 'artwork', 'duration', 'explicit', 'link', 'genre', 'year', 'added', 'yt', 'ytTitle', 'ytv', 'ytPick', 'trackNo', 'isrc', 'url', 'dl', 'ytAlt', 'ytBad']
 export function slim(t) {
   const o = {}
   for (const k of SLIM) if (t[k] !== undefined && t[k] !== '' && t[k] !== null) o[k] = t[k]

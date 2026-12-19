@@ -65,10 +65,24 @@ async function fromSearch(q) {
   return p.tracks
 }
 
+// Blind test d'un artiste : uniquement SES titres (pas ses featurings chez d'autres ni des reprises),
+// pris dans ses titres phares ET dans ses albums, sans les versions live, remix ou instrumentales.
+const OTHER_VERSION = /\b(live|remix|remixed|instrumental|karaok\w*|acoustique|acoustic|edit|mix|version|reprise|demo|maquette)\b/i
 export async function artistPool(id) {
   const raw = String(id).replace(/^dz:/, '')
-  const [a, top] = await Promise.all([deezer.dz(`/artist/${raw}`), deezer.dz(`/artist/${raw}/top`, { limit: 50 })])
-  return { tracks: top.data.map((t) => deezer.mapTrack(t)), label: a.name, kind: 'artist' }
+  const [a, top, albs] = await Promise.all([
+    deezer.dz(`/artist/${raw}`),
+    deezer.dz(`/artist/${raw}/top`, { limit: 100 }),
+    deezer.dz(`/artist/${raw}/albums`, { limit: 100 }).catch(() => ({ data: [] }))
+  ])
+  const own = (t) => String(t.artist?.id) === raw
+  const albums = shuffleArr(albs.data || []).slice(0, 12)
+  const fromAlbums = await Promise.all(albums.map((al) => deezer.dz(`/album/${al.id}/tracks`, { limit: 60 })
+    .then((r) => r.data.filter(own).map((t) => deezer.mapTrack(t, { ...al, artist: a })))
+    .catch(() => [])))
+  const tracks = [...top.data.filter(own).map((t) => deezer.mapTrack(t)), ...fromAlbums.flat()]
+    .filter((t) => !OTHER_VERSION.test(`${t.title} ${t.version || ''}`))
+  return { tracks, label: a.name, kind: 'artist' }
 }
 
 export async function searchArtists(q) {

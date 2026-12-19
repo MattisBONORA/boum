@@ -226,3 +226,7 @@
 @media (max-width: 700px) { .sw-nav { display: none; } }
 .sw-kind { display: inline-block; margin-top: 8px; padding: 3px 9px; border-radius: 10px; font-size: 11.5px; font-weight: 700; color: #fff; background: rgba(255, 255, 255, 0.14); }
 .sw-kind.niche { background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+.yt-search-cta { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 18px 2px; max-width: 560px; }
+.search-tabs .segmented button, .search-tabs [role=tab] { white-space: nowrap; }
+.search-tabs { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.search-tabs::-webkit-scrollbar { display: none; }

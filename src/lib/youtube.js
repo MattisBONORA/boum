@@ -750,7 +750,47 @@ export async function findVideo(t) {
     } catch { return cached }
   }
   if (!ytKey()) return null
-  const best = (await searchVideos(t)).find(usable)
-  remember(t, { yt: best ? best.id : '-', ytv: MATCH_V })
+  // On garde aussi les bonnes versions suivantes : « Mauvaise version » passe à la suivante sans
+  // nouvelle recherche. Les versions signalées ne sont plus jamais reprises.
+  const bad = new Set(String(saved.ytBad || t.ytBad || '').split(',').filter(Boolean))
+  const list = (await searchVideos(t)).filter((c) => usable(c) && !bad.has(c.id))
+  const best = list[0]
+  remember(t, { yt: best ? best.id : '-', ytv: MATCH_V, ytAlt: list.slice(1, 5).map((c) => c.id).join(',') || undefined })
   return best ? best.id : null
+}
+
+// « Mauvaise version » : la vidéo en cours est écartée pour ce titre, on passe à la suivante gardée
+// lors de la recherche. Rend son id, ou null s'il n'y en a plus (il faut alors choisir à la main).
+export function reportBadVersion(t) {
+  const s = tracks.value[t.id] || t
+  const cur = pickedVideo(t) || s.yt || t.yt
+  const bad = new Set(String(s.ytBad || '').split(',').filter(Boolean))
+  if (cur && cur !== '-') bad.add(cur)
+  if (pickedVideo(t)) { const p = { ...(settings.value.ytPicks || {}) }; delete p[t.id]; setSetting('ytPicks', p) }
+  const alts = String(s.ytAlt || '').split(',').filter((x) => x && !bad.has(x))
+  const next = alts[0] || null
+  remember(t, { yt: next || undefined, ytv: next ? MATCH_V : undefined, ytPick: undefined, ytBad: [...bad].join(','), ytAlt: alts.slice(1).join(',') || undefined })
+  return next
+}
+
+// Recherche libre dans toutes les vidéos YouTube (onglet « + YouTube ») : 1 recherche du quota.
+export async function searchAll(q) {
+  if (!ytKey()) throw new Error('Ajoute ta clé YouTube dans Réglages')
+  const r = await api('search', { part: 'snippet', type: 'video', maxResults: '20', q, videoEmbeddable: 'true', regionCode: 'FR' })
+  const items = (r.items || []).filter((it) => it.id?.videoId)
+  let det = {}
+  try { det = await details(items.map((it) => it.id.videoId)) } catch {}
+  return items
+    .filter((it) => !det[it.id.videoId]?.blocked)
+    .map((it) => {
+      const id = it.id.videoId
+      return {
+        id: 'yt:' + id, src: 'youtube', yt: id,
+        title: unesc(it.snippet.title),
+        artist: unesc(it.snippet.channelTitle).replace(/ - Topic$/, ''),
+        artwork: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+        duration: det[id]?.dur || 0,
+        link: `https://www.youtube.com/watch?v=${id}`
+      }
+    })
 }

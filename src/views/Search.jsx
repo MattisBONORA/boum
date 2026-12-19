@@ -9,6 +9,7 @@ import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import * as jamendo from '../lib/sources/jamendo.js'
 import * as archive from '../lib/sources/archive.js'
+import { searchAll, ytEnabled, searchesLeft } from '../lib/youtube.js'
 import { parseLink, oembed } from '../lib/sources/links.js'
 import { toast } from '../components/toast.js'
 
@@ -134,6 +135,32 @@ function FreeResults({ q }) {
   )
 }
 
+// « + YouTube » : toutes les vidéos YouTube. Une recherche coûte cher (environ 100 par jour pour
+// toute l'app) : elle ne part qu'au clic, jamais pendant la frappe, et chaque résultat est gardé.
+const ytCache = new Map()
+function YoutubeResults({ q }) {
+  const [state, setState] = useState(() => ytCache.get(q) || null)
+  useEffect(() => { setState(ytCache.get(q) || null) }, [q])
+  const run = async () => {
+    setState({ loading: true })
+    try { const list = await searchAll(q); ytCache.set(q, { list }); setState({ list }) }
+    catch (e) { setState({ error: e }) }
+  }
+  if (!ytEnabled()) return <Empty icon="youtube-logo" title="Clé YouTube manquante" text="Ajoute ta clé YouTube dans Réglages pour chercher dans toutes les vidéos." />
+  if (!state) {
+    return (
+      <div class="yt-search-cta">
+        <p class="dim">Cherche « {q} » dans toutes les vidéos YouTube (lives, remix, versions rares…). Ça utilise 1 des recherches du jour (il en reste environ {searchesLeft()}).</p>
+        <Btn icon="youtube-logo" onClick={run}>Chercher sur YouTube</Btn>
+      </div>
+    )
+  }
+  if (state.loading) return <div class="loading-page"><Spinner /></div>
+  if (state.error) return <ErrorBox error={state.error} retry={run} />
+  if (!state.list.length) return <Empty icon="youtube-logo" title="Aucune vidéo" text={`Rien trouvé sur YouTube pour « ${q} ».`} />
+  return <Section title="Toutes les vidéos YouTube" sub="Lecture intégrale dans Boum"><TrackList tracks={state.list} /></Section>
+}
+
 function LibraryResults({ q }) {
   const n = norm(q)
   const t = libraryTracks.value.filter((x) => norm(`${x.title} ${x.artist} ${x.album}`).includes(n))
@@ -176,7 +203,7 @@ export function Search() {
         </form>
         {term && !link && (
           <div class="search-tabs">
-            <Segmented value={tab} onChange={setTab} options={[{ value: 'catalog', label: 'Catalogue' }, { value: 'audius', label: 'Audius' }, { value: 'free', label: 'Libre' }, { value: 'library', label: 'Bibliothèque' }]} />
+            <Segmented value={tab} onChange={setTab} options={[{ value: 'catalog', label: 'Catalogue' }, { value: 'audius', label: 'Audius' }, { value: 'free', label: 'Libre' }, { value: 'youtube', label: '+ YouTube' }, { value: 'library', label: 'Bibliothèque' }]} />
           </div>
         )}
       </div>
@@ -194,6 +221,7 @@ export function Search() {
       {term && !link && tab === 'catalog' && <CatalogResults q={term} />}
       {term && !link && tab === 'audius' && <AudiusResults q={term} />}
       {term && !link && tab === 'free' && <FreeResults q={term} />}
+      {term && !link && tab === 'youtube' && <YoutubeResults q={term} />}
       {term && !link && tab === 'library' && <LibraryResults q={term} />}
     </div>
   )

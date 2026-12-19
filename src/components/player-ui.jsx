@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
 import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
-import { openTrackMenu } from './menus.jsx'
+import { openTrackMenu, reportBad } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
@@ -377,7 +377,7 @@ export function NowPlaying() {
             </div>
             <div class="np-scrub">
               <Scrub />
-              <div class="np-times"><span>{fmtTime(pos.value)}</span><ModePill /><span>-{fmtTime(Math.max(0, (dur.value || 0) - pos.value))}</span></div>
+              <div class="np-times"><span>{fmtTime(pos.value)}</span><span class="np-mid"><ModePill />{mode.value === 'yt' && t.src !== 'youtube' && <button class="bad-ver" onClick={() => reportBad(t)} title="Remix, live, fausse version… : Boum passe à une autre version de ce titre">Mauvaise version ?</button>}</span><span>-{fmtTime(Math.max(0, (dur.value || 0) - pos.value))}</span></div>
             </div>
             <div class="np-controls">
               <IconBtn icon="shuffle-bold" size={20} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} class="np-side" />

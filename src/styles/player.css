@@ -207,3 +207,6 @@
   box-shadow: inset 0 0 0 1px rgba(255, 159, 10, 0.3);
 }
 .quota-note .ic { flex: none; color: #ff9f0a; margin-top: 1px; }
+.np-mid { display: inline-flex; align-items: center; gap: 6px; }
+.bad-ver { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 20px; color: rgba(255, 255, 255, 0.65); background: rgba(255, 255, 255, 0.08); }
+.bad-ver:hover { color: #fff; background: rgba(255, 69, 58, 0.35); }
