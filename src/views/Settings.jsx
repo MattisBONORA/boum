@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks'
-import { setPrepCount, prepCount, PREP_CHOICES, prepLabel } from '../lib/player.js'
+import { setPrepCount, prepCount, PREP_CHOICES, prepLabel, lastStart } from '../lib/player.js'
 import { PageTitle, Icon, Btn, BackBar, Segmented } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
-import { downloadFile, isIOS, isStandalone, plural } from '../lib/util.js'
-import { ytExt, ytExtVer, ytQuota, searchesOut } from '../lib/youtube.js'
+import { downloadFile, isIOS, isHandheld, isStandalone, plural } from '../lib/util.js'
+import { ytExtVer, ytQuota, searchesOut, lastPrepMs } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -128,16 +128,48 @@ function Family() {
   )
 }
 
-// Extension passe-pubs : téléchargement et pas-à-pas pour l'installer sur Chrome ou Edge.
+// Le script mobile et le ZIP sont générés depuis la même extension.
 function ExtRow() {
   const [open, setOpen] = useState(false)
-  const on = !!ytExt.value
+  const on = !!ytExtVer.value
+  const delay = lastStart.value
+  const seconds = (ms) => ms < 100 ? 'moins de 0,1 s' : (ms / 1000).toFixed(1).replace('.', ',') + ' s'
   const edge = /Edg\//.test(navigator.userAgent)
   const page = edge ? 'edge://extensions' : 'chrome://extensions'
   const copy = () => { navigator.clipboard?.writeText(page).then(() => toast('Adresse copiée : colle-la dans un nouvel onglet'), () => {}) }
+  if (isHandheld()) {
+    const ios = isIOS()
+    const manager = ios ? 'Userscripts' : 'Tampermonkey'
+    const browser = ios ? 'Safari' : 'Firefox pour Android'
+    const url = ios ? 'https://apps.apple.com/app/id1463298887' : 'https://addons.mozilla.org/android/addon/tampermonkey/'
+    return (
+      <>
+        <Row icon="puzzle-piece" color="#30d158" title="Passe-pubs mobile"
+          hint={on ? `Script ${ytExtVer.value} détecté pendant cette session.` : `Dans ${browser}, le script essaie d’avancer les pubs YouTube pendant l’extrait Deezer.`}>
+          <button class="btn btn-tinted btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Guide'}</button>
+        </Row>
+        {delay && <div class="set-text">
+          Dernière lecture YouTube · {delay.preview != null && <>extrait en {seconds(delay.preview)}, </>}morceau complet en {seconds(delay.full)}.
+          {lastPrepMs.value != null && <div>Dernier titre préparé en {seconds(lastPrepMs.value)} après identification de la vidéo.</div>}
+        </div>}
+        {open && <div class="set-text ext-steps">
+          <ol>
+            <li>Ouvre Boum dans <b>{browser}</b>{isStandalone() ? ' depuis le navigateur, en dehors de l’app installée' : ''}. Installe <a class="link" href={url} target="_blank" rel="noopener">{manager}</a>.</li>
+            {ios && <li>Dans Userscripts, choisis un dossier pour tes scripts. Active l’extension dans les réglages de Safari.</li>}
+            <li><a class="btn btn-tinted btn-sm" href={import.meta.env.BASE_URL + 'boum.user.js'}>Ouvrir boum.user.js</a><br />
+              {ios ? 'Dans le menu de Safari, ouvre Userscripts et confirme l’installation. Si Safari télécharge le fichier, place-le dans le dossier choisi.' : 'Confirme l’installation dans Tampermonkey.'}</li>
+            <li>Autorise l’extension sur Boum et les lecteurs intégrés de www.youtube.com et www.youtube-nocookie.com. Recharge Boum et lance un titre YouTube.</li>
+          </ol>
+          <div class="dim2">Reviens ici après la première lecture pour vérifier la détection.{!ios && ' Chrome sur Android ne prend pas en charge ce script.'}</div>
+        </div>}
+        <Row icon="picture-in-picture" color="#0a84ff" title="Écoute en arrière-plan"
+          hint="Les fichiers et flux audio directs peuvent continuer écran verrouillé. Pour YouTube, active « Afficher le clip » et touche « Mini-lecteur » sur la vidéo si le script le propose. Le navigateur peut suspendre la vidéo au verrouillage." />
+      </>
+    )
+  }
   return (
     <>
-      <Row icon="puzzle-piece" color="#30d158" title="Extension passe-pubs" hint={on ? 'Active : elle avance les pubs YouTube jusqu’au bout, en une seconde environ.' : 'Sur ordinateur (Chrome ou Edge), elle passe les pubs YouTube toute seule. Les titres démarrent beaucoup plus vite.'}>
+      <Row icon="puzzle-piece" color="#30d158" title="Extension passe-pubs" hint={on ? 'Détectée pendant cette session. Elle tente d’avancer les pubs YouTube.' : 'Sur ordinateur (Chrome ou Edge), elle passe les pubs YouTube toute seule. Les titres démarrent beaucoup plus vite.'}>
         {on ? <span class="dim2" style={{ fontSize: 13 }}>{'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '')}</span>
           : <button class="btn btn-tinted btn-sm" onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Activer'}</button>}
       </Row>
@@ -149,7 +181,7 @@ function ExtRow() {
             <li>Ouvre un nouvel onglet et va à l’adresse <b>{page}</b> <button class="link" onClick={copy}>copier</button></li>
             <li>Active le <b>Mode développeur</b> (interrupteur {edge ? 'à gauche' : 'en haut à droite'}).</li>
             <li>Clique sur <b>Charger l’extension non empaquetée</b> et choisis le dossier <b>boum-extension</b>.</li>
-            <li>Reviens ici et recharge Boum : la ligne indique « Active ».</li>
+            <li>Recharge Boum, lance un titre YouTube puis vérifie la mention « Active ».</li>
           </ol>
           <div class="dim2">Garde le dossier : si tu le supprimes, l’extension s’arrête. Elle n’agit que sur les vidéos YouTube lues dans Boum.</div>
         </div>
@@ -181,7 +213,7 @@ export function Settings() {
       <div class="set-group">
         <h3>Lecture</h3>
         <div class="set-card">
-          <Row icon="play-circle-fill" color="#ff3b30" title="Lecture intégrale" hint={hasKey ? 'Chaque titre en entier. Pubs coupées et cachées : l’extrait du morceau joue à la place.' : 'Colle ta clé YouTube ci-dessous pour tout écouter en entier. Sans clé : extraits de 30 s.'}>
+          <Row icon="play-circle-fill" color="#ff3b30" title="Lecture intégrale" hint={hasKey ? 'Boum cherche le titre complet sur YouTube. L’extrait Deezer démarre en attendant et reste en lecture si la vidéo est indisponible.' : 'Colle ta clé YouTube ci-dessous pour tout écouter en entier. Sans clé : extraits de 30 s.'}>
             <Switch checked={s.fullPlayback !== false} onChange={(v) => setSetting('fullPlayback', v)} label="Lecture intégrale" />
           </Row>
           <div class="set-text">
@@ -197,9 +229,7 @@ export function Settings() {
               </div>
             )}
           </div>
-          {!isIOS() && (
-            <ExtRow />
-          )}
+          <ExtRow />
           <Row icon="music-notes" color="#ff5c39" title="Musique libre · Jamendo" hint={s.jamendoKey ? 'Clé enregistrée : la recherche (onglet « Libre ») inclut Jamendo.' : 'Clé gratuite pour chercher dans 600 000 titres complets d’artistes indépendants, souvent téléchargeables. Internet Archive, lui, marche sans clé.'}>
             <a class="btn btn-gray btn-sm" href="https://devportal.jamendo.com/" target="_blank" rel="noopener">Créer ma clé</a>
           </Row>
@@ -209,7 +239,7 @@ export function Settings() {
               <button class="btn btn-gray" type="submit">OK</button>
             </form>
           </div>
-          <Row icon="lightning" color="#ff9f0a" title="Titres préparés à l’avance" hint={`Leurs pubs passent en coulisses : Suivant et Précédent démarrent tout de suite. Moins = moins de données et de batterie. Actuellement : ${prepLabel(prepCount())}. Raccourci : touche la pastille du lecteur.`} />
+          <Row icon="lightning" color="#ff9f0a" title="Titres préparés à l’avance" hint={`Jusqu’à cinq titres suivants, deux chargements à la fois. Réduis le nombre pour économiser les données et la batterie. Réglage actuel · ${prepLabel(prepCount())}.`} />
           <div class="set-text"><Segmented value={prepCount()} options={PREP_CHOICES.map((n) => ({ value: n, label: n ? String(n) : 'Coupée' }))} onChange={(n) => setPrepCount(n)} /></div>
           <Row icon="clock-clockwise" color="#64d2ff" title="Sauter les intros parlées des clips" hint="D’après SponsorBlock (base collaborative) : le morceau démarre sur la musique et les paroles restent calées.">
             <Switch checked={s.skipIntros !== false} onChange={(v) => setSetting('skipIntros', v)} label="Sauter les intros parlées des clips" />
@@ -247,7 +277,7 @@ export function Settings() {
           <h3>Installer {APP_NAME}</h3>
           <div class="set-card"><div class="set-text">
             {isIOS()
-              ? <>Sur iPhone : ouvre ce site dans <b>Safari</b>, touche <b>Partager</b> <Icon name="export" size={14} style={{ display: 'inline', verticalAlign: -2 }} /> puis <b>Sur l’écran d’accueil</b>. {APP_NAME} s’ouvrira en plein écran comme une vraie app, avec la lecture en arrière-plan.</>
+              ? <>Sur iPhone : ouvre ce site dans <b>Safari</b>, touche <b>Partager</b> <Icon name="export" size={14} style={{ display: 'inline', verticalAlign: -2 }} /> puis <b>Sur l’écran d’accueil</b>. {APP_NAME} s’ouvrira en plein écran comme une vraie app. Pour utiliser le passe-pubs, reste dans Safari.</>
               : <>Sur ordinateur (Chrome ou Edge) : clique sur l’icône <b>Installer</b> à droite de la barre d’adresse. {APP_NAME} s’ouvrira dans sa propre fenêtre.</>}
           </div></div>
         </div>

@@ -48,7 +48,11 @@
 @keyframes drift1 { to { transform: translate(18%, 12%) rotate(40deg) scale(1.1); } }
 @keyframes drift2 { to { transform: translate(-15%, -10%) rotate(220deg) scale(1.15); } }
 @keyframes drift3 { to { transform: translate(-12%, 10%) rotate(-30deg) scale(1.2); } }
-.np.is-paused .np-blob { animation-play-state: paused; }
+.np.is-paused .np-blob, .np:not(.open) .np-blob { animation-play-state: paused; }
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .np .np-blob.a { inset: -10%; animation: none; }
+  .np .np-blob.b, .np .np-blob.c { display: none; }
+}
 .np-shade { position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.38), rgba(0,0,0,.6)); }
 .np-inner { position: relative; height: 100%; display: flex; flex-direction: column; padding: var(--st) max(20px, var(--sr)) var(--sb) max(20px, var(--sl)); }
 .np-top { height: 54px; flex: none; position: relative; display: flex; align-items: center; justify-content: center; touch-action: none; }

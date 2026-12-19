@@ -473,11 +473,11 @@ export function NowPlaying() {
   const liked = !!likes.value[t.id]
   const mobile = isMobile()
   const pnl = panel.value
-  const desktopPanel = !mobile ? (pnl || 'lyrics') : null
+  const desktopPanel = open && !mobile ? (pnl || 'lyrics') : null
   const onDown = (e) => { if (!mobile) return; start.current = e.clientY }
   const onMove = (e) => { if (start.current != null) setDragY(Math.max(0, e.clientY - start.current)) }
   const onUp = () => { if (start.current != null) { if (dragY > 120) nowOpen.value = false; setDragY(0); start.current = null } }
-  const compact = mobile && pnl
+  const compact = open && mobile && pnl
   return (
     <div class={`np ${open ? 'open' : ''} ${compact ? 'compact' : ''} ${playing.value ? 'is-playing' : 'is-paused'}`}
       style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : null} aria-hidden={!open}>

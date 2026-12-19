@@ -1,7 +1,7 @@
 import { signal, computed } from '@preact/signals'
 import { offline, localIndex, getBlob, logPlay, upsertTrack, settings, tracks, setSetting } from './store.js'
 import { db } from './db.js'
-import { keyOf, shuffleArr, debounce, isIOS } from './util.js'
+import { keyOf, shuffleArr, debounce, isIOS, isHandheld } from './util.js'
 import * as deezer from './sources/deezer.js'
 import * as audius from './sources/audius.js'
 import * as jamendo from './sources/jamendo.js'
@@ -34,6 +34,7 @@ export const volume = signal(1)
 export const nowOpen = signal(false)
 export const upNext = computed(() => queue.value.slice(qi.value + 1))
 
+const mobile = isHandheld()
 const audio = new Audio()
 audio.preload = 'auto'
 audio.setAttribute('playsinline', '')
@@ -44,11 +45,25 @@ let loadToken = 0
 let listened = 0
 let lastT = 0
 let origOrder = null
-let posTimer = null
+// Safari expose Audio Session en plus de Media Session. Demander la catégorie
+// musique ne débloque ni la lecture automatique ni un onglet suspendu par iOS.
+function requestPlayback() {
+  try {
+    if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'
+  } catch {}
+}
 
+// Durées de la dernière lecture complète, uniquement en mémoire dans cet onglet.
+export const lastStart = signal(null)
+let timing = null
+const bridging = signal(false)
 const MODE_LABEL = { file: 'Sur l’appareil', yt: 'Lecture intégrale', preview: 'Extrait 30 s' }
 const SRC_NAME = { audius: 'Audius', jamendo: 'Jamendo', archive: 'Internet Archive' }
-export const modeLabel = computed(() => (mode.value === 'stream' ? (SRC_NAME[current.value?.src] || 'Streaming') + ' · complet' : MODE_LABEL[mode.value] || ''))
+export const modeLabel = computed(() => {
+  if (bridging.value) return 'Extrait…'
+  if (mode.value === 'stream') return (SRC_NAME[current.value?.src] || 'Streaming') + ' · complet'
+  return MODE_LABEL[mode.value] || ''
+})
 // Sources qui donnent directement le fichier audio complet (pas de YouTube, donc pas de pub).
 const DIRECT = ['local', 'audius', 'jamendo', 'archive']
 
@@ -73,29 +88,61 @@ function fadeAudio(to, ms) {
   })
 }
 
+let coverId = 0
 async function coverStart() {
   const t = current.value
   if (!t || cover) return
+  const id = ++coverId
   cover = true
-  let url = null
-  try { url = t.src === 'deezer' ? await deezer.freshPreview(t.id) : t.preview } catch {}
-  if (!cover || engine !== 'yt') return
-  if (url) {
-    audio.loop = false // une seule fois : ensuite la nappe d'ambiance (pas le refrain en boucle)
+  const valid = () => id === coverId && cover && engine === 'yt' && current.value?.id === t.id
+  // L'URL du résultat de recherche est immédiatement utilisable, celle d'une
+  // ancienne file peut avoir expiré. Dans ce cas on la redemande une fois.
+  for (const fresh of [false, true]) {
+    if (fresh && t.src !== 'deezer') break
+    const url = fresh ? await deezer.freshPreview(t.id).catch(() => null) : t.preview
+    if (!valid()) return
+    if (!url || (fresh && url === t.preview)) continue
+    audio.loop = false
     audio.volume = 0
     audio.src = url
     try {
       await audio.play()
-      fadeAudio(volume.value, 700)
-      return
-    } catch {}
+      if (!valid()) return
+      bridging.value = true
+      if (timing) timing.preview = performance.now() - timing.at
+      fadeAudio(volume.value, 400)
+      return url
+    } catch (e) {
+      if (!valid() || e.name === 'AbortError' || e.name === 'NotAllowedError') break
+    }
   }
-  startAmbient(volume.value)
+  if (valid()) startAmbient(volume.value)
+}
+
+// YouTube indisponible : garder l'extrait déjà audible à sa position actuelle.
+function keepPreview() {
+  if (!cover || !bridging.value || audio.paused || audio.ended) return false
+  ++coverId
+  cover = false
+  bridging.value = false
+  stopAmbient()
+  clearInterval(fadeTimer)
+  audio.volume = volume.value
+  engine = 'audio'
+  mode.value = 'preview'
+  pos.value = lastT = audio.currentTime
+  dur.value = Number.isFinite(audio.duration) ? audio.duration : 30
+  loading.value = false
+  playing.value = true
+  yt.ytStop()
+  return true
 }
 
 function coverStop(hard = false) {
   if (!cover && !hard) return
+  ++coverId
   cover = false
+  bridging.value = false
   stopAmbient()
   const end = () => {
     if (cover) return
@@ -104,7 +151,7 @@ function coverStop(hard = false) {
     if (engine === 'yt') audio.removeAttribute('src')
     audio.volume = volume.value
   }
-  if (hard || audio.paused) { clearInterval(fadeTimer); end() } else fadeAudio(0, 900).then(end)
+  if (hard || isIOS() || audio.paused) { clearInterval(fadeTimer); end() } else fadeAudio(0, 900).then(end)
 }
 
 // ---------- Historique ----------
@@ -127,7 +174,7 @@ function tickListen(t) {
 }
 
 // ---------- Résolution de la source ----------
-async function resolve(t) {
+async function resolve(t, early) {
   if (offline.value.has(t.id)) {
     const b = await getBlob(t.id)
     if (b) return { kind: 'audio', url: URL.createObjectURL(b), mode: 'file', blob: true }
@@ -147,10 +194,13 @@ async function resolve(t) {
   if (t.src === 'youtube') return { kind: 'yt', id: t.yt, mode: 'yt' }
   if (yt.ytEnabled()) {
     try {
-      const id = await yt.findVideo(t)
+      const known = yt.knownVideo(t)
+      const id = known && yt.ytReady.value[known] ? known : await yt.findVideo(t)
       if (id) return { kind: 'yt', id, mode: 'yt' }
     } catch (e) { toast(e.message + ' · extrait à la place') }
   }
+  const started = early && await early
+  if (started) return { kind: 'audio', url: started, mode: 'preview' }
   let url = t.preview
   if (t.src === 'deezer') url = await deezer.freshPreview(t.id).catch(() => t.preview)
   if (!url) throw new Error('Aucune source disponible pour ce titre')
@@ -160,6 +210,8 @@ async function resolve(t) {
 async function load(autoplay = true, start = 0, opts = {}) {
   const t = current.value
   const token = ++loadToken
+  ++prepRevision
+  timing = { at: performance.now(), preview: null }
   endPending()
   stale = true // le temps de trouver la source, l'ancien titre peut encore jouer : on ne le compte plus
   flushListen()
@@ -171,21 +223,33 @@ async function load(autoplay = true, start = 0, opts = {}) {
   loading.value = true
   pos.value = start
   dur.value = t.duration || 0
+  requestPlayback()
   updateMediaSession(t)
+  let early
+  // Lancer l'extrait dès le geste de lecture, en parallèle de
+  // la recherche YouTube. Pas de second flux si le relais est déjà prêt.
+  if (autoplay && t.src === 'deezer' && goesToYt(t) && yt.ytReady.value[videoOf(t)] !== 'ready') {
+    if (engine === 'yt') yt.ytStop()
+    engine = 'yt'
+    mode.value = 'yt'
+    early = coverStart()
+  }
   let src
   try {
-    src = await resolve(t)
+    src = await resolve(t, early)
   } catch (e) {
     if (token !== loadToken) return
     stale = false
+    stopAll()
     loading.value = false
     toast(e.message)
-    if (queue.value.length > 1 && qi.value < queue.value.length - 1) setTimeout(() => next(true), 600)
+    if (queue.value.length > 1 && qi.value < queue.value.length - 1) setTimeout(() => { if (token === loadToken) next(true) }, 600)
     else playing.value = false
     return
   }
   if (token !== loadToken) { if (src.blob) URL.revokeObjectURL(src.url); return }
   stale = false
+  if (src.mode === 'preview' && keepPreview()) { persist(); schedulePrep(); return }
   mode.value = src.mode
   lastT = start
   if (src.kind === 'yt') {
@@ -198,14 +262,15 @@ async function load(autoplay = true, start = 0, opts = {}) {
     if (engine === 'audio' && opts.fade && !audio.paused && audio.getAttribute('src')) {
       const old = audio
       fadeAudio(0, 600).then(() => { if (engine === 'yt' && !cover) { old.pause(); old.removeAttribute('src'); old.volume = volume.value } })
-    } else {
+    } else if (!cover) {
       audio.pause()
       audio.removeAttribute('src')
     }
     engine = 'yt'
-    yt.ytLoad(src.id, start, t.duration, { fade: !!opts.fade })
+    yt.ytLoad(src.id, start, t.duration, { fade: !!opts.fade, track: t })
     if (!autoplay) setTimeout(() => yt.ytPause(), 400)
   } else {
+    if (cover) coverStop(true)
     if (engine === 'yt') yt.ytStop()
     engine = 'audio'
     if (objectUrl) URL.revokeObjectURL(objectUrl)
@@ -215,6 +280,7 @@ async function load(autoplay = true, start = 0, opts = {}) {
     if (start) audio.currentTime = start
     if (autoplay) {
       try { await audio.play() } catch (e) {
+        if (token !== loadToken) return
         if (e.name === 'NotAllowedError') { playing.value = false; loading.value = false }
         else if (e.name !== 'AbortError') { loading.value = false; toast('Lecture impossible'); }
       }
@@ -240,29 +306,59 @@ audio.addEventListener('pause', () => { if (engine === 'audio') playing.value = 
 audio.addEventListener('waiting', () => { if (engine === 'audio') loading.value = true })
 audio.addEventListener('canplay', () => { loading.value = false })
 audio.addEventListener('timeupdate', () => {
-  if (engine !== 'audio' || pending || stale) return
+  if (pending) { checkPending(); return }
+  if (engine !== 'audio' || stale) return
   pos.value = audio.currentTime
   tickListen(audio.currentTime)
   positionState()
+  onProgress()
 })
 audio.addEventListener('durationchange', () => { if (engine === 'audio' && isFinite(audio.duration)) dur.value = audio.duration })
 audio.addEventListener('ended', () => { if (engine === 'audio' && !cover) trackEnded() })
 // Pub plus longue que l'extrait : fondu de l'extrait vers la nappe d'ambiance.
 audio.addEventListener('timeupdate', () => {
   if (!cover || engine !== 'yt' || ambientState() || !isFinite(audio.duration)) return
-  if (audio.currentTime > audio.duration - 2) { startAmbient(volume.value); fadeAudio(0, 1600) }
+  if (audio.currentTime > audio.duration - 2) { bridging.value = false; startAmbient(volume.value); fadeAudio(0, 1600) }
 })
 audio.addEventListener('ended', () => { if (cover && engine === 'yt' && !ambientState()) startAmbient(volume.value) })
 audio.addEventListener('error', () => {
   if (engine !== 'audio' || !audio.getAttribute('src')) return
   loading.value = false
   toast('Impossible de lire ce titre')
-  if (qi.value < queue.value.length - 1) setTimeout(() => next(true), 800)
+  const token = loadToken
+  if (qi.value < queue.value.length - 1) setTimeout(() => { if (token === loadToken) next(true) }, 800)
 })
 
 yt.on({
-  state(s) {
+  started(id) {
+    if (!timing || stale || !id || curVideo.value !== id) return
+    lastStart.value = { preview: timing.preview, full: performance.now() - timing.at }
+    timing = null
+  },
+  tick() {
+    if (pending) { checkPending(); return }
+    if (stale || engine !== 'yt') return
+    if (yt.ytVisible.value && !yt.ytAd.value) {
+      const t = yt.ytTime()
+      pos.value = t
+      tickListen(t)
+      const d = yt.ytDuration()
+      if (d) dur.value = d
+      if (playing.value) { skipGaps(); positionState() }
+    } else if (!dur.value) dur.value = yt.ytDuration()
+    onProgress()
+  },
+  media(action, time) {
     if (engine !== 'yt') return
+    if (action === 'play') play()
+    if (action === 'pause') pause()
+    if (action === 'nexttrack') next()
+    if (action === 'previoustrack') prev()
+    if (action === 'seekto' && Number.isFinite(time)) seek(time)
+  },
+  pipError() { toast('Mini-lecteur indisponible dans ce navigateur') },
+  state(s) {
+    if (engine !== 'yt' || stale) return
     if (s === 1) { playing.value = true; loading.value = false; dur.value = yt.ytDuration() || dur.value }
     else if (s === 2) { playing.value = false; if (cover) audio.pause() }
     else if (s === 3) { if (!cover) loading.value = true }
@@ -274,44 +370,40 @@ yt.on({
     if (on) { loading.value = false; playing.value = true; coverStart() }
     else coverStop()
   },
-  error() {
-    if (engine !== 'yt') return
-    coverStop(true)
+  async error() {
+    if (engine !== 'yt' || stale) return
+    const token = loadToken
     const t = current.value
-    if (t) { toast('Vidéo indisponible · extrait à la place'); upsertTrack({ ...t, yt: undefined }) }
-    // on retombe sur l'extrait
+    curGaps.value = []
+    curVideo.value = null
+    if (t && t.src !== 'youtube') upsertTrack({ ...t, yt: undefined })
+    if (keepPreview()) return
+    coverStop(true)
     engine = 'audio'
     yt.ytStop()
-    if (t?.preview || t?.src === 'deezer') {
-      deezer.freshPreview(t.id).then((url) => { mode.value = 'preview'; audio.src = url; audio.play().catch(() => {}) }).catch(() => next(true))
-    } else next(true)
+    const url = t?.src === 'deezer' ? await deezer.freshPreview(t.id).catch(() => t.preview) : t?.preview
+    if (token !== loadToken) return
+    loading.value = false
+    if (!url) { playing.value = false; toast('Vidéo indisponible'); next(true); return }
+    toast('Vidéo indisponible · extrait à la place')
+    mode.value = 'preview'
+    audio.src = url
+    audio.play().catch(() => { if (token === loadToken) playing.value = false })
   }
 })
 
 // Journal de diagnostic : x = extrait qui joue, a = nappe d'ambiance (running/suspended), ! = rien.
 yt.setDiagExtra(() => (!cover ? '' : audio.getAttribute('src') && !audio.paused ? 'x' + audio.volume.toFixed(1) : ambientState() ? 'a:' + ambientState() : '!'))
 
-posTimer = setInterval(() => {
-  if (pending || stale) { checkPending(); return }
-  if (engine === 'yt' && yt.ytVisible.value && !yt.ytAd.value) {
-    const t = yt.ytTime()
-    pos.value = t
-    tickListen(t)
-    const d = yt.ytDuration()
-    if (d) dur.value = d
-    if (playing.value) skipGaps()
-  } else if (engine === 'yt' && yt.ytAd.value && !dur.value) {
-    dur.value = yt.ytDuration()
-  }
-  // Après quelques secondes d'écoute, on prépare aussi les titres d'après.
+// Piloté par timeupdate en audio et par l'unique moniteur YouTube en vidéo.
+function onProgress() {
   const cur = current.value
-  if (cur && playing.value && pos.value >= PREP_AFTER && prepStage !== cur.id) { prepStage = cur.id; schedulePrep() }
   // Fondu enchaîné vers le titre suivant s'il est prêt (au lieu d'un silence à la fin).
-  if (cur && playing.value && !cover && dur.value > 40 && pos.value >= dur.value - 1.2 && endingFor !== cur.id && repeat.value !== 'one' && sleepAt.value !== -1) {
+  if (settings.value.autoplay && cur && playing.value && !cover && dur.value > 40 && pos.value >= dur.value - 1.2 && endingFor !== cur.id && repeat.value !== 'one' && sleepAt.value !== -1) {
     const n = nextTrack.value
     if (n && goesToYt(n) && isReady(n)) { endingFor = cur.id; next() }
   }
-}, 300)
+}
 
 // Passages sans musique du clip (d'après SponsorBlock) : on les saute. Fin sans musique : titre suivant.
 const skipIntros = () => settings.value.skipIntros !== false
@@ -336,16 +428,9 @@ function skipGaps() {
 }
 
 // ---------- Titres préparés en coulisses ----------
-// Les lecteurs YouTube de relais chargent à l'avance les prochains titres de la file
-// (5 sur ordinateur, 3 sur iPhone), sans le son : leur pub passe pendant que tu écoutes.
-// Au changement de titre, le morceau démarre directement, sans pub. Le suivant est préparé
-// tout de suite ; ceux d'après au bout de quelques secondes d'écoute (si tu zappes vite,
-// on n'use pas les recherches YouTube du jour pour rien).
-// Ordinateur : 5 titres suivants, les 2 précédents, et 1 relais pour le titre survolé (ou regardé
-// dans Swipe). iPhone : 3 suivants.
+// Sur téléphone on prépare au maximum les cinq prochains titres, au premier plan.
+// Sur ordinateur on peut aussi conserver les titres précédents et le survol.
 const PREP_N = yt.NEXT_N
-const PREP_AFTER = 6
-let prepStage = null
 let endingFor = null
 let hint = null // titre survolé à la souris ou regardé dans Swipe : { t, at }
 export const curVideo = signal(null) // vidéo YouTube du titre en cours
@@ -426,23 +511,26 @@ function upcomingList(n) {
   return out
 }
 
-// À préparer, du plus urgent au moins urgent. search : a-t-on le droit de lancer une recherche
-// YouTube (100 unités) si on ne connaît pas encore sa vidéo ?
-// Nombre de titres préparés à l'avance (avec leur pub passée en coulisses), répartis avant / après.
-// 1 à 7 sur ordinateur, 1 à 3 sur iPhone (moins de lecteurs possibles). Répartition :
-// 1-2 = que des suivants, 3-5 = 1 précédent, 6-7 = 2 précédents ; le reste en suivants.
-export const PREP_CHOICES = isIOS() ? [0, 1, 2, 3] : [0, 1, 2, 3, 4, 5, 6, 7]
-const PREP_DEFAULT = isIOS() ? 3 : 7
+// Les cinq premières places sont réservées aux suivants. Les réglages 6 et
+// 7 sur ordinateur ajoutent un ou deux titres précédents.
+export const PREP_CHOICES = mobile ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6, 7]
+const PREP_DEFAULT = 5
+const saveData = navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType)
 export function prepSplit(n) {
-  const back = n >= 6 ? 2 : n >= 3 ? 1 : 0
-  return { back, fwd: Math.max(0, n - back) }
+  return { back: Math.max(0, n - PREP_N), fwd: Math.min(n, PREP_N) }
 }
 export const prepLabel = (n) => { const { back, fwd } = prepSplit(n); return !n ? 'Coupée : seul le titre en cours' : (back ? back + ' avant, ' : '') + fwd + ' après' }
 export const prepSaved = () => { const n = settings.value.prepCount; return PREP_CHOICES.includes(n) && n > 0 ? n : PREP_DEFAULT }
-export const prepCount = () => (settings.value.prepAds === false ? 0 : prepSaved())
+export const prepCount = () => {
+  const s = settings.value
+  if (mobile) return PREP_CHOICES.includes(s.mobilePrep) ? s.mobilePrep : (saveData || s.prepAds === false ? 0 : PREP_DEFAULT)
+  return s.prepAds === false ? 0 : prepSaved()
+}
 export const prepOn = () => prepCount() > 0
 export function setPrepCount(n) {
-  if (n > 0) { setSetting('prepCount', n); setSetting('prepAds', true) } else setSetting('prepAds', false)
+  if (!PREP_CHOICES.includes(n)) return
+  if (mobile) setSetting('mobilePrep', n)
+  else if (n > 0) { setSetting('prepCount', n); setSetting('prepAds', true) } else setSetting('prepAds', false)
   schedulePrep()
 }
 export function setPrepAds(on) { setPrepCount(on ? prepSaved() : 0) }
@@ -451,73 +539,83 @@ function wanted() {
   const cur = current.value
   const up = upcomingList(PREP_N)
   if (pending) list.push({ t: cur, search: true, fast: true, now: true }) // le titre que tu viens de demander
-  else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false, fast: true, now: true }) // reprise : là où tu t'étais arrêté
+  else if (!mobile && prepOn() && cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false, fast: true, now: true }) // reprise : là où tu t'étais arrêté
   // Préparation coupée : seulement le titre en cours (moins de données, de batterie et de recherches).
   const { back, fwd } = prepSplit(prepCount())
   yt.prep.back = back
   if (!fwd && !back) return list
-  if (fwd && up[0]) list.push({ t: up[0], search: true, fast: true })
-  // Toute la suite tout de suite (le quota de recherches du jour reste surveillé).
-  // Économie : une recherche YouTube coûte cher (environ 100 par jour). On ne cherche que pour le
-  // titre attendu, le suivant et celui d'après ; plus loin, seulement les titres déjà trouvés.
-  up.slice(1, fwd).forEach((t, k) => list.push({ t, search: k === 0 && yt.searchesLeft() > 50 }))
+  // Si le quota baisse, garder de quoi lancer les titres choisis à la main.
+  const budget = yt.searchesLeft()
+  up.slice(0, fwd).forEach((t, i) => list.push({ t, search: i === 0 || budget > 20 + i, fast: i === 0 }))
   // Les 2 titres d'avant restent prêts pour « Précédent » (leur vidéo est déjà connue).
   for (let k = 1; k <= back && qi.value - k >= 0; k++) list.push({ t: queue.value[qi.value - k], search: false, fast: true })
   // Le titre survolé passe en dernier : il ne chasse aucun des titres de la file.
-  if (hint && Date.now() - hint.at < 90000) list.push({ t: hint.t, search: yt.searchesLeft() > 70 })
+  if (!mobile && hint && Date.now() - hint.at < 90000) list.push({ t: hint.t, search: yt.searchesLeft() > 70 })
   return list
 }
 
-let prepBusy = false
-let prepAgain = false
+let prepRevision = 0
 let moreFor = null
-async function refreshPrep() {
-  if (prepBusy) { prepAgain = true; return }
-  prepBusy = true
-  try {
-    if (yt.ytEnabled()) {
-      // 1) Sans attendre le réseau : les titres dont la vidéo est déjà connue partent tout de suite.
-      const now = wanted().map(({ t, fast, now: first }) => {
-        if (!t || !goesToYt(t)) return null
-        const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
-        if (!id || id === '-') return null
-        const g = knownGaps(id)
-        return { id, dur: t.duration, start: g && skipIntros() ? introEnd(g) : 0, fast, now: first }
-      })
-      yt.ytWant(now.filter(Boolean))
-    }
-    // Lecture automatique : la file ne se vide jamais, des titres similaires arrivent avant la fin.
-    const cur = current.value
-    if (cur && settings.value.autoplay && repeat.value === 'off' && moreFor !== cur.id && upcomingList(PREP_N).length < PREP_N) {
-      moreFor = cur.id
-      const more = await similarTo(cur)
-      if (more.length && current.value === cur) { queue.value = [...queue.value, ...more]; persist() }
-    }
-    if (!yt.ytEnabled()) return
-    // 2) Les autres, tous en même temps (vidéo à trouver, intro à sauter), pas l'un après l'autre.
-    const found = await Promise.all(wanted().map(async ({ t, search, fast, now: first }) => {
-      if (!t || !goesToYt(t)) return null
-      let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
-      if (!id) { try { id = await yt.sharedFind(t) } catch {} } // trouvée par la famille : gratuit
-      if (!id && search) { try { id = await yt.findVideo(t) } catch {} }
-      if (!id || id === '-') return null
-      let start = 0
-      if (skipIntros()) { try { start = introEnd(await gaps(id)) } catch {} }
-      return { id, dur: t.duration, start, fast, now: first }
-    }))
-    yt.ytWant(found.filter(Boolean))
-  } finally {
-    prepBusy = false
-    if (prepAgain) { prepAgain = false; refreshPrep() }
+function refreshPrep() {
+  const revision = prepRevision
+  if (mobile && (document.hidden || !playing.value || stale)) { yt.suspendPrep(); return }
+
+  // Les suggestions ne doivent jamais retarder la file déjà connue.
+  const cur = current.value
+  if (cur && settings.value.autoplay && repeat.value === 'off' && moreFor !== cur.id && upcomingList(PREP_N).length < PREP_N) {
+    moreFor = cur.id
+    similarTo(cur).then((more) => {
+      if (!more.length || current.value !== cur || !settings.value.autoplay) return
+      queue.value = [...queue.value, ...more]
+      persist()
+      schedulePrep()
+    })
   }
+  if (!yt.ytEnabled()) { yt.ytWant([]); return }
+
+  const plans = wanted().filter(({ t }) => goesToYt(t))
+  const targets = plans.map(({ t, fast, now }) => ({ id: yt.knownVideo(t), dur: t.duration, fast, now }))
+  const publish = () => {
+    if (revision !== prepRevision) return
+    yt.ytWant(targets.filter((x) => x.id && x.id !== '-').map((x) => ({
+      ...x, start: skipIntros() ? introEnd(knownGaps(x.id)) : 0
+    })))
+  }
+  publish()
+  // Mettre chaque résultat à disposition dès son arrivée. Deux recherches
+  // simultanées au plus, et aucune nouvelle si l'utilisateur a changé de file.
+  let index = 0
+  async function prepare() {
+    while (revision === prepRevision && index < plans.length) {
+      const i = index++
+      const { t, search } = plans[i]
+      const target = targets[i]
+      if (t.src === 'deezer' && !t.preview && !saveData) deezer.freshPreview(t.id).catch(() => {})
+      if (!target.id) {
+        try { target.id = await (search ? yt.findVideo(t) : yt.sharedFind(t)) } catch {}
+        if (revision !== prepRevision) return
+        if (!target.id || target.id === '-') continue
+        publish()
+      }
+      if (skipIntros() && !knownGaps(target.id)) gaps(target.id).catch(() => {})
+    }
+  }
+  prepare()
+  prepare()
 }
-const schedulePrep = debounce(refreshPrep, 150)
-// Mise en pause : on en profite pour préparer la suite.
-playing.subscribe((p) => { if (!p && current.value) schedulePrep() })
+const refreshSoon = debounce(refreshPrep, 150)
+function schedulePrep() {
+  ++prepRevision
+  if (!prepOn()) yt.ytWant([])
+  else if (mobile && (!playing.value || document.hidden)) yt.suspendPrep()
+  refreshSoon()
+}
+playing.subscribe((p) => { if (current.value && (!p || mobile)) schedulePrep() })
+if (mobile) document.addEventListener('visibilitychange', schedulePrep)
 
 // Ordinateur : la souris reste sur un titre → on commence à le préparer (pareil dans Swipe).
 export function prepareHint(t) {
-  if (!t || !goesToYt(t) || (hint && hint.t.id === t.id)) return
+  if (mobile || !t || !goesToYt(t) || (hint && hint.t.id === t.id)) return
   hint = { t, at: Date.now() }
   schedulePrep()
 }
@@ -544,6 +642,7 @@ function duck(on) {
 
 function endPending() {
   if (!pending) return
+  clearTimeout(pending.timer)
   pending = null
   waiting.value = false
 }
@@ -567,9 +666,10 @@ function startTrack(i, auto = false, from = null) {
     schedulePrep()
     return
   }
-  if (!keep || !goesToYt(t) || isReady(t)) { load(true, 0, { fade: keep }); return }
+  if (mobile || t.src === 'deezer' || !prepOn() || !keep || !goesToYt(t) || isReady(t)) { load(true, 0, { fade: keep }); return }
   if (!pending) { flushListen(); duck(true) }
-  pending = { t, since: Date.now(), from: playingNow }
+  endPending()
+  pending = { t, since: Date.now(), from: playingNow, timer: setTimeout(checkPending, WAIT_MAX + 1) }
   waiting.value = true
   pos.value = 0
   dur.value = t.duration || 0
@@ -653,10 +753,30 @@ export function toggle() {
     stale = true
     return
   }
-  if (stale) { load(true, pos.value); return }
+  if (stale || (cover && !yt.ytVisible.value)) {
+    if (cover) {
+      ++loadToken
+      stopAll()
+      stale = true
+      loading.value = false
+    } else load(true, pos.value)
+    return
+  }
+  requestPlayback()
   if (engine === 'yt') {
-    if (playing.value) { yt.ytPause(); if (cover) { audio.pause(); stopAmbient() } playing.value = false }
-    else { yt.ytPlay(); if (cover) { audio.getAttribute('src') ? audio.play().catch(() => {}) : startAmbient(volume.value); playing.value = true } }
+    if (playing.value) {
+      timing = null
+      yt.ytPause()
+      if (cover) { ++coverId; audio.pause(); stopAmbient() }
+      playing.value = false
+    } else {
+      yt.ytPlay()
+      if (cover) {
+        if (audio.getAttribute('src') && !audio.ended) audio.play().catch(() => {})
+        else startAmbient(volume.value)
+        playing.value = true
+      }
+    }
     return
   }
   if (!audio.getAttribute('src')) { load(true, pos.value); return }
@@ -698,6 +818,8 @@ export function seek(s) {
   lastT = s
   pos.value = s
   if (stale) return
+  lastPS = 0
+  positionState()
   if (engine === 'yt') yt.ytSeek(s)
   else if (audio.getAttribute('src')) audio.currentTime = s
 }
@@ -792,6 +914,8 @@ async function similarTo(t) {
 // ---------- Écran verrouillé / centre de contrôle ----------
 function updateMediaSession(t) {
   if (!('mediaSession' in navigator)) return
+  lastPS = 0
+  try { navigator.mediaSession.setPositionState?.() } catch {}
   try {
     const art = t.artwork ? [{ src: t.artwork, sizes: '600x600', type: t.artwork.startsWith('data:') ? 'image/jpeg' : 'image/jpeg' }] : []
     navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album || '', artwork: art })
@@ -837,9 +961,8 @@ export async function initPlayer() {
     if (current.value) updateMediaSession(current.value)
     stale = true // rien n'est chargé : « Lecture » chargera le titre
   }
-  // Dès l'ouverture : le titre où tu t'étais arrêté et les suivants se préparent, pub comprise,
-  // pour que la première écoute du jour démarre sans pub.
-  setTimeout(schedulePrep, 300)
+  // Sur mobile, une file restaurée ne doit déclencher aucun lecteur vidéo.
+  if (!mobile) setTimeout(schedulePrep, 300)
   addEventListener('pagehide', () => flushListen())
 }
 

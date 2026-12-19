@@ -31,3 +31,30 @@ end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeU
 end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16)
 writeFileSync(new URL('../public/boum-extension.zip', import.meta.url), Buffer.concat([...locals, cd, end]))
 console.log('boum-extension.zip :', files.length, 'fichiers')
+
+// Safari (Userscripts) et Firefox Android (Tampermonkey) exécutent le même
+// script dans les iframes. Ne pas ajouter @noframes.
+const manifest = JSON.parse(readFileSync(new URL('manifest.json', dir)))
+const script = manifest.content_scripts[0]
+const header = [
+  '// ==UserScript==',
+  '// @name         ' + manifest.name,
+  '// @namespace    https://mattisbonora.github.io/boum/',
+  '// @version      ' + manifest.version,
+  '// @description  ' + manifest.description,
+  ...script.matches.map((pattern) => '// @match        ' + pattern),
+  '// @run-at       document-start',
+  '// @inject-into  content',
+  '// @grant        none',
+  '// ==/UserScript==',
+  ''
+].join('\n')
+// Une prévisualisation privée peut autoriser son origine HTTPS exacte.
+// L'archive Chrome et le déploiement normal conservent leurs origines habituelles.
+let source = readFileSync(new URL(script.js[0], dir), 'utf8')
+if (process.env.BOUM_PREVIEW_ORIGIN) {
+  const url = new URL(process.env.BOUM_PREVIEW_ORIGIN)
+  if (url.protocol !== 'https:') throw new Error('La prévisualisation doit utiliser HTTPS')
+  source = source.replace('const BOUM = [', () => 'const BOUM = [' + JSON.stringify(url.origin) + ', ')
+}
+writeFileSync(new URL('../public/boum.user.js', import.meta.url), header + source)

@@ -1,24 +1,74 @@
-// Boum · passe-pubs 1.4
+// Boum · passe-pubs 1.5
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
 //   parfois le lecteur figé jusqu'à 15 s) ;
 // - pour une pub très longue (certaines durent 20 min), d'abord un grand saut à 20 s de la fin.
-// Une pub passe ainsi en une seconde environ (mesuré le 19/12/2026 sur 9 séries de pubs réelles).
+// Sur mobile on accélère aussi la partie que le lecteur ne permet pas de sauter.
 // Elle ne clique pas sur « Ignorer » : YouTube ne tient compte que des vrais clics de souris
 // (essayé : le bouton cliqué par l'extension ne fait rien).
 // Prévient Boum de ce qu'elle fait. Boum peut aussi lui demander un journal détaillé, ajuster
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.4'
+  const VER = '1.5'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
-  const boum = BOUM.find((o) => parent.startsWith(o))
-  if (!boum) return
+  let boum
+  try { boum = new URL(parent).origin } catch { return }
+  if (!BOUM.includes(boum)) return
+  // Évite deux installations simultanées (extension et script utilisateur).
+  if (document.documentElement?.hasAttribute('data-boum-pubs')) return
+  document.documentElement?.setAttribute('data-boum-pubs', VER)
 
   const say = (type, extra) => {
     try { window.parent.postMessage({ source: 'boum-pubs', v: 2, type, ...extra }, boum) } catch {}
+  }
+
+  // Le système peut donner les commandes multimédias à l'iframe qui émet le son.
+  // Seul le lecteur actif les renvoie à Boum. Un relais ne doit jamais les capter.
+  const mobile = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  let active = false
+  let clip = false
+  function mediaSession(d) {
+    active = !!d.active
+    clip = active && !!d.clip
+    updatePip()
+    try { if (navigator.audioSession) navigator.audioSession.type = active ? 'playback' : 'auto' } catch {}
+    const session = navigator.mediaSession
+    if (!session) return
+    try {
+      session.metadata = active ? new MediaMetadata({ title: d.title, artist: d.artist }) : null
+    } catch {}
+    for (const action of ['play', 'pause', 'nexttrack', 'previoustrack', 'seekto']) {
+      try {
+        session.setActionHandler(action, active ? (e) => say('media', { action, time: e.seekTime }) : null)
+      } catch {}
+    }
+  }
+
+  // Safari exige un toucher dans la fenêtre qui possède la vidéo pour le mode PiP.
+  let pip
+  function updatePip() {
+    const v = watched
+    const standard = document.pictureInPictureEnabled && v?.requestPictureInPicture
+    let safari = false
+    try { safari = v?.webkitSupportsPresentationMode?.('picture-in-picture') } catch {}
+    if (!clip || !v || inAd || (!standard && !safari)) { pip?.remove(); return }
+    if (!pip) {
+      pip = document.createElement('button')
+      pip.textContent = 'Mini-lecteur'
+      pip.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:2147483647;padding:10px 14px;border:0;border-radius:22px;background:#111e;color:white;font:600 14px system-ui'
+      pip.onclick = async () => {
+        if (!active || inAd || !watched) return
+        try {
+          if (document.pictureInPictureEnabled && watched.requestPictureInPicture) await watched.requestPictureInPicture()
+          else watched.webkitSetPresentationMode('picture-in-picture')
+        } catch { say('pip-error') }
+      }
+    }
+    if (!pip.isConnected) document.body.append(pip)
   }
 
   // Réglages. Boum peut les changer pendant les tests (message « cfg »).
@@ -26,7 +76,7 @@
   // far : pub très longue → on saute d'un coup jusqu'à « far » secondes de la fin (0 = jamais).
   // rate : vitesse pendant la pub (0 = on n'y touche pas). jump : avancer la pub.
   // skip : cliquer « Ignorer » (sans effet aujourd'hui, gardé pour les tests). diag : journal détaillé.
-  const cfg = { margin: 0.25, far: 20, rate: 0, jump: true, skip: false, diag: false }
+  const cfg = { margin: 0.25, far: 20, rate: mobile ? 8 : 0, jump: true, skip: false, diag: false }
 
   addEventListener('message', (e) => {
     const d = e.data
@@ -34,6 +84,8 @@
     if (d.type === 'cfg' && d.cfg && typeof d.cfg === 'object') {
       for (const k of Object.keys(cfg)) if (k in d.cfg) cfg[k] = d.cfg[k]
       say('cfg', { cfg: { ...cfg } })
+    } else if (mobile && d.type === 'session') {
+      mediaSession(d)
     } else if (d.type === 'reload-ext') {
       // Les fichiers de l'extension ont changé : on la recharge (Boum recharge ensuite la page).
       try { chrome.runtime.sendMessage('reload') } catch {}
@@ -77,7 +129,7 @@
   let adStart = 0
   let jumps = 0
   let lastJump = 0
-  let sped = false
+  let originalRate = null
   let watched = null
   let skipAt = 0
   let skipSaid = false
@@ -87,15 +139,31 @@
   let movedAt = 0
   let stuckSaid = false
 
-  const normalSpeed = (v) => { if (v && sped) { v.playbackRate = 1; sped = false } }
+  // L'iframe peut décider de se mettre en pause quand l'onglet passe en
+  // arrière-plan. Ne traiter que le morceau audible, jamais la page Boum,
+  // les relais ou une pause demandée. Le navigateur garde la main sur le média.
+  if (mobile) document.addEventListener('visibilitychange', (event) => {
+    if (active && document.hidden && !inAd && watched && !watched.paused && !watched.muted) {
+      event.stopImmediatePropagation()
+    }
+  }, true)
+
+  function normalSpeed(v) {
+    if (originalRate == null) return
+    try { if (v) v.playbackRate = originalRate } catch {}
+    originalRate = null
+  }
 
   function watch(v) {
     if (watched === v) return
+    normalSpeed(watched)
     watched = v
+    updatePip()
     for (const n of ['waiting', 'stalled', 'ended', 'seeking', 'seeked', 'emptied', 'loadedmetadata', 'playing', 'pause']) {
       v.addEventListener(n, () => {
         // Nouvelle source sans pub = le morceau : vitesse normale tout de suite.
-        if (!inAdNow(playerEl())) normalSpeed(v)
+        if (v === watched && !inAdNow(playerEl())) normalSpeed(v)
+        if (n === 'loadedmetadata' && v === watched) updatePip()
         if (n === 'emptied') adKey = ''
         if (cfg.diag) say('ev', { n, t: +v.currentTime.toFixed(2), d: +(v.duration || 0).toFixed(2), rs: v.readyState })
       })
@@ -104,19 +172,29 @@
 
   function tick() {
     const p = playerEl()
-    if (!p) return
-    const v = p.querySelector('video')
+    const v = p?.querySelector('video.html5-main-video') || p?.querySelector('video')
     if (v) watch(v)
     const now = Date.now()
     if (!inAdNow(p)) {
       if (inAd) {
         inAd = false
-        normalSpeed(v)
+        clearInterval(timer)
+        timer = null
+        adKey = ''
+        normalSpeed(watched)
+        updatePip()
         say('end', { ms: now - adStart, jumps })
       }
       return
     }
-    if (!inAd) { inAd = true; adStart = now; jumps = 0; say('start') }
+    if (!inAd) {
+      inAd = true
+      adStart = now
+      jumps = 0
+      updatePip()
+      say('start')
+      timer = setInterval(tick, 160)
+    }
 
     // Plusieurs pubs peuvent se suivre : chacune a sa durée.
     const key = v && isFinite(v.duration) && v.duration > 0 ? v.duration.toFixed(2) : ''
@@ -129,7 +207,7 @@
     }
 
     // Bouton « Ignorer » (seulement si Boum le demande, pour les tests : YouTube ignore ce clic).
-    const all = [...document.querySelectorAll(SKIP)]
+    const all = cfg.skip || cfg.diag ? [...p.querySelectorAll(SKIP)] : []
     const btn = all.find(clickable)
     if (cfg.skip && btn && now - skipAt > 500) {
       skipAt = now
@@ -147,14 +225,17 @@
 
     // On avance la pub jusqu'à la fin de ce qui est chargé. YouTube charge la suite aussitôt
     // (il voit qu'il n'a plus rien d'avance) ; on recommence jusqu'à la fin.
-    if (cfg.rate && v.playbackRate !== cfg.rate) { v.playbackRate = cfg.rate; sped = true }
+    if (cfg.rate && v.playbackRate !== cfg.rate) {
+      if (originalRate == null) originalRate = v.playbackRate
+      try { v.playbackRate = cfg.rate } catch {} // certains navigateurs plafonnent la vitesse
+    }
     const end = Math.min(v.duration, loadedEnd(v))
     // Pub très longue (certaines durent 20 min) : un seul grand saut près de la fin, puis petits sauts.
     if (cfg.jump && cfg.far > 0 && !farDone && v.currentTime > 0.2 && v.duration - end > cfg.far + 15) {
       farDone = true
       lastJump = now
       jumps++
-      v.currentTime = v.duration - cfg.far
+      try { v.currentTime = v.duration - cfg.far } catch { return }
       say('far', { d: Math.round(v.duration), to: +(v.duration - cfg.far).toFixed(1) })
       return
     }
@@ -162,7 +243,7 @@
     if (cfg.jump && target > v.currentTime + 0.5 && now - lastJump > 150) {
       lastJump = now
       jumps++
-      v.currentTime = target
+      try { v.currentTime = target } catch { return }
       say('jump', { d: Math.round(v.duration), to: +target.toFixed(1) })
     }
     if (cfg.diag) {
@@ -174,9 +255,31 @@
     }
   }
 
+  // Aucun balayage périodique hors pub. Le lecteur signale une pub par sa
+  // classe CSS. Un chargement de média permet de retrouver un lecteur remplacé.
+  let timer = null
+  let player = null
+  const observer = new MutationObserver(tick)
+  function attach() {
+    const p = playerEl()
+    if (p !== player) {
+      observer.disconnect()
+      player = p
+      if (p) observer.observe(p, { attributes: true, attributeFilter: ['class'] })
+    }
+    tick()
+  }
   const start = () => {
     say('hello', { ver: VER })
-    setInterval(tick, 100)
+    document.addEventListener('loadstart', attach, true)
+    document.addEventListener('loadedmetadata', attach, true)
+    attach()
+    if (!player) {
+      const initial = new MutationObserver(() => {
+        if (playerEl()) { initial.disconnect(); attach() }
+      })
+      initial.observe(document.documentElement, { childList: true, subtree: true })
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)
   else start()

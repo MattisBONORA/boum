@@ -52,6 +52,8 @@ export function debounce(fn, ms) {
 
 export const isMobile = () => matchMedia('(max-width: 899px)').matches
 export const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+// La largeur change en rotation. Le budget des lecteurs dépend de l'appareil.
+export const isHandheld = () => isIOS() || /Android/i.test(navigator.userAgent) || !!navigator.userAgentData?.mobile
 export const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
 
 export function greeting() {

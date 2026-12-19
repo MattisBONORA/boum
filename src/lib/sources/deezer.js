@@ -147,7 +147,15 @@ export async function playlist(id) {
 }
 
 export const track = (id) => dz(`/track/${raw(id)}`, {}, 60e3).then((t) => mapTrack(t))
-export const freshPreview = (id) => dz(`/track/${raw(id)}`, {}, 5 * 60e3).then((t) => t.preview)
+// Une préparation et un appui sur Suivant peuvent demander le même extrait.
+const previews = new Map()
+export function freshPreview(id) {
+  if (!previews.has(id)) {
+    const request = dz(`/track/${raw(id)}`, {}, 5 * 60e3).then((t) => t.preview).finally(() => previews.delete(id))
+    previews.set(id, request)
+  }
+  return previews.get(id)
+}
 
 export async function genres() {
   const g = await dz('/genre', {}, 24 * 3600e3)
