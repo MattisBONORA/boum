@@ -74,6 +74,9 @@ export function startAmbient(volume = 1) {
   timer = setInterval(() => playChord(i++), 4000)
 }
 
+// Pour le journal de diagnostic : '' (arrêtée), 'running' ou 'suspended' (son bloqué).
+export const ambientState = () => (timer ? ctx?.state || '?' : '')
+
 export function stopAmbient() {
   if (!timer) return
   clearInterval(timer)

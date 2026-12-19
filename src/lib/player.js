@@ -5,7 +5,7 @@ import { keyOf, shuffleArr, debounce } from './util.js'
 import * as deezer from './sources/deezer.js'
 import * as audius from './sources/audius.js'
 import * as yt from './youtube.js'
-import { startAmbient, stopAmbient } from './ambient.js'
+import { startAmbient, stopAmbient, ambientState } from './ambient.js'
 import { toast } from '../components/toast.js'
 
 /*
@@ -254,6 +254,9 @@ yt.on({
   }
 })
 
+// Journal de diagnostic : x = extrait qui joue, a = nappe d'ambiance (running/suspended), ! = rien.
+yt.setDiagExtra(() => (!cover ? '' : audio.getAttribute('src') && !audio.paused ? 'x' + audio.volume.toFixed(1) : ambientState() ? 'a:' + ambientState() : '!'))
+
 posTimer = setInterval(() => {
   if (engine === 'yt' && yt.ytVisible.value && !yt.ytAd.value) {
     const t = yt.ytTime()
@@ -261,6 +264,8 @@ posTimer = setInterval(() => {
     tickListen(t)
     const d = yt.ytDuration()
     if (d) dur.value = d
+  } else if (engine === 'yt' && yt.ytAd.value && !dur.value) {
+    dur.value = yt.ytDuration()
   }
   if (playing.value && pos.value >= PREP_AFTER) prepareNext()
 }, 300)

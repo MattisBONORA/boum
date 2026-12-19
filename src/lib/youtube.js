@@ -102,6 +102,7 @@ export function on(h) { handlers = h }
 //   state l'horloge avance alors que le lecteur ne dit pas « lecture » ;
 //   ref   l'horloge avance mais pas la position du morceau ;
 //   gap   l'horloge et la position du morceau ne disent pas la même chose ;
+//   pdur  la barre de progression de YouTube a la durée de la pub, pas celle du morceau ;
 //   stuck le lecteur dit « lecture » mais rien n'avance.
 // Et surtout : le son reste coupé tant qu'on n'est pas sûr que c'est le morceau qui joue.
 let expected = null
@@ -114,8 +115,11 @@ let okTicks = 0
 let adTicks = 0
 let adSince = 0
 let lastMove = 0
-let reloaded = false
 let monitorTimer = null
+let userPaused = false // pause demandée par toi : on ne relance rien
+let lastNudge = 0
+let diagExtra = () => ''
+export const setDiagExtra = (fn) => { diagExtra = fn }
 
 const num = (x) => (typeof x === 'number' && isFinite(x) ? x : null)
 
@@ -127,6 +131,8 @@ function sample(player, want, wantDur, prev) {
   const pi = player.playerInfo || {}
   const raw = num(pi.currentTime)
   const ref = num(pi.progressState?.current) ?? num(pi.mediaReferenceTime)
+  const pdur = num(pi.progressState?.duration)
+  const idur = num(pi.duration)
   const moved = !!prev && t - prev.t > 0.05
   const rawMoved = !!prev && raw != null && prev.raw != null && raw - prev.raw > 0.05
   const refMoved = !!prev && ref != null && prev.ref != null && ref - prev.ref > 0.05
@@ -136,6 +142,7 @@ function sample(player, want, wantDur, prev) {
   if ((rawMoved || moved) && st !== 1 && st !== 2) sig.push('state')
   if (rawMoved && ref != null && prev?.ref != null && !refMoved) sig.push('ref')
   if (raw != null && ref != null && Math.abs(raw - ref) > 2) sig.push('gap')
+  if (pdur > 0 && idur > 0 && Math.abs(pdur - idur) > 1.5) sig.push('pdur')
   return { st, t, d, vid, raw, ref, moved: moved || rawMoved, sig, opts: (pi.options || []).join(',') }
 }
 
@@ -143,7 +150,7 @@ function sample(player, want, wantDur, prev) {
 const diag = []
 let diagSaved = 0
 function logDiag(x, who) {
-  diag.push([Date.now(), who, x.st, +x.t.toFixed(1), x.raw == null ? null : +x.raw.toFixed(1), x.ref == null ? null : +x.ref.toFixed(1), +x.d.toFixed(0), x.vid === expected ? 1 : x.vid || 0, x.sig.join(','), ytAd.value ? 1 : 0, confirmed ? 1 : 0, x.opts])
+  diag.push([Date.now(), who, x.st, +x.t.toFixed(1), x.raw == null ? null : +x.raw.toFixed(1), x.ref == null ? null : +x.ref.toFixed(1), +x.d.toFixed(0), x.vid === expected ? 1 : x.vid || 0, x.sig.join(','), ytAd.value ? 1 : 0, confirmed ? 1 : 0, x.opts, diagExtra()])
   if (diag.length > 400) diag.splice(0, diag.length - 400)
   if (Date.now() - diagSaved > 5000) { diagSaved = Date.now(); try { localStorage.setItem('boum-diag', JSON.stringify(diag.slice(-300))) } catch {} }
 }
@@ -193,14 +200,15 @@ function monitor() {
     if (okTicks >= 2 && (!confirmed || ytAd.value)) confirmContent(x)
   }
   if (ytAd.value && adSince) {
-    // Pub très longue : on relance une fois le clip, souvent sans nouvelle pub.
-    if (!reloaded && Date.now() - adSince > 40000) {
-      reloaded = true
-      try { player.loadVideoById({ videoId: expected, startSeconds: startAt }) } catch {}
-    } else if (Date.now() - adSince > 150000) {
-      // Garde-fou : on ne laisse jamais le morceau muet indéfiniment.
-      confirmContent(x)
+    // Pas de rechargement pendant une pub : YouTube en remet une série à chaque fois.
+    // Pub figée (ça arrive juste avant la fin) : on relance doucement la lecture.
+    if (!userPaused && Date.now() - lastMove > 5000 && Date.now() - lastNudge > 5000) {
+      lastNudge = Date.now()
+      try { player.playVideo() } catch {}
     }
+    // Garde-fou : jamais muet indéfiniment si plus rien ne ressemble à une pub.
+    const strong = x.sig.some((s) => s === 'id' || s === 'dur' || s === 'pdur')
+    if (!strong && Date.now() - adSince > 180000) confirmContent(x)
   }
 }
 
@@ -236,6 +244,7 @@ function warmTick() {
   try { x = sample(sl.player, w.id, w.dur, w.prev) } catch { return }
   w.prev = x
   logDiag(x, 'R')
+  if (x.moved) w.moved = Date.now()
   if (x.sig.length) { w.state = 'ad'; w.ok = 0 }
   else if (x.st === 1 && x.moved) {
     w.ok = (w.ok || 0) + 1
@@ -246,6 +255,10 @@ function warmTick() {
   } else if ((x.st === -1 || x.st === 5 || x.st === 2) && !w.kicked && Date.now() - w.since > 5000) {
     // Lecture automatique pas encore partie : on la relance une fois.
     w.kicked = true
+    try { sl.player.mute(); sl.player.playVideo() } catch {}
+  }
+  if (w.state === 'ad' && Date.now() - (w.moved || w.since) > 6000 && Date.now() - (w.nudged || 0) > 6000) {
+    w.nudged = Date.now()
     try { sl.player.mute(); sl.player.playVideo() } catch {}
   }
   if (w.state !== 'ready' && Date.now() - w.since > 150000) {
@@ -298,7 +311,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0) {
     expected = videoId
     expectedDur = trackDuration || 0
     startAt = start
-    reloaded = false
+    userPaused = false
     ytNeedsTap.value = false
     if (ytAd.value) { ytAd.value = false; adSince = 0 }
     ytVisible.value = true
@@ -322,7 +335,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0) {
   expectedDur = trackDuration || 0
   startAt = start
   confirmed = false
-  reloaded = false
+  userPaused = false
   if (ytAd.value) setAd(false)
   ytVisible.value = true
   // Muet au départ : si une pub passe avant qu'on la repère, on ne l'entend pas.
@@ -332,12 +345,17 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0) {
   checkTap(p, videoId)
 }
 
-export const ytPlay = () => P()?.playVideo?.()
-export const ytPause = () => P()?.pauseVideo?.()
+export const ytPlay = () => { userPaused = false; P()?.playVideo?.() }
+export const ytPause = () => { userPaused = true; P()?.pauseVideo?.() }
 export const ytSeek = (s) => P()?.seekTo?.(s, true)
 // Tant que le morceau n'est pas confirmé (ou pendant une pub), la position reste au départ.
 export const ytTime = () => (ytAd.value || !confirmed ? startAt : P()?.getCurrentTime?.() || 0)
-export const ytDuration = () => (ytAd.value || !confirmed ? 0 : P()?.getDuration?.() || 0)
+// Pendant une pub, YouTube donne quand même la durée du morceau (sauf pubs courtes repérées par 'dur').
+export function ytDuration() {
+  const d = P()?.getDuration?.() || 0
+  if (!ytAd.value && confirmed) return d
+  return expectedDur || (d > 75 ? d : 0)
+}
 export function ytVolume(v) {
   vol = Math.round(v * 100)
   if (!ytAd.value && confirmed) P()?.setVolume?.(vol)
