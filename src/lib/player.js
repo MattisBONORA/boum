@@ -429,14 +429,13 @@ function upcomingList(n) {
 // À préparer, du plus urgent au moins urgent. search : a-t-on le droit de lancer une recherche
 // YouTube (100 unités) si on ne connaît pas encore sa vidéo ?
 // Nombre de titres préparés à l'avance (avec leur pub passée en coulisses), répartis avant / après.
-export const PREP_CHOICES = isIOS() ? [0, 1, 3] : [0, 1, 3, 5, 7]
+// 1 à 7 sur ordinateur, 1 à 3 sur iPhone (moins de lecteurs possibles). Répartition :
+// 1-2 = que des suivants, 3-5 = 1 précédent, 6-7 = 2 précédents ; le reste en suivants.
+export const PREP_CHOICES = isIOS() ? [0, 1, 2, 3] : [0, 1, 2, 3, 4, 5, 6, 7]
 const PREP_DEFAULT = isIOS() ? 3 : 7
 export function prepSplit(n) {
-  if (n >= 7) return { back: 2, fwd: 5 }
-  if (n >= 5) return { back: 1, fwd: 4 }
-  if (n >= 3) return { back: 1, fwd: 2 }
-  if (n >= 1) return { back: 0, fwd: 1 }
-  return { back: 0, fwd: 0 }
+  const back = n >= 6 ? 2 : n >= 3 ? 1 : 0
+  return { back, fwd: Math.max(0, n - back) }
 }
 export const prepLabel = (n) => { const { back, fwd } = prepSplit(n); return !n ? 'Coupée : seul le titre en cours' : (back ? back + ' avant, ' : '') + fwd + ' après' }
 export const prepSaved = () => { const n = settings.value.prepCount; return PREP_CHOICES.includes(n) && n > 0 ? n : PREP_DEFAULT }
