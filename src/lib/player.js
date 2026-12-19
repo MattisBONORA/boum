@@ -154,12 +154,12 @@ async function load(autoplay = true, start = 0, opts = {}) {
   const t = current.value
   const token = ++loadToken
   endPending()
-  stale = false
+  stale = true // le temps de trouver la source, l'ancien titre peut encore jouer : on ne le compte plus
   flushListen()
   coverStop(true)
   curGaps.value = []
   curVideo.value = null
-  if (!t) { stopAll(); return }
+  if (!t) { stale = false; stopAll(); return }
   upsertTrack(t)
   loading.value = true
   pos.value = start
@@ -170,6 +170,7 @@ async function load(autoplay = true, start = 0, opts = {}) {
     src = await resolve(t)
   } catch (e) {
     if (token !== loadToken) return
+    stale = false
     loading.value = false
     toast(e.message)
     if (queue.value.length > 1 && qi.value < queue.value.length - 1) setTimeout(() => next(true), 600)
@@ -177,6 +178,7 @@ async function load(autoplay = true, start = 0, opts = {}) {
     return
   }
   if (token !== loadToken) { if (src.blob) URL.revokeObjectURL(src.url); return }
+  stale = false
   mode.value = src.mode
   lastT = start
   if (src.kind === 'yt') {
@@ -485,6 +487,8 @@ function startTrack(i, auto = false, from = null) {
     endPending()
     duck(false)
     pos.value = engine === 'yt' ? yt.ytTime() : audio.currentTime
+    dur.value = (engine === 'yt' ? yt.ytDuration() : isFinite(audio.duration) ? audio.duration : 0) || t.duration || 0
+    updateMediaSession(t)
     persist()
     schedulePrep()
     return
@@ -509,6 +513,7 @@ function checkPending() {
 
 // Le titre en cours est fini (ou on attendait le suivant et l'ancien s'est arrêté).
 function trackEnded() {
+  if (stale) return // l'ancien titre finit pendant qu'on charge le nouveau : rien à faire
   if (pending) { load(true); return }
   next(true)
 }
