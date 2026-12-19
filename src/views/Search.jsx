@@ -7,6 +7,8 @@ import { norm, debounce } from '../lib/util.js'
 import { db } from '../lib/db.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
+import * as jamendo from '../lib/sources/jamendo.js'
+import * as archive from '../lib/sources/archive.js'
 import { parseLink, oembed } from '../lib/sources/links.js'
 import { toast } from '../components/toast.js'
 
@@ -99,6 +101,39 @@ function AudiusResults({ q }) {
   return <Section title="Titres complets · Audius" sub="Lecture intégrale gratuite, téléchargeables pour l’écoute hors connexion"><TrackList tracks={data} /></Section>
 }
 
+// Musique libre : Jamendo (avec ta clé gratuite) et Internet Archive. Titres complets, sans pub,
+// souvent téléchargeables pour l'écoute hors connexion.
+function JamendoResults({ q }) {
+  const { data, error, loading, reload } = useAsync(() => jamendo.search(q), [q])
+  if (error) return <ErrorBox error={error} retry={reload} />
+  if (loading && !data) return <div class="loading-page"><Spinner /></div>
+  if (!data?.length) return <p class="dim free-none">Rien sur Jamendo pour « {q} ».</p>
+  return <Section title="Jamendo" sub="Artistes indépendants · titres complets, la plupart téléchargeables"><TrackList tracks={data} /></Section>
+}
+
+function ArchiveResults({ q }) {
+  const { data, error, loading, reload } = useAsync(() => archive.search(q), [q])
+  if (error) return <ErrorBox error={error} retry={reload} />
+  if (loading && !data) return <div class="loading-page"><Spinner /></div>
+  if (!data?.length) return <p class="dim free-none">Rien sur Internet Archive pour « {q} ».</p>
+  return <Section title="Internet Archive" sub="Enregistrements libres de droits ou sous licence libre · complets et téléchargeables"><TrackList tracks={data} /></Section>
+}
+
+function FreeResults({ q }) {
+  return (
+    <>
+      {jamendo.jamendoKey() ? <JamendoResults q={q} /> : (
+        <a class="free-key" href={href('settings')}>
+          <Icon name="key" size={20} />
+          <div><div class="b">Ajoute ta clé Jamendo gratuite</div><div class="dim small">Pour chercher aussi dans 600 000 titres d’artistes indépendants (Réglages → Musique libre).</div></div>
+          <Icon name="caret-right" size={16} class="dim2" />
+        </a>
+      )}
+      <ArchiveResults q={q} />
+    </>
+  )
+}
+
 function LibraryResults({ q }) {
   const n = norm(q)
   const t = libraryTracks.value.filter((x) => norm(`${x.title} ${x.artist} ${x.album}`).includes(n))
@@ -141,7 +176,7 @@ export function Search() {
         </form>
         {term && !link && (
           <div class="search-tabs">
-            <Segmented value={tab} onChange={setTab} options={[{ value: 'catalog', label: 'Catalogue' }, { value: 'audius', label: 'Audius' }, { value: 'library', label: 'Ma bibliothèque' }]} />
+            <Segmented value={tab} onChange={setTab} options={[{ value: 'catalog', label: 'Catalogue' }, { value: 'audius', label: 'Audius' }, { value: 'free', label: 'Libre' }, { value: 'library', label: 'Bibliothèque' }]} />
           </div>
         )}
       </div>
@@ -158,6 +193,7 @@ export function Search() {
       )}
       {term && !link && tab === 'catalog' && <CatalogResults q={term} />}
       {term && !link && tab === 'audius' && <AudiusResults q={term} />}
+      {term && !link && tab === 'free' && <FreeResults q={term} />}
       {term && !link && tab === 'library' && <LibraryResults q={term} />}
     </div>
   )

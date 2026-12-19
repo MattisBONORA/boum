@@ -40,7 +40,7 @@ export function openTrackMenu(e, t, ctx = {}) {
     t.albumId?.startsWith('dz:') && { icon: 'vinyl-record', label: 'Aller à l’album', run: () => go('album/' + t.albumId) },
     t.artistId && !t.artistId.startsWith('lib:') && { icon: 'user', label: 'Aller à l’artiste', run: () => go('artist/' + t.artistId) },
     { icon: 'arrow-square-out', label: 'Ouvrir dans…', run: () => openSheet('openIn', { track: t }) },
-    ytEnabled() && !['local', 'audius', 'youtube'].includes(t.src) && { icon: 'youtube-logo', label: 'Changer de version…', run: () => openSheet('ytPick', { track: t }) },
+    ytEnabled() && !['local', 'audius', 'youtube', 'jamendo', 'archive'].includes(t.src) && { icon: 'youtube-logo', label: 'Changer de version…', run: () => openSheet('ytPick', { track: t }) },
     { icon: 'share-network', label: 'Partager', run: () => shareTrack(t) }
   ].filter(Boolean)
   menu.value = { x: e?.clientX ?? innerWidth / 2, y: e?.clientY ?? innerHeight / 2, head: { art: t.artwork, title: t.title, sub: t.artist }, items }

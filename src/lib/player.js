@@ -4,6 +4,8 @@ import { db } from './db.js'
 import { keyOf, shuffleArr, debounce } from './util.js'
 import * as deezer from './sources/deezer.js'
 import * as audius from './sources/audius.js'
+import * as jamendo from './sources/jamendo.js'
+import * as archive from './sources/archive.js'
 import * as yt from './youtube.js'
 import { startAmbient, stopAmbient, ambientState } from './ambient.js'
 import { gaps, knownGaps, introEnd } from './sources/segments.js'
@@ -13,7 +15,7 @@ import { toast } from '../components/toast.js'
   Moteur de lecture. Pour chaque titre, on choisit la meilleure source :
     1. fichier sur l'appareil (importé ou téléchargé) → complet, hors connexion, écran verrouillé
     2. même titre présent dans tes fichiers → idem
-    3. Audius → complet en streaming
+    3. Audius, Jamendo, Internet Archive → complet en streaming (musique libre)
     4. YouTube intégré → complet (lecteur invisible, pubs masquées, app au premier plan)
     5. extrait de 30 s
 */
@@ -44,8 +46,11 @@ let lastT = 0
 let origOrder = null
 let posTimer = null
 
-const MODE_LABEL = { file: 'Sur l’appareil', stream: 'Audius · complet', yt: 'Lecture intégrale', preview: 'Extrait 30 s' }
-export const modeLabel = computed(() => MODE_LABEL[mode.value] || '')
+const MODE_LABEL = { file: 'Sur l’appareil', yt: 'Lecture intégrale', preview: 'Extrait 30 s' }
+const SRC_NAME = { audius: 'Audius', jamendo: 'Jamendo', archive: 'Internet Archive' }
+export const modeLabel = computed(() => (mode.value === 'stream' ? (SRC_NAME[current.value?.src] || 'Streaming') + ' · complet' : MODE_LABEL[mode.value] || ''))
+// Sources qui donnent directement le fichier audio complet (pas de YouTube, donc pas de pub).
+const DIRECT = ['local', 'audius', 'jamendo', 'archive']
 
 // ---------- Masquage des pubs YouTube ----------
 // Pendant une pub (son coupé et vidéo cachée par youtube.js), on joue l'extrait du
@@ -137,6 +142,8 @@ async function resolve(t) {
   if (t.src === 'local') throw new Error('Ce fichier est sur un autre appareil')
   if (!navigator.onLine) throw new Error('Hors connexion : ce titre n’est pas téléchargé')
   if (t.src === 'audius') return { kind: 'audio', url: audius.streamUrl(t.id), mode: 'stream' }
+  if (t.src === 'jamendo') return { kind: 'audio', url: jamendo.streamUrl(t.id), mode: 'stream' }
+  if (t.src === 'archive') return { kind: 'audio', url: archive.streamUrl(t.id), mode: 'stream' }
   if (t.src === 'youtube') return { kind: 'yt', id: t.yt, mode: 'yt' }
   if (yt.ytEnabled()) {
     try {
@@ -372,7 +379,7 @@ const isReady = (t) => readiness(t) === 'ok'
 
 // Ce titre passera-t-il par YouTube ? (même ordre de choix que resolve)
 function goesToYt(t) {
-  if (!t || t.src === 'local' || t.src === 'audius' || !navigator.onLine) return false
+  if (!t || DIRECT.includes(t.src) || !navigator.onLine) return false
   if (offline.value.has(t.id)) return false
   const loc = localIndex.value.get(keyOf(t))
   if (loc && offline.value.has(loc.id)) return false
@@ -684,6 +691,11 @@ async function similarTo(t) {
     }
     if (t.src === 'audius') {
       const r = await audius.trending(t.genre)
+      const ids = new Set(queue.value.map((x) => x.id))
+      return r.filter((x) => !ids.has(x.id)).slice(0, 20)
+    }
+    if (t.src === 'jamendo' && jamendo.jamendoKey()) {
+      const r = await jamendo.similar(t.id).catch(() => jamendo.popular())
       const ids = new Set(queue.value.map((x) => x.id))
       return r.filter((x) => !ids.has(x.id)).slice(0, 20)
     }

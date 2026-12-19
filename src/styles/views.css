@@ -202,3 +202,12 @@
   .sw-title { font-size: 23px; }
 }
 .sw-fail { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; padding: 0 30px; color: rgba(255, 255, 255, 0.8); }
+
+/* ---------- Recherche : musique libre ---------- */
+.free-key {
+  display: flex; align-items: center; gap: 14px; margin: 14px 0 6px; padding: 14px 16px; border-radius: 14px;
+  background: rgba(255, 92, 57, 0.1); color: var(--text); box-shadow: inset 0 0 0 1px rgba(255, 92, 57, 0.25);
+}
+.free-key > div { flex: 1; min-width: 0; }
+.free-key .ic:first-child { color: #ff5c39; }
+.free-none { padding: 14px 2px; }

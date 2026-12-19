@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS = {
   accent: ACCENTS[0].value,
   fullPlayback: true, // lecture intégrale via YouTube quand aucune autre source complète n'existe
   ytKey: '',
+  jamendoKey: '', // clé gratuite Jamendo (client_id) pour chercher dans la musique libre
   ytVideo: false, // afficher le clip à la place de la pochette dans le grand lecteur
   autoplay: true, // continuer avec des titres similaires à la fin de la file
   explicit: true,
@@ -179,7 +180,7 @@ export function markClean(pushed) {
 }
 
 // ---------- Titres ----------
-const SLIM = ['id', 'src', 'title', 'version', 'artist', 'artistId', 'artistPicture', 'album', 'albumId', 'artwork', 'duration', 'explicit', 'link', 'genre', 'year', 'added', 'yt', 'ytTitle', 'ytv', 'ytPick', 'trackNo', 'isrc', 'url']
+const SLIM = ['id', 'src', 'title', 'version', 'artist', 'artistId', 'artistPicture', 'album', 'albumId', 'artwork', 'duration', 'explicit', 'link', 'genre', 'year', 'added', 'yt', 'ytTitle', 'ytv', 'ytPick', 'trackNo', 'isrc', 'url', 'dl']
 export function slim(t) {
   const o = {}
   for (const k of SLIM) if (t[k] !== undefined && t[k] !== '' && t[k] !== null) o[k] = t[k]

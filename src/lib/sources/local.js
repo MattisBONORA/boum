@@ -63,6 +63,9 @@ export async function importFiles(fileList, onProgress = () => {}) {
   return added
 }
 
+// Certains serveurs annoncent un type faux (Jamendo : text/html) : on garde un type audio.
+const audioType = (r) => { const ct = r.headers.get('content-type') || ''; return /^audio\//.test(ct) ? ct : 'audio/mpeg' }
+
 export async function downloadTo(trackObj, url, onProgress) {
   const r = await fetch(url)
   if (!r.ok) throw new Error('Téléchargement impossible')
@@ -79,8 +82,8 @@ export async function downloadTo(trackObj, url, onProgress) {
       got += value.length
       onProgress?.(total ? got / total : 0)
     }
-    blob = new Blob(chunks, { type: r.headers.get('content-type') || 'audio/mpeg' })
-  } else blob = await r.blob()
+    blob = new Blob(chunks, { type: audioType(r) })
+  } else blob = new Blob([await r.blob()], { type: audioType(r) })
   await saveBlob(trackObj.id, blob)
   upsertTrack(trackObj, { added: tracks.value[trackObj.id]?.added || Date.now() })
   return blob.size

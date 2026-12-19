@@ -115,6 +115,15 @@ export function Settings() {
               <span class="dim2" style={{ fontSize: 13 }}>{ytExt.value ? 'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '') : 'Pas installée'}</span>
             </Row>
           )}
+          <Row icon="music-notes" color="#ff5c39" title="Musique libre · Jamendo" hint={s.jamendoKey ? 'Clé enregistrée : la recherche (onglet « Libre ») inclut Jamendo.' : 'Clé gratuite pour chercher dans 600 000 titres complets d’artistes indépendants, souvent téléchargeables. Internet Archive, lui, marche sans clé.'}>
+            <a class="btn btn-gray btn-sm" href="https://devportal.jamendo.com/" target="_blank" rel="noopener">Créer ma clé</a>
+          </Row>
+          <div class="set-text">
+            <form style={{ display: 'flex', gap: 8 }} onSubmit={(e) => { e.preventDefault(); const v = e.target.jk.value.trim(); setSetting('jamendoKey', v); toast(v ? 'Clé Jamendo enregistrée' : 'Clé Jamendo supprimée') }}>
+              <input class="input" name="jk" placeholder="Clé Jamendo (Client ID)" defaultValue={s.jamendoKey || ''} autocomplete="off" spellcheck={false} />
+              <button class="btn btn-gray" type="submit">OK</button>
+            </form>
+          </div>
           <Row icon="clock-clockwise" color="#64d2ff" title="Sauter les intros parlées des clips" hint="D’après SponsorBlock (base collaborative) : le morceau démarre sur la musique et les paroles restent calées.">
             <Switch checked={s.skipIntros !== false} onChange={(v) => setSetting('skipIntros', v)} label="Sauter les intros parlées des clips" />
           </Row>
@@ -177,7 +186,7 @@ export function Settings() {
       <div class="set-group">
         <h3>À propos</h3>
         <div class="set-card"><div class="set-text">
-          {APP_NAME} est une app personnelle, gratuite et sans publicité. Catalogue et extraits : Deezer. Titres complets gratuits : Audius. Lecture intégrale : lecteur YouTube officiel. Paroles : LRCLIB. Icônes : Phosphor. Tes fichiers restent sur ton appareil.
+          {APP_NAME} est une app personnelle, gratuite et sans publicité. Catalogue et extraits : Deezer. Titres complets gratuits : Audius, Jamendo et Internet Archive (musique libre). Lecture intégrale : lecteur YouTube officiel. Paroles : LRCLIB. Intros des clips : SponsorBlock. Icônes : Phosphor. Tes fichiers restent sur ton appareil.
           <div class="dim2" style={{ marginTop: 8 }}>Version du {__BUILD__}</div>
         </div></div>
       </div>
