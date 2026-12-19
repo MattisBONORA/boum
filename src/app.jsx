@@ -36,7 +36,7 @@ import { Search } from './views/Search.jsx'
 import { Library } from './views/Library.jsx'
 import { Album, Playlist, Liked, ExportSheet } from './views/Collection.jsx'
 import { Artist } from './views/Artist.jsx'
-import { Explore, Genre } from './views/Explore.jsx'
+import { Explore, Genre, Category, RadioPage } from './views/Explore.jsx'
 import { Settings } from './views/Settings.jsx'
 import { Gate } from './views/Gate.jsx'
 import { ProfilesSheet } from './components/profiles-sheet.jsx'
@@ -54,7 +54,7 @@ registerSheet('profiles', ProfilesSheet)
 
 const VIEWS = {
   home: Home, search: Search, library: Library, album: Album, playlist: Playlist, liked: Liked,
-  artist: Artist, explore: Explore, genre: Genre, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats, swipe: Swipe, famille: FamilyRecap
+  artist: Artist, explore: Explore, genre: Genre, cat: Category, radio: RadioPage, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats, swipe: Swipe, famille: FamilyRecap
 }
 
 function Logo({ size = 30 }) {
@@ -89,7 +89,7 @@ function Sidebar() {
       </form>
       <div class="side-group">
         <SideLink to="" icon="house-fill" label="Accueil" active={is('home')} />
-        <SideLink to="explore" icon="squares-four-fill" label="Explorer" active={is('explore') || is('genre')} />
+        <SideLink to="explore" icon="squares-four-fill" label="Explorer" active={is('explore') || is('genre') || is('cat') || is('radio')} />
         <SideLink to="swipe" icon="cards-three-fill" label="Swipe" active={is('swipe')} />
         <SideLink to="blindtest" icon="lightning-fill" label="Blind test" active={is('blindtest')} />
         <SideLink to="recap" icon="confetti-fill" label="Récap" active={is('recap') || is('stats')} />

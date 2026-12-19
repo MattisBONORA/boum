@@ -14,13 +14,15 @@ import { parseLink, oembed } from '../lib/sources/links.js'
 import { toast } from '../components/toast.js'
 
 import { recentItems, clearRecent } from '../lib/recent.js'
+import { CategoryTiles, RadioTiles } from './Explore.jsx'
+import { CATEGORY_GROUPS } from '../lib/categories.js'
 const recentKey = 'recent-searches'
 
 function Genres() {
   const { data } = useAsync(() => deezer.genres(), [])
   if (!data) return null
   return (
-    <Section title="Parcourir les genres">
+    <Section title="Genres">
       <div class="genre-grid">
         {data.map((g) => (
           <a class="genre-tile" href={href('genre/' + g.id + '?name=' + encodeURIComponent(g.name))}>
@@ -242,7 +244,10 @@ export function Search() {
               <div class="chips">{recent.map((r) => <button class="chip" onClick={() => { setQ(r); replace('search?q=' + encodeURIComponent(r)) }}>{r}</button>)}</div>
             </Section>
           )}
+          <CategoryTiles groups={CATEGORY_GROUPS.slice(0, 1)} />
           <Genres />
+          <CategoryTiles groups={CATEGORY_GROUPS.slice(1)} />
+          <RadioTiles max={12} />
         </>
       )}
       {term && !link && tab === 'catalog' && <CatalogResults q={term} onYoutube={() => { setTab('youtube'); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) }} />}

@@ -26,7 +26,24 @@ export const THEMES = [
   { id: 'rock', label: 'Rock', q: 'rock classics', sub: 'Guitares saturées', icon: 'lightning-fill', c: ['#8e8e93', '#2c2c2e'] },
   { id: 'electro', label: 'Électro', q: 'electro hits', sub: 'Ça monte, ça drop', icon: 'waveform-fill', c: ['#5ee7ff', '#1d5d9b'] },
   { id: 'varfr', label: 'Variété française', q: 'variété française', sub: 'À chanter en chœur', icon: 'music-notes-fill', c: ['#ff8a5c', '#9c3d1e'] },
-  { id: 'rnb', label: 'R&B', q: 'rnb hits', sub: 'Soul et groove', icon: 'heart-fill', c: ['#c084fc', '#5b21b6'] }
+  { id: 'rnb', label: 'R&B', q: 'rnb hits', sub: 'Soul et groove', icon: 'heart-fill', c: ['#c084fc', '#5b21b6'] },
+  { id: '60s', label: 'Années 60', q: 'années 60', sub: 'Yéyé et rock’n’roll', icon: 'vinyl-record-fill', c: ['#d4a373', '#6b4226'] },
+  { id: '70s', label: 'Années 70', q: 'années 70 disco', sub: 'Disco et pattes d’eph', icon: 'disc', c: ['#ff8a5c', '#9c3d1e'] },
+  { id: '2020s', label: 'Années 2020', q: 'hits 2020s', sub: 'Les tubes récents', icon: 'fire-fill', c: ['#c084fc', '#5b21b6'] },
+  { id: 'rapus', label: 'Rap US', q: 'hip hop us', sub: 'De la côte Est à l’Ouest', icon: 'microphone-stage-fill', c: ['#5b7cff', '#1e2f8f'] },
+  { id: 'afro', label: 'Afro', q: 'afrobeats', sub: 'Afrobeats et amapiano', icon: 'globe-simple', c: ['#ffcc33', '#b35c00'] },
+  { id: 'latino', label: 'Latino', q: 'reggaeton latino', sub: 'Reggaeton et ambiance', icon: 'sun', c: ['#ff5e5b', '#8a1f3d'] },
+  { id: 'rai', label: 'Raï', q: 'raï', sub: 'Du bled aux mariages', icon: 'music-notes-fill', c: ['#e8a33d', '#7b3f00'] },
+  { id: 'zouk', label: 'Zouk & Kompa', q: 'zouk kompa', sub: 'Ça colle-serré', icon: 'heart-fill', c: ['#2ec4b6', '#0b6e66'] },
+  { id: 'kpop', label: 'K-pop', q: 'k-pop', sub: 'Chorés et refrains', icon: 'star-fill', c: ['#ff7ac6', '#6a1b9a'] },
+  { id: 'films', label: 'Musiques de films', q: 'bande originale film', sub: 'Le cinéma en musique', icon: 'film-strip', c: ['#4dd0c4', '#0f4c5c'] },
+  { id: 'disney', label: 'Disney', q: 'disney', sub: 'Pour toute la famille', icon: 'crown-fill', c: ['#5b8cff', '#2a3f8f'] },
+  { id: 'noel', label: 'Noël', q: 'chansons de noël', sub: 'Sous le sapin', icon: 'gift-fill', c: ['#e23b3b', '#1d6b35'] },
+  { id: 'chansonfr', label: 'Chanson française', q: 'chanson française classiques', sub: 'Brel, Piaf, Goldman…', icon: 'microphone-stage-fill', c: ['#ff8a5c', '#7a2b16'] },
+  { id: 'metal', label: 'Métal', q: 'metal', sub: 'Ça tape fort', icon: 'lightning-fill', c: ['#585858', '#111111'] },
+  { id: 'jazz', label: 'Jazz & Soul', q: 'jazz soul classics', sub: 'Les grandes voix', icon: 'headphones-fill', c: ['#c8a165', '#4b3621'] },
+  { id: 'kids', label: 'Enfants', q: 'chansons enfants', sub: 'Comptines et dessins animés', icon: 'puzzle-piece', c: ['#8be04e', '#2f8f2f'] },
+  { id: 'jeux', label: 'Jeux vidéo', q: 'video game music', sub: 'Mario, Zelda et cie', icon: 'trophy-fill', c: ['#8be04e', '#2a5a12'] }
 ]
 
 export const PLAYER_COLORS = ['#ff4d5e', '#3d9bff', '#30d39b', '#ffb340']

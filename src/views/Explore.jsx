@@ -1,7 +1,9 @@
 import { useState } from 'preact/hooks'
 import { PageTitle, Section, Shelf, Card, ArtistCard, TrackGrid, TrackList, useAsync, ErrorBox, Loading, BackBar, Segmented } from '../components/ui.jsx'
 import { route, href } from '../lib/router.js'
-import { playNow } from '../lib/player.js'
+import { playNow, playList } from '../lib/player.js'
+import { Btn } from '../components/ui.jsx'
+import { CATEGORY_GROUPS, categoryById } from '../lib/categories.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 
@@ -14,6 +16,78 @@ function GenreTiles() {
         {data.map((g) => <a class="genre-tile" href={href('genre/' + g.id + '?name=' + encodeURIComponent(g.name))}><img src={g.picture} alt="" loading="lazy" /><span>{g.name}</span></a>)}
       </div>
     </Section>
+  )
+}
+
+// ---------- Catégories : ambiances, époques, styles ----------
+export function CategoryTiles({ groups = CATEGORY_GROUPS }) {
+  return groups.map((g) => (
+    <Section title={g.title}>
+      <div class="cat-grid">
+        {g.items.map((c) => (
+          <a class="cat-tile" href={href('cat/' + c.id)} style={{ background: `linear-gradient(140deg, ${c.c[0]}, ${c.c[1]})` }}>
+            <span>{c.label}</span>
+          </a>
+        ))}
+      </div>
+    </Section>
+  ))
+}
+
+// Radios à thème de Deezer (des dizaines d'ambiances, avec leur image)
+export function RadioTiles({ max = 24 }) {
+  const { data } = useAsync(() => deezer.radios(), [])
+  const [n, setN] = useState(max)
+  if (!data?.length) return null
+  return (
+    <Section title="Radios et ambiances">
+      <div class="genre-grid">
+        {data.slice(0, n).map((r) => <a class="genre-tile" href={href('radio/' + r.id + '?name=' + encodeURIComponent(r.title))}>{r.picture && <img src={r.picture} alt="" loading="lazy" />}<span>{r.title}</span></a>)}
+      </div>
+      {data.length > n && <button class="btn btn-gray btn-sm more-btn" onClick={() => setN(n + 24)}>Afficher plus ({data.length - n})</button>}
+    </Section>
+  )
+}
+
+// Page d'une catégorie
+export function Category() {
+  const c = categoryById(route.value.params[0]) || { label: 'Catégorie', q: route.value.params[0] || '' }
+  const pl = useAsync(() => deezer.searchPlaylists(c.q, 16), [c.q])
+  const tr = useAsync(() => deezer.searchTracks(c.q, 50), [c.q])
+  const list = (tr.data || []).filter((t) => t.preview || t.duration)
+  return (
+    <div class="view">
+      <BackBar title={c.label} />
+      <div class="cat-hero" style={c.c ? { background: `linear-gradient(140deg, ${c.c[0]}, ${c.c[1]})` } : null}>
+        <h1>{c.label}</h1>
+        {list.length > 0 && <div class="row"><Btn icon="play-fill" kind="white" onClick={() => playList(list, 0)}>Lire</Btn><Btn icon="shuffle" kind="gray" onClick={() => playList(list, 0, { shuffle: true, random: true })}>Aléatoire</Btn></div>}
+      </div>
+      {pl.data?.length > 0 && <Section title="Playlists"><Shelf>{pl.data.map((p) => <Card item={p} kind="playlist" to={href('playlist/' + p.id)} sub={p.by} />)}</Shelf></Section>}
+      {tr.error && <ErrorBox error={tr.error} retry={tr.reload} />}
+      {tr.loading && !tr.data && <Loading />}
+      {list.length > 0 && <Section title="Titres"><div class="artist-top"><TrackList tracks={list} /></div></Section>}
+    </div>
+  )
+}
+
+// Page d'une radio Deezer
+export function RadioPage() {
+  const id = route.value.params[0]
+  const name = route.value.query.name || 'Radio'
+  const { data, error, loading, reload } = useAsync(() => deezer.radioTracks(id, 60), [id])
+  return (
+    <div class="view">
+      <BackBar title={name} />
+      <PageTitle>{name}</PageTitle>
+      {error && <ErrorBox error={error} retry={reload} />}
+      {loading && !data && <Loading />}
+      {data?.length > 0 && (
+        <>
+          <div class="row" style={{ marginBottom: 18 }}><Btn icon="play-fill" kind="tinted" onClick={() => playList(data, 0)}>Lire</Btn><Btn icon="shuffle" kind="tinted" onClick={() => playList(data, 0, { shuffle: true, random: true })}>Aléatoire</Btn><Btn icon="arrows-clockwise" kind="gray" onClick={reload}>D’autres titres</Btn></div>
+          <div class="artist-top"><TrackList tracks={data} /></div>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -49,8 +123,10 @@ export function Explore() {
           <Shelf>{chart.data.playlists.map((p) => <Card item={p} kind="playlist" to={href('playlist/' + p.id)} sub={p.by} />)}</Shelf>
         </Section>
       )}
-      <AudiusExplore />
+      <CategoryTiles />
       <GenreTiles />
+      <RadioTiles />
+      <AudiusExplore />
     </div>
   )
 }
