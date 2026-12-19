@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'preact/compat'
 import { route, href, go, setScroller } from './lib/router.js'
 import { Icon, Artwork, Loading } from './components/ui.jsx'
 import { Overlays, registerSheet } from './components/menus.jsx'
-import { TopBar, MiniPlayer, NowPlaying, SidePanel } from './components/player-ui.jsx'
+import { TopBar, MiniPlayer, NowPlaying, SidePanel, Karaoke } from './components/player-ui.jsx'
 import { playlistList, playlistTracks, likedTracks, ready } from './lib/store.js'
 import { nowOpen } from './lib/player.js'
 import { APP_NAME } from './config.js'
@@ -142,6 +142,7 @@ export function App() {
       <MiniPlayer />
       <TabBar />
       <NowPlaying />
+      <Karaoke />
       <Overlays />
     </div>
   )

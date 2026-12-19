@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { render } from 'preact'
 import { signal } from '@preact/signals'
 import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
 import { openTrackMenu, reportBad, menu } from './menus.jsx'
@@ -144,6 +145,7 @@ export function TopBar() {
       </div>
       <div class="tb-right">
         <Volume />
+        {pipSupported() && <IconBtn icon="picture-in-picture" size={20} label="Mini-lecteur flottant" tip="Mini-lecteur flottant, toujours visible" onClick={openMiniPlayer} />}
         <IconBtn icon="quotes" size={20} label="Paroles" active={sidePanel.value === 'lyrics'} onClick={() => (sidePanel.value = sidePanel.value === 'lyrics' ? null : 'lyrics')} />
         <IconBtn icon="list" size={20} label="File d’attente" active={sidePanel.value === 'queue'} onClick={() => (sidePanel.value = sidePanel.value === 'queue' ? null : 'queue')} />
       </div>
@@ -196,6 +198,105 @@ function saveOffset(t, o) {
   setSetting('lyricsOffsets', all)
 }
 
+// ---------- Karaoké : paroles en grand, plein écran ----------
+export const karaoke = signal(false)
+function openKaraoke() {
+  karaoke.value = true
+  try { document.documentElement.requestFullscreen?.() } catch {}
+}
+function closeKaraoke() {
+  karaoke.value = false
+  try { if (document.fullscreenElement) document.exitFullscreen() } catch {}
+}
+export function Karaoke() {
+  const t = current.value
+  const [data, setData] = useState(undefined)
+  useEffect(() => {
+    if (!t) return
+    let alive = true
+    setData(undefined)
+    getLyrics(t).then((d) => alive && setData(d))
+    return () => { alive = false }
+  }, [t?.id])
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') closeKaraoke() }
+    const fs = () => { if (!document.fullscreenElement && karaoke.value) karaoke.value = false }
+    addEventListener('keydown', k)
+    document.addEventListener('fullscreenchange', fs)
+    return () => { removeEventListener('keydown', k); document.removeEventListener('fullscreenchange', fs) }
+  }, [])
+  if (!karaoke.value || !t) return null
+  const lines = data?.synced
+  const off = (settings.value.lyricsOffsets || {})[lyricsKey(t)] || 0
+  const p = musicTime(curGaps.value, pos.value) - off + 0.25
+  let idx = -1
+  if (lines) for (let i = 0; i < lines.length; i++) { if (lines[i].t <= p) idx = i; else break }
+  // Progression dans la ligne en cours (barre sous la ligne)
+  const cur = lines?.[idx], nxt = lines?.[idx + 1]
+  const prog = cur && nxt ? Math.min(1, Math.max(0, (p - cur.t) / Math.max(0.5, nxt.t - cur.t))) : 0
+  return (
+    <div class="karaoke">
+      <div class="karaoke-bg" style={{ backgroundImage: `url("${t.artwork}")` }} />
+      <button class="karaoke-close" onClick={closeKaraoke} aria-label="Fermer"><Icon name="x-bold" size={18} /></button>
+      <div class="karaoke-head"><Artwork src={t.artwork} size={52} /><div><b>{t.title}</b><span>{t.artist}</span></div></div>
+      {!lines ? (
+        <div class="karaoke-msg">{data === undefined ? 'Chargement des paroles…' : 'Pas de paroles synchronisées pour ce titre'}</div>
+      ) : (
+        <div class="karaoke-lines">
+          <p class="k-prev">{lines[idx - 1]?.text || ''}</p>
+          <p class="k-cur" key={idx}>{idx < 0 ? '♪' : cur.text || '♪'}<i style={{ width: prog * 100 + '%' }} /></p>
+          <p class="k-next">{nxt?.text || ''}</p>
+          <p class="k-next2">{lines[idx + 2]?.text || ''}</p>
+        </div>
+      )}
+      <div class="karaoke-ctl">
+        <IconBtn icon="skip-back-fill" size={26} label="Précédent" onClick={prev} />
+        <button class="np-play" onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'}><Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={36} /></button>
+        <IconBtn icon="skip-forward-fill" size={26} label="Suivant" onClick={() => next()} />
+      </div>
+    </div>
+  )
+}
+
+// ---------- Mini-lecteur flottant (ordinateur, Chrome/Edge) ----------
+// Une petite fenêtre toujours au-dessus des autres : titre, pochette, lecture/pause, suivant.
+export const pipSupported = () => typeof window !== 'undefined' && 'documentPictureInPicture' in window
+let pipWin = null
+export async function openMiniPlayer() {
+  if (!pipSupported()) { toast('Le mini-lecteur flottant marche dans Chrome ou Edge sur ordinateur'); return }
+  if (pipWin && !pipWin.closed) { pipWin.focus(); return }
+  try {
+    pipWin = await window.documentPictureInPicture.requestWindow({ width: 340, height: 132 })
+  } catch { return }
+  for (const n of document.querySelectorAll('link[rel="stylesheet"], style')) pipWin.document.head.appendChild(n.cloneNode(true))
+  pipWin.document.documentElement.style.cssText = document.documentElement.style.cssText
+  pipWin.document.body.className = 'pip-body'
+  const root = pipWin.document.createElement('div')
+  pipWin.document.body.appendChild(root)
+  render(<MiniPip />, root)
+  pipWin.addEventListener('pagehide', () => { render(null, root); pipWin = null })
+}
+function MiniPip() {
+  const t = current.value
+  const pct = dur.value ? (pos.value / dur.value) * 100 : 0
+  if (!t) return <div class="pip"><span class="dim">Rien en cours</span></div>
+  return (
+    <div class="pip">
+      <Artwork src={t.artwork} size={84} />
+      <div class="pip-main">
+        <div class="pip-title ellipsis">{t.title}</div>
+        <div class="pip-sub ellipsis">{t.artist}</div>
+        <div class="pip-ctl">
+          <IconBtn icon="skip-back-fill" size={20} label="Précédent" onClick={prev} />
+          <button class="pip-play" onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'}><Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={24} /></button>
+          <IconBtn icon="skip-forward-fill" size={20} label="Suivant" onClick={() => next()} badge={nxBadge()} />
+        </div>
+        <div class="pip-prog"><i style={{ width: pct + '%' }} /></div>
+      </div>
+    </div>
+  )
+}
+
 function Lyrics({ compact }) {
   const t = current.value
   const [data, setData] = useState(undefined)
@@ -245,6 +346,7 @@ function Lyrics({ compact }) {
           </>
         ) : (
           <>
+            <button class="chip" onClick={() => openKaraoke()} title="Paroles en grand, pour chanter"><Icon name="microphone" size={15} />Karaoké</button>
             <button class="chip" onClick={() => setFix(true)} title="Les paroles sont en avance ou en retard ? Touche ensuite la ligne que tu entends."><Icon name="clock-clockwise" size={15} />Recaler</button>
             {off !== 0 && <button class="chip on" onClick={() => saveOffset(t, 0)} title="Revenir au calage d’origine">{(off > 0 ? '+' : '') + off.toFixed(1).replace('.', ',')} s<Icon name="x" size={13} /></button>}
           </>
