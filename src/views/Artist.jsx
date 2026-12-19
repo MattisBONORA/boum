@@ -5,6 +5,7 @@ import { libraryTracks } from '../lib/store.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import { plural } from '../lib/util.js'
+import { useState } from 'preact/hooks'
 
 function Hero({ name, picture, sub, onPlay }) {
   return (
@@ -28,6 +29,7 @@ export function Artist() {
 
 function DzArtist({ id }) {
   const { data: a, error, loading, reload } = useAsync(() => deezer.artist(id), [id])
+  const [topN, setTopN] = useState(20)
   if (error) return <div class="view"><BackBar /><ErrorBox error={error} retry={reload} /></div>
   if (loading || !a) return <div class="view"><BackBar /><Loading /></div>
   const albums = a.albums.filter((x) => x.type === 'album')
@@ -42,7 +44,8 @@ function DzArtist({ id }) {
         <Btn icon="lightning" kind="tinted" class="btn-sm" onClick={() => go('blindtest?source=artist:' + a.id)}>Blind test {a.name}</Btn>
       </div>
       <Section title="Titres populaires">
-        <div class="artist-top"><TrackList tracks={a.top.slice(0, 10)} showAlbum={false} /></div>
+        <div class="artist-top"><TrackList tracks={a.top.slice(0, topN)} showAlbum={false} /></div>
+        {a.top.length > topN && <button class="btn btn-gray btn-sm more-btn" onClick={() => setTopN(topN + 20)}>Afficher plus</button>}
       </Section>
       {albums.length > 0 && <Section title="Albums"><Shelf>{albums.map((x) => <Card item={x} kind="album" to={href('album/' + x.id)} sub={x.year} />)}</Shelf></Section>}
       {singles.length > 0 && <Section title="Singles et EP"><Shelf>{singles.map((x) => <Card item={x} kind="album" to={href('album/' + x.id)} sub={x.year} />)}</Shelf></Section>}

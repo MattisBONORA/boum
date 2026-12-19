@@ -275,3 +275,12 @@
 .fr-n { width: 22px; font-weight: 800; color: var(--accent); text-align: center; flex: none; }
 .fr-artists { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
 .fr-artist { display: flex; flex-direction: column; gap: 3px; padding: 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
+
+/* Listes sur deux colonnes quand il y a la place */
+.artist-top { display: block; }
+.artist-top .tlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); column-gap: 30px; }
+.add-list.two { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); column-gap: 24px; }
+.more-btn { margin-top: 12px; }
+/* Écran planté */
+.crash { display: flex; flex-direction: column; gap: 10px; padding-top: 40px; }
+.crash-msg { white-space: pre-wrap; font-size: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .06); color: var(--text-2); max-width: 680px; }

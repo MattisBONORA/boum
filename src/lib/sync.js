@@ -107,7 +107,7 @@ async function checkFamily(u) {
   }, () => {})
   const myName = (await fsM.getDoc(fsM.doc(fs, 'family', 'main', 'members', u.uid)).catch(() => null))?.data()?.name || (u.email || '').split('@')[0]
   setFamilyPlaylistIO({
-    save: (p) => fsM.setDoc(fsM.doc(fs, 'family', 'main', 'playlists', p.id), p).catch((e) => console.warn('playlist partagée', e)),
+    save: (p) => fsM.setDoc(fsM.doc(fs, 'family', 'main', 'playlists', p.id), p).catch((e) => { console.warn('playlist partagée', e); toast('Modification de la playlist refusée : réessaie dans un instant') }),
     remove: (id) => fsM.deleteDoc(fsM.doc(fs, 'family', 'main', 'playlists', id)).catch(() => {})
   }, { uid: u.uid, name: myName })
   me = { uid: u.uid, name: myName }

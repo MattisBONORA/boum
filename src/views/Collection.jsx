@@ -168,7 +168,7 @@ function PlaylistAdd({ p, list }) {
         <input class="input" type="search" placeholder="Chercher un titre à ajouter…" value={q} onInput={(e) => setQ(e.target.value)} autoFocus />
         {list.length > 0 && <button type="button" class="search-clear" onClick={() => { setOpen(false); setQ('') }} aria-label="Fermer"><Icon name="x-bold" size={12} /></button>}
       </div>
-      {res && (res.length ? <div class="add-list">{res.map((t) => <AddRow t={t} inList={ids.has(t.id)} onAdd={add} />)}</div> : <p class="dim small">Rien trouvé.</p>)}
+      {res && (res.length ? <div class="add-list two">{res.map((t) => <AddRow t={t} inList={ids.has(t.id)} onAdd={add} />)}</div> : <p class="dim small">Rien trouvé.</p>)}
     </div>
   )
 }
@@ -176,7 +176,7 @@ function PlaylistAdd({ p, list }) {
 // Suggestions d'après les artistes de la playlist (ou les tendances si elle est vide).
 function Suggest({ p, list }) {
   const ids = new Set(list.map((t) => t.id))
-  const seeds = [...new Set(list.map((t) => t.artistId).filter((a) => a && a.startsWith('dz:')))].slice(-3)
+  const seeds = [...new Set(list.map((t) => t.artistId).filter((a) => a && a.startsWith('dz:')))].slice(-5)
   const key = seeds.join(',') || 'chart'
   const { data } = useAsync(async () => {
     const lists = seeds.length ? await Promise.all(seeds.map((a) => deezer.radioFor(a).catch(() => []))) : [(await deezer.chart(0)).tracks]
@@ -184,11 +184,14 @@ function Suggest({ p, list }) {
     return lists.flat().filter((t) => !seen.has(t.id) && seen.add(t.id)).sort(() => Math.random() - 0.5)
   }, [key])
   const add = (t) => { addToPlaylist(p.id, [t], (user.value?.email || '').split('@')[0]); toast('Ajouté : ' + t.title, { icon: 'check-circle-fill' }) }
-  const show = (data || []).filter((t) => !ids.has(t.id)).slice(0, 8)
+  const [n, setN] = useState(20)
+  const all = (data || []).filter((t) => !ids.has(t.id))
+  const show = all.slice(0, n)
   if (!show.length) return null
   return (
     <Section title={list.length ? 'Titres qui iraient bien ici' : 'Pour commencer'}>
-      <div class="add-list">{show.map((t) => <AddRow t={t} inList={false} onAdd={add} />)}</div>
+      <div class="add-list two">{show.map((t) => <AddRow t={t} inList={false} onAdd={add} />)}</div>
+      {all.length > n && <button class="btn btn-gray btn-sm more-btn" onClick={() => setN(n + 20)}>Afficher plus</button>}
     </Section>
   )
 }

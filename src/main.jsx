@@ -14,6 +14,7 @@ import { initSync } from './lib/sync.js'
 import { registerSW } from 'virtual:pwa-register'
 
 render(<App />, document.getElementById('app'))
+setTimeout(() => sessionStorage.removeItem('boum-chunk-reload'), 15000)
 initStore().then(() => {
   initPlayer()
   initSync()

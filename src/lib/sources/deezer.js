@@ -119,7 +119,7 @@ export async function artist(id) {
   const i = raw(id)
   const [a, top, albs, rel] = await Promise.all([
     dz(`/artist/${i}`),
-    dz(`/artist/${i}/top`, { limit: 20 }),
+    dz(`/artist/${i}/top`, { limit: 50 }),
     dz(`/artist/${i}/albums`, { limit: 60 }),
     dz(`/artist/${i}/related`, { limit: 14 }).catch(() => ({ data: [] }))
   ])

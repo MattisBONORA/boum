@@ -1,5 +1,29 @@
 import { useEffect, useRef } from 'preact/hooks'
-import { lazy, Suspense } from 'preact/compat'
+import { lazy as lazy0, Suspense } from 'preact/compat'
+import { Component } from 'preact'
+
+// Après une mise à jour, l'ancienne version peut chercher un fichier qui n'existe plus : on recharge une fois.
+const lazy = (f) => lazy0(() => f().catch((e) => {
+  if (!sessionStorage.getItem('boum-chunk-reload')) { sessionStorage.setItem('boum-chunk-reload', '1'); location.reload(); return new Promise(() => {}) }
+  throw e
+}))
+// Si un écran plante, on l'affiche au lieu d'une page noire (le reste de l'app continue de marcher).
+class Safe extends Component {
+  state = { err: null }
+  static getDerivedStateFromError(err) { return { err } }
+  componentDidCatch(err) { console.error('Écran planté', err) }
+  render() {
+    if (!this.state.err) return this.props.children
+    return (
+      <div class="view crash">
+        <h2>Oups, cet écran a planté</h2>
+        <p class="dim">Le reste de Boum marche toujours. Recharger règle presque toujours le problème.</p>
+        <pre class="crash-msg">{String(this.state.err?.message || this.state.err).slice(0, 300)}</pre>
+        <div class="row"><button class="btn btn-white" onClick={() => location.reload()}>Recharger</button><button class="btn btn-gray" onClick={() => { this.setState({ err: null }); go('') }}>Accueil</button></div>
+      </div>
+    )
+  }
+}
 import { route, href, go, setScroller } from './lib/router.js'
 import { Icon, Artwork, Loading } from './components/ui.jsx'
 import { Overlays, registerSheet } from './components/menus.jsx'
@@ -69,6 +93,7 @@ function Sidebar() {
         <SideLink to="swipe" icon="cards-three-fill" label="Swipe" active={is('swipe')} />
         <SideLink to="blindtest" icon="lightning-fill" label="Blind test" active={is('blindtest')} />
         <SideLink to="recap" icon="confetti-fill" label="Récap" active={is('recap') || is('stats')} />
+        {isFamilyMember() && <SideLink to="famille" icon="users" label="Récap famille" active={is('famille')} />}
       </div>
       <div class="side-group">
         <div class="side-label">Bibliothèque</div>
@@ -134,7 +159,7 @@ export function App() {
         <TopBar />
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
           <main class={`content ${r.name === 'swipe' ? 'swipe-mode' : ''}`} ref={scroll}>
-            <Suspense fallback={<Loading />}><View key={r.name + '/' + r.params.join('/')} /></Suspense>
+            <Safe key={r.key || r.name + '/' + r.params.join('/')}><Suspense fallback={<Loading />}><View key={r.name + '/' + r.params.join('/')} /></Suspense></Safe>
           </main>
           <SidePanel />
         </div>

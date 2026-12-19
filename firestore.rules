@@ -41,8 +41,8 @@ service cloud.firestore {
       match /playlists/{id} {
         allow read: if isMember();
         allow create: if isMember() && request.resource.data.byUid == request.auth.uid;
-        allow update: if isMember() && request.resource.data.byUid == resource.data.byUid;
-        allow delete: if isMember() && (resource.data.byUid == request.auth.uid || isAdmin());
+        allow update: if isMember() && (!('byUid' in resource.data) || request.resource.data.byUid == resource.data.byUid);
+        allow delete: if isMember() && (resource.data.get('byUid', '') == request.auth.uid || isAdmin());
       }
       // Annuaire (prénoms) : chacun écrit le sien.
       match /people/{uid} { allow read: if isMember(); allow write: if isMember() && request.auth.uid == uid; }

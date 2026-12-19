@@ -346,6 +346,19 @@ function SRecord({ d }) {
 
 // Chaque diapositive a sa musique : un extrait d'un titre qui correspond à ce qui est affiché.
 function buildSlides(d) {
+  const s0 = buildSlides0(d)
+  // Chaque titre ne passe qu'une fois : sinon on prend le titre suivant du top qui n'est pas encore passé.
+  const used = new Set()
+  const spare = d.topTracks.map((x) => x.track)
+  for (const sl of s0) {
+    let t = sl.song && !used.has(sl.song.id) ? sl.song : spare.find((x) => !used.has(x.id))
+    if (sl.last) t = sl.song // le résumé reprend ton titre n°1
+    sl.song = t || null
+    if (t) used.add(t.id)
+  }
+  return s0
+}
+function buildSlides0(d) {
   const tt = (k) => d.topTracks[k]?.track
   const ofArtist = (a) => a && d.topTracks.find((x) => String(x.track.artist || '').toLowerCase().includes(a.name.toLowerCase()))?.track
   const s = [{ C: SIntro, song: tt(0) }, { C: SMinutes, song: tt(1) || tt(0) }]
