@@ -1,0 +1,129 @@
+import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
+import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks } from '../lib/store.js'
+import { playList } from '../lib/player.js'
+import { href, go } from '../lib/router.js'
+import { greeting } from '../lib/util.js'
+import * as deezer from '../lib/sources/deezer.js'
+import * as audius from '../lib/sources/audius.js'
+import { pickFiles } from './Library.jsx'
+
+function topArtistId() {
+  const count = new Map()
+  for (const p of plays.value.slice(-400)) {
+    const t = tracks.value[p.t]
+    if (t?.artistId?.startsWith('dz:')) count.set(t.artistId, (count.get(t.artistId) || 0) + 1)
+  }
+  let best = null, n = 0
+  for (const [k, v] of count) if (v > n) { best = k; n = v }
+  return best
+}
+
+function RecapBanner() {
+  const now = new Date()
+  const year = now.getMonth() >= 10 ? now.getFullYear() : now.getFullYear() - 1
+  const isSeason = now.getMonth() === 11 || now.getMonth() === 0
+  return (
+    <div class="home-hero recap-banner" onClick={() => go(isSeason ? 'recap' : 'stats')}>
+      <div class="big-year">{year}</div>
+      <div class="eyebrow">{isSeason ? 'C’est l’heure du bilan' : 'Tes statistiques'}</div>
+      <h2>{isSeason ? `Ton Récap ${year} est prêt.` : 'Ce que tu écoutes vraiment.'}</h2>
+      <p>{isSeason ? 'Tes artistes, tes titres, tes heures d’écoute et ta personnalité musicale.' : 'Top artistes, top titres, heures d’écoute, mois par mois.'}</p>
+      <div class="row"><span class="btn btn-white btn-sm"><Icon name="sparkle-fill" size={16} />{isSeason ? 'Voir mon Récap' : 'Voir mes stats'}</span></div>
+    </div>
+  )
+}
+
+function Welcome() {
+  return (
+    <div class="home-hero">
+      <div class="eyebrow">Bienvenue</div>
+      <h2>Toute ta musique, au même endroit.</h2>
+      <p>Cherche n’importe quel titre, importe tes propres sons pour les écouter hors connexion, crée tes playlists.</p>
+      <div class="row">
+        <a class="btn btn-white btn-sm" href={href('search')}><Icon name="magnifying-glass-bold" size={16} />Rechercher</a>
+        <button class="btn btn-glass btn-sm" onClick={pickFiles}><Icon name="upload-simple" size={16} />Importer mes sons</button>
+        <a class="btn btn-glass btn-sm" href={href('blindtest')}><Icon name="lightning-fill" size={16} />Blind test</a>
+      </div>
+    </div>
+  )
+}
+
+function Quick() {
+  const items = []
+  if (likedTracks.value.length) items.push({ to: 'liked', label: 'Coups de cœur', icon: 'heart-fill', grad: 'linear-gradient(135deg,#ff4d5e,#ff8a5c)' })
+  for (const p of playlistList.value.slice(0, 5)) items.push({ to: 'playlist/' + p.id, label: p.name, art: p.cover || playlistTracks(p)[0]?.artwork })
+  items.push({ to: 'blindtest', label: 'Blind test', icon: 'lightning-fill', grad: 'linear-gradient(135deg,#7b5cff,#3d9bff)' })
+  if (items.length < 4) items.push({ to: 'library/downloads', label: 'Mes sons', icon: 'arrow-circle-down-fill', grad: 'linear-gradient(135deg,#30d39b,#1a8f6a)' })
+  return (
+    <div class="quick-grid">
+      {items.slice(0, 8).map((i) => (
+        <a class="quick" href={href(i.to)}>
+          {i.art ? <Artwork src={i.art} /> : <div class="quick-ic" style={{ background: i.grad }}><Icon name={i.icon || 'playlist'} size={24} /></div>}
+          <span class="ellipsis">{i.label}</span>
+        </a>
+      ))}
+    </div>
+  )
+}
+
+function ForYou() {
+  const aid = topArtistId()
+  const { data } = useAsync(() => (aid ? deezer.artist(aid) : null), [aid])
+  if (!aid || !data?.related?.length) return null
+  return (
+    <Section title={`Parce que tu écoutes ${data.name}`}>
+      <Shelf>{data.related.map((a) => <ArtistCard a={a} />)}</Shelf>
+    </Section>
+  )
+}
+
+export function Home() {
+  const chart = useAsync(() => deezer.chart(0), [])
+  const rel = useAsync(() => deezer.releases(), [])
+  const au = useAsync(() => audius.trending(), [])
+  const recent = recentTracks.value
+  const fresh = !libraryTracks.value.length && !plays.value.length
+  return (
+    <div class="view">
+      <PageTitle right={<a class="home-avatar" href={href('settings')} aria-label="Réglages"><Icon name="user-circle" size={22} /></a>}>{greeting()}</PageTitle>
+      {fresh ? <Welcome /> : <RecapBanner />}
+      {!fresh && <Quick />}
+
+      {recent.length > 0 && (
+        <Section title="Écoutés récemment">
+          <Shelf>{recent.map((t, i) => <Card item={t} to={t.albumId?.startsWith('dz:') ? href('album/' + t.albumId) : undefined} sub={t.artist} onPlay={() => playList(recent, i)} />)}</Shelf>
+        </Section>
+      )}
+
+      {chart.error && <ErrorBox error={chart.error} retry={chart.reload} />}
+      {chart.loading && !chart.data && <div class="loading-page" style={{ minHeight: 200 }}><Spinner /></div>}
+      {chart.data && (
+        <>
+          <Section title="Top du moment" sub="Les titres les plus écoutés en ce moment">
+            <TrackGrid tracks={chart.data.tracks} />
+          </Section>
+          {rel.data?.length > 0 && (
+            <Section title="Nouveautés">
+              <Shelf>{rel.data.map((a) => <Card item={a} kind="album" to={href('album/' + a.id)} />)}</Shelf>
+            </Section>
+          )}
+          <Section title="Artistes en vogue">
+            <Shelf>{chart.data.artists.map((a) => <ArtistCard a={a} />)}</Shelf>
+          </Section>
+          <Section title="Albums populaires">
+            <Shelf>{chart.data.albums.map((a) => <Card item={a} kind="album" to={href('album/' + a.id)} />)}</Shelf>
+          </Section>
+          <Section title="Playlists du moment">
+            <Shelf>{chart.data.playlists.map((p) => <Card item={p} kind="playlist" to={href('playlist/' + p.id)} sub={p.by} />)}</Shelf>
+          </Section>
+        </>
+      )}
+      <ForYou />
+      {au.data?.length > 0 && (
+        <Section title="Gratuits et en entier" sub="Tendances Audius · lecture complète et téléchargeable">
+          <Shelf>{au.data.map((t, i) => <Card item={t} sub={t.artist} onPlay={() => playList(au.data, i)} to={href('artist/' + t.artistId)} />)}</Shelf>
+        </Section>
+      )}
+    </div>
+  )
+}

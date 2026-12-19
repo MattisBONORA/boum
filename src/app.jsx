@@ -1,0 +1,136 @@
+import { useEffect, useRef } from 'preact/hooks'
+import { lazy, Suspense } from 'preact/compat'
+import { route, href, go, setScroller } from './lib/router.js'
+import { Icon, Artwork, Loading } from './components/ui.jsx'
+import { Overlays, registerSheet } from './components/menus.jsx'
+import { TopBar, MiniPlayer, NowPlaying, SidePanel } from './components/player-ui.jsx'
+import { playlistList, playlistTracks, likedTracks, ready } from './lib/store.js'
+import { nowOpen } from './lib/player.js'
+import { APP_NAME } from './config.js'
+import { Home } from './views/Home.jsx'
+import { Search } from './views/Search.jsx'
+import { Library } from './views/Library.jsx'
+import { Album, Playlist, Liked, ExportSheet } from './views/Collection.jsx'
+import { Artist } from './views/Artist.jsx'
+import { Explore, Genre } from './views/Explore.jsx'
+import { Settings } from './views/Settings.jsx'
+
+const BlindTest = lazy(() => import('./views/BlindTest.jsx').then((m) => ({ default: m.BlindTest })))
+const Recap = lazy(() => import('./views/Recap.jsx').then((m) => ({ default: m.Recap })))
+const Stats = lazy(() => import('./views/Recap.jsx').then((m) => ({ default: m.Stats })))
+
+registerSheet('exportPl', ExportSheet)
+
+const VIEWS = {
+  home: Home, search: Search, library: Library, album: Album, playlist: Playlist, liked: Liked,
+  artist: Artist, explore: Explore, genre: Genre, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats
+}
+
+function Logo({ size = 30 }) {
+  return (
+    <svg class="brand-logo" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)" /><stop offset="1" stop-color="#7a3cff" /></linearGradient></defs>
+      <rect width="64" height="64" rx="15" fill="url(#lg)" />
+      <g fill="#fff"><rect x="13" y="26" width="6" height="12" rx="3" /><rect x="23" y="17" width="6" height="30" rx="3" /><rect x="33" y="11" width="6" height="42" rx="3" /><rect x="43" y="21" width="6" height="22" rx="3" /></g>
+    </svg>
+  )
+}
+
+function SideLink({ to, icon, label, active, art, count }) {
+  return (
+    <a class={`side-link ${active ? 'on' : ''}`} href={href(to)}>
+      {art !== undefined ? <Artwork src={art} class="side-art" icon="playlist" /> : <Icon name={icon} size={20} />}
+      <span>{label}</span>
+      {count != null && <span class="count">{count}</span>}
+    </a>
+  )
+}
+
+function Sidebar() {
+  const r = route.value
+  const is = (name, p0) => r.name === name && (p0 === undefined || r.params[0] === p0)
+  return (
+    <nav class="sidebar">
+      <a class="brand" href={href('')}><Logo />{APP_NAME}</a>
+      <form class="side-search" onSubmit={(e) => { e.preventDefault(); const v = e.target.q.value.trim(); go('search' + (v ? '?q=' + encodeURIComponent(v) : '')) }}>
+        <Icon name="magnifying-glass" size={16} />
+        <input class="input" name="q" type="search" placeholder="Rechercher" onFocus={() => r.name !== 'search' && go('search')} />
+      </form>
+      <div class="side-group">
+        <SideLink to="" icon="house-fill" label="Accueil" active={is('home')} />
+        <SideLink to="explore" icon="squares-four-fill" label="Explorer" active={is('explore') || is('genre')} />
+        <SideLink to="blindtest" icon="lightning-fill" label="Blind test" active={is('blindtest')} />
+        <SideLink to="recap" icon="sparkle-fill" label="Récap" active={is('recap') || is('stats')} />
+      </div>
+      <div class="side-group">
+        <div class="side-label">Bibliothèque</div>
+        <SideLink to="library/songs" icon="music-note" label="Titres" active={is('library', 'songs')} />
+        <SideLink to="library/albums" icon="vinyl-record" label="Albums" active={is('library', 'albums')} />
+        <SideLink to="library/artists" icon="microphone-stage" label="Artistes" active={is('library', 'artists')} />
+        <SideLink to="liked" icon="heart" label="Coups de cœur" active={is('liked')} count={likedTracks.value.length || null} />
+        <SideLink to="library/downloads" icon="arrow-circle-down" label="Sur cet appareil" active={is('library', 'downloads')} />
+      </div>
+      <div class="side-group">
+        <div class="side-label">Playlists</div>
+        {playlistList.value.map((p) => <SideLink to={'playlist/' + p.id} label={p.name} art={p.cover || playlistTracks(p)[0]?.artwork || ''} active={is('playlist', p.id)} />)}
+        <a class="side-link side-new" href={href('library/playlists')}><Icon name="plus" size={20} /><span>Toutes les playlists</span></a>
+      </div>
+      <div class="side-foot">
+        <SideLink to="settings" icon="gear" label="Réglages" active={is('settings')} />
+      </div>
+    </nav>
+  )
+}
+
+function TabBar() {
+  const n = route.value.name
+  const tabs = [
+    ['', 'home', 'house', 'Accueil'],
+    ['explore', 'explore', 'squares-four', 'Explorer'],
+    ['blindtest', 'blindtest', 'lightning', 'Blind test'],
+    ['library', 'library', 'books', 'Bibliothèque'],
+    ['search', 'search', 'magnifying-glass', 'Recherche']
+  ]
+  const libLike = ['library', 'liked', 'playlist', 'album', 'artist'].includes(n)
+  return (
+    <nav class="tabbar">
+      {tabs.map(([to, key, ic, label]) => {
+        const on = n === key || (key === 'library' && libLike && n !== 'library' ? false : false) || (key === 'home' && (n === 'recap' || n === 'stats' || n === 'settings'))
+        const active = n === key || (key === 'home' && ['recap', 'stats', 'settings'].includes(n)) || (key === 'explore' && n === 'genre')
+        return (
+          <a class={`tab ${active ? 'on' : ''}`} href={href(to)} onClick={(e) => { if (active) { e.preventDefault(); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) } }}>
+            <Icon name={active ? ic + '-fill' : ic} size={26} />
+            <span>{label}</span>
+          </a>
+        )
+      })}
+    </nav>
+  )
+}
+
+export function App() {
+  const scroll = useRef()
+  useEffect(() => { setScroller(scroll.current) }, [])
+  useEffect(() => { nowOpen.value = false }, [route.value.key])
+  if (!ready.value) return <Loading />
+  const r = route.value
+  const View = VIEWS[r.name] || Home
+  return (
+    <div class="app">
+      <Sidebar />
+      <div class="main">
+        <TopBar />
+        <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+          <main class="content" ref={scroll}>
+            <Suspense fallback={<Loading />}><View key={r.name + '/' + r.params.join('/')} /></Suspense>
+          </main>
+          <SidePanel />
+        </div>
+      </div>
+      <MiniPlayer />
+      <TabBar />
+      <NowPlaying />
+      <Overlays />
+    </div>
+  )
+}

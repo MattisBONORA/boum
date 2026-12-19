@@ -1,0 +1,300 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { signal } from '@preact/signals'
+import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
+import { openTrackMenu } from './menus.jsx'
+import {
+  current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi,
+  toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext
+} from '../lib/player.js'
+import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
+import { ytSlot, ytNeedsTap, ytVisible } from '../lib/youtube.js'
+import { getLyrics } from '../lib/sources/lyrics.js'
+import { fmtTime, isMobile } from '../lib/util.js'
+import { go } from '../lib/router.js'
+import { toast } from './toast.js'
+
+export const panel = signal(null) // 'lyrics' | 'queue' | null (dans le lecteur plein écran)
+export const sidePanel = signal(null) // ordinateur : 'queue' | 'lyrics' | null (panneau latéral)
+
+// ---------- Barre de progression ----------
+export function Scrub({ thin, class: cls = '' }) {
+  const ref = useRef()
+  const [drag, setDrag] = useState(null)
+  const d = dur.value || 0
+  const v = drag ?? pos.value
+  const pct = d ? Math.min(100, (v / d) * 100) : 0
+  const at = (e) => {
+    const r = ref.current.getBoundingClientRect()
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * d
+  }
+  return (
+    <div ref={ref} class={`scrub ${thin ? 'thin' : ''} ${drag != null ? 'drag' : ''} ${cls}`}
+      onPointerDown={(e) => { if (!d) return; e.currentTarget.setPointerCapture(e.pointerId); setDrag(at(e)) }}
+      onPointerMove={(e) => drag != null && setDrag(at(e))}
+      onPointerUp={(e) => { if (drag != null) { seek(at(e)); setDrag(null) } }}
+      onPointerCancel={() => setDrag(null)}
+      role="slider" aria-label="Position" aria-valuemin={0} aria-valuemax={Math.round(d)} aria-valuenow={Math.round(v)}>
+      <div class="scrub-track"><div class="scrub-fill" style={{ width: pct + '%' }} /></div>
+    </div>
+  )
+}
+
+function Volume() {
+  return (
+    <div class="tb-vol">
+      <Icon name="speaker-low" size={16} />
+      <input type="range" class="range" min="0" max="1" step="0.01" value={volume.value}
+        style={{ '--p': volume.value * 100 + '%' }} onInput={(e) => setVolume(+e.target.value)} aria-label="Volume" />
+      <Icon name="speaker-high" size={16} />
+    </div>
+  )
+}
+
+function ModePill() {
+  if (!mode.value) return null
+  const full = mode.value !== 'preview'
+  return <span class={`mode-pill ${full ? 'full' : ''}`}>{modeLabel.value}</span>
+}
+
+function PlayBtn({ size = 28, cls = '' }) {
+  return (
+    <button class={`icon-btn play-btn ${cls}`} onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'} disabled={!current.value}>
+      {loading.value && playing.value ? <div class="spinner" style={{ width: size * 0.8, height: size * 0.8 }} /> : <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={size} />}
+    </button>
+  )
+}
+
+// ---------- Ordinateur : barre de lecture en haut ----------
+export function TopBar() {
+  const t = current.value
+  return (
+    <header class="topbar">
+      <div class="tb-controls">
+        <IconBtn icon="shuffle" size={18} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} />
+        <IconBtn icon="skip-back-fill" size={22} label="Précédent" onClick={prev} disabled={!t} />
+        <PlayBtn size={30} cls="big" />
+        <IconBtn icon="skip-forward-fill" size={22} label="Suivant" onClick={() => next()} disabled={!t} />
+        <IconBtn icon={repeat.value === 'one' ? 'repeat-once' : 'repeat'} size={18} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} />
+      </div>
+      <div class="tb-lcd">
+        {t ? (
+          <>
+            <div onClick={() => (nowOpen.value = true)}><Artwork src={t.artwork} /></div>
+            <div class="tb-lcd-mid" onClick={() => (nowOpen.value = true)}>
+              <div class="tb-lcd-title ellipsis">{t.title}{t.explicit && <span class="explicit">E</span>}</div>
+              <div class="tb-lcd-sub ellipsis">{t.artist}{t.album ? ' — ' + t.album : ''} <ModePill /></div>
+            </div>
+            <div class="tb-progress"><Scrub thin /></div>
+          </>
+        ) : (
+          <div class="tb-lcd-mid"><div class="tb-lcd-empty"><Icon name="music-notes" size={18} /> Choisis un titre pour commencer</div></div>
+        )}
+      </div>
+      <div class="tb-right">
+        <Volume />
+        <IconBtn icon="quotes" size={20} label="Paroles" active={sidePanel.value === 'lyrics'} onClick={() => (sidePanel.value = sidePanel.value === 'lyrics' ? null : 'lyrics')} />
+        <IconBtn icon="list" size={20} label="File d’attente" active={sidePanel.value === 'queue'} onClick={() => (sidePanel.value = sidePanel.value === 'queue' ? null : 'queue')} />
+      </div>
+    </header>
+  )
+}
+
+export function SidePanel() {
+  const p = sidePanel.value
+  if (!p) return null
+  return (
+    <aside class="side-panel">
+      <div class="side-panel-head">
+        <h3>{p === 'queue' ? 'À suivre' : 'Paroles'}</h3>
+        <IconBtn icon="x-bold" size={16} label="Fermer" onClick={() => (sidePanel.value = null)} />
+      </div>
+      <div class="side-panel-body">{p === 'queue' ? <Queue /> : <Lyrics compact />}</div>
+    </aside>
+  )
+}
+
+// ---------- Mobile : mini-lecteur ----------
+export function MiniPlayer() {
+  const t = current.value
+  if (!t) return null
+  const pct = dur.value ? (pos.value / dur.value) * 100 : 0
+  return (
+    <div class="mini" onClick={() => (nowOpen.value = true)}>
+      <Artwork src={t.artwork} />
+      <div class="mini-txt">
+        <div class="mini-title ellipsis">{t.title}</div>
+        <div class="mini-sub ellipsis">{t.artist}</div>
+      </div>
+      <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex' }}>
+        <PlayBtn size={26} />
+        <IconBtn icon="skip-forward-fill" size={24} label="Suivant" onClick={() => next()} />
+      </div>
+      <div class="mini-prog"><i style={{ width: pct + '%' }} /></div>
+    </div>
+  )
+}
+
+// ---------- Paroles ----------
+function Lyrics({ compact }) {
+  const t = current.value
+  const [data, setData] = useState(undefined)
+  const box = useRef()
+  const userScroll = useRef(0)
+  useEffect(() => {
+    if (!t) return
+    let alive = true
+    setData(undefined)
+    getLyrics(t).then((d) => alive && setData(d))
+    return () => { alive = false }
+  }, [t?.id])
+  const lines = data?.synced
+  const p = pos.value + 0.25
+  let idx = -1
+  if (lines) for (let i = 0; i < lines.length; i++) { if (lines[i].t <= p) idx = i; else break }
+  useEffect(() => {
+    if (idx < 0 || !box.current || Date.now() - userScroll.current < 3500) return
+    const el = box.current.querySelector(`[data-i="${idx}"]`)
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [idx])
+  if (!t) return null
+  if (data === undefined) return <div class="lyrics-msg"><div class="spinner" style={{ width: 24, height: 24 }} /></div>
+  if (!data || (!data.synced && !data.plain)) return <div class="lyrics-msg">{data?.instrumental ? 'Instrumental ♪' : 'Paroles indisponibles pour ce titre'}</div>
+  if (!lines) return <div class={`lyrics plain ${compact ? 'compact' : ''}`}>{data.plain.split('\n').map((l) => <p>{l || '\u00a0'}</p>)}</div>
+  return (
+    <div class={`lyrics ${compact ? 'compact' : ''}`} ref={box} onWheel={() => (userScroll.current = Date.now())} onTouchMove={() => (userScroll.current = Date.now())}>
+      <div class="lyrics-pad" />
+      {lines.map((l, i) => (
+        <p data-i={i} class={i === idx ? 'on' : i < idx ? 'past' : ''} onClick={() => { userScroll.current = 0; seek(l.t) }}>
+          {l.text || '♪'}
+        </p>
+      ))}
+      <div class="lyrics-pad" />
+      <div class="lyrics-credit">Paroles : LRCLIB</div>
+    </div>
+  )
+}
+
+// ---------- File d'attente ----------
+function Queue() {
+  const list = upNext.value
+  const base = qi.value + 1
+  return (
+    <div class="queue">
+      <div class="queue-tools">
+        <button class={`chip ${shuffleOn.value ? 'on' : ''}`} onClick={toggleShuffle}><Icon name="shuffle-bold" size={16} />Aléatoire</button>
+        <button class={`chip ${repeat.value !== 'off' ? 'on' : ''}`} onClick={cycleRepeat}><Icon name={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={16} />{repeat.value === 'one' ? 'Répéter 1' : 'Répéter'}</button>
+        <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => setSetting('autoplay', !settings.value.autoplay)}><Icon name="infinity" size={16} />Auto</button>
+      </div>
+      <div class="queue-head"><span>À suivre</span>{list.length > 0 && <button class="btn-plain btn btn-sm" onClick={clearUpNext}>Effacer</button>}</div>
+      {!list.length && <p class="dim queue-empty">{settings.value.autoplay ? 'La lecture automatique enchaînera avec des titres similaires.' : 'Rien à suivre.'}</p>}
+      {list.map((t, i) => (
+        <div class="qrow" onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
+          <Artwork src={t.artwork} size={40} />
+          <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+          <button class="trow-more" aria-label="Retirer" onClick={(e) => { e.stopPropagation(); removeFromQueue(base + i) }}><Icon name="x" size={16} /></button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ---------- Lecteur plein écran ----------
+function NowBackground({ art }) {
+  return (
+    <div class="np-bg">
+      {art && <><img src={art} class="np-blob a" alt="" /><img src={art} class="np-blob b" alt="" /><img src={art} class="np-blob c" alt="" /></>}
+      <div class="np-shade" />
+    </div>
+  )
+}
+
+export function NowPlaying() {
+  const open = nowOpen.value
+  const t = current.value
+  const [dragY, setDragY] = useState(0)
+  const start = useRef(null)
+  const slotRef = useRef()
+  const isYt = mode.value === 'yt' && ytVisible.value
+  useEffect(() => {
+    if (open && isYt && slotRef.current) ytSlot.value = slotRef.current
+    else ytSlot.value = null
+  }, [open, isYt, panel.value])
+  useEffect(() => {
+    if (!open) return
+    const k = (e) => { if (e.key === 'Escape') nowOpen.value = false }
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [open])
+  useEffect(() => { if (!open) setDragY(0) }, [open])
+  if (!t) return null
+  const liked = !!likes.value[t.id]
+  const mobile = isMobile()
+  const pnl = panel.value
+  const desktopPanel = !mobile ? (pnl || 'lyrics') : null
+  const onDown = (e) => { if (!mobile) return; start.current = e.clientY }
+  const onMove = (e) => { if (start.current != null) setDragY(Math.max(0, e.clientY - start.current)) }
+  const onUp = () => { if (start.current != null) { if (dragY > 120) nowOpen.value = false; setDragY(0); start.current = null } }
+  const compact = mobile && pnl
+  return (
+    <div class={`np ${open ? 'open' : ''} ${compact ? 'compact' : ''} ${playing.value ? 'is-playing' : 'is-paused'}`}
+      style={dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : null} aria-hidden={!open}>
+      <NowBackground art={t.artwork} />
+      <div class="np-inner">
+        <div class="np-top" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+          <div class="np-grab" />
+          <button class="np-close" onClick={() => (nowOpen.value = false)} aria-label="Fermer"><Icon name="caret-down-bold" size={22} /></button>
+        </div>
+        <div class="np-body">
+          <div class="np-left">
+            <div class={`np-art-wrap ${isYt ? 'video' : ''}`}>
+              {isYt ? (
+                <div class="yt-slot" ref={slotRef}>
+                  {ytNeedsTap.value && <div class="yt-tap"><Icon name="hand-tap" size={22} /> Touche la vidéo pour lancer</div>}
+                </div>
+              ) : (
+                <div class="np-art"><Artwork src={t.artwork} eager /></div>
+              )}
+            </div>
+            {compact && (
+              <div class="np-mini-head">
+                <Artwork src={t.artwork} size={54} />
+                <div class="np-title-block"><div class="np-title ellipsis">{t.title}</div><div class="np-artist ellipsis">{t.artist}</div></div>
+              </div>
+            )}
+            <div class="np-meta">
+              <div class="np-title-block">
+                <div class="np-title ellipsis">{t.title}{t.explicit && <span class="explicit">E</span>}</div>
+                <button class="np-artist ellipsis" onClick={() => { if (t.artistId && !t.artistId.startsWith('lib:')) { nowOpen.value = false; go('artist/' + t.artistId) } }}>{t.artist}</button>
+              </div>
+              <button class={`np-circle ${liked ? 'on' : ''}`} onClick={() => toast(toggleLike(t) ? 'Ajouté à tes coups de cœur' : 'Retiré des coups de cœur', { icon: 'heart-fill' })} aria-label="J’aime">
+                <Icon name={liked ? 'heart-fill' : 'heart'} size={20} />
+              </button>
+              <button class="np-circle" onClick={(e) => openTrackMenu(e, t)} aria-label="Plus"><Icon name="dots-three-bold" size={20} /></button>
+            </div>
+            <div class="np-scrub">
+              <Scrub />
+              <div class="np-times"><span>{fmtTime(pos.value)}</span><ModePill /><span>-{fmtTime(Math.max(0, (dur.value || 0) - pos.value))}</span></div>
+            </div>
+            <div class="np-controls">
+              <IconBtn icon="shuffle-bold" size={20} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} class="np-side" />
+              <IconBtn icon="skip-back-fill" size={38} label="Précédent" onClick={prev} class="np-skip" />
+              <button class="np-play" onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'}>
+                <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={50} />
+              </button>
+              <IconBtn icon="skip-forward-fill" size={38} label="Suivant" onClick={() => next()} class="np-skip" />
+              <IconBtn icon={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={20} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} class="np-side" />
+            </div>
+            {!mobile && <div class="np-vol"><Volume /></div>}
+            <div class="np-bottom">
+              <IconBtn icon={pnl === 'lyrics' ? 'quotes-fill' : 'quotes'} size={22} label="Paroles" active={pnl === 'lyrics'} onClick={() => (panel.value = pnl === 'lyrics' ? null : 'lyrics')} />
+              <IconBtn icon={pnl === 'queue' ? 'queue-fill' : 'queue'} size={22} label="File d’attente" active={pnl === 'queue'} onClick={() => (panel.value = pnl === 'queue' ? null : 'queue')} />
+            </div>
+          </div>
+          {(compact || desktopPanel) && (
+            <div class="np-panel">{(mobile ? pnl : desktopPanel) === 'queue' ? <Queue /> : <Lyrics />}</div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

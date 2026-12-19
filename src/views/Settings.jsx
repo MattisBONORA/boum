@@ -1,0 +1,163 @@
+import { useState } from 'preact/hooks'
+import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
+import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
+import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
+import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow } from '../lib/sync.js'
+import { downloadFile, isIOS, isStandalone, plural } from '../lib/util.js'
+import { toast } from '../components/toast.js'
+import { pickFiles } from './Library.jsx'
+import { href } from '../lib/router.js'
+
+function Row({ icon, color, title, hint, children, onClick }) {
+  const Tag = onClick ? 'button' : 'div'
+  return (
+    <Tag class="set-row" onClick={onClick} style={onClick ? { width: '100%', textAlign: 'left' } : null}>
+      {icon && <div class="set-ic" style={{ background: color }}><Icon name={icon} size={18} /></div>}
+      <div class="grow"><div>{title}</div>{hint && <div class="hint">{hint}</div>}</div>
+      {children}
+    </Tag>
+  )
+}
+
+function Switch({ checked, onChange, label }) {
+  return <label class="switch"><input type="checkbox" checked={checked} aria-label={label} onChange={(e) => onChange(e.target.checked)} /><span /></label>
+}
+
+function Account() {
+  const [mode, setMode] = useState('in')
+  const [email, setEmail] = useState('')
+  const [pass, setPass] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (!syncEnabled) {
+    return (
+      <div class="set-card"><div class="set-text">La synchronisation entre ton iPhone et ton ordinateur n’est pas encore branchée sur cette version. En attendant, tout est enregistré sur cet appareil, et tu peux transférer tes données avec la sauvegarde ci-dessous.</div></div>
+    )
+  }
+  const u = user.value
+  if (u) {
+    const st = syncState.value
+    const label = { syncing: 'Synchronisation…', idle: lastSync.value ? 'À jour · ' + new Date(lastSync.value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : 'À jour', error: syncError.value || 'Erreur' }[st] || ''
+    return (
+      <div class="set-card">
+        <Row icon="user-circle-fill" color="var(--accent)" title={u.email} hint="Playlists, coups de cœur, historique et réglages synchronisés" />
+        <Row icon={st === 'error' ? 'warning' : 'cloud-check-fill'} color={st === 'error' ? '#ff9f0a' : '#30d158'} title={label}>
+          <Btn kind="gray" class="btn-sm" onClick={syncNow}>Synchroniser</Btn>
+        </Row>
+        <Row icon="sign-out" color="#636366" title="Se déconnecter" onClick={() => signOut().then(() => toast('Déconnecté · tes données restent sur cet appareil'))} />
+      </div>
+    )
+  }
+  const submit = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      await (mode === 'in' ? signIn(email, pass) : signUp(email, pass))
+      toast(mode === 'in' ? 'Connecté · synchronisation en cours' : 'Compte créé · synchronisation activée', { icon: 'cloud-check-fill' })
+    } catch (er) { toast(er.message) }
+    setBusy(false)
+  }
+  return (
+    <div class="set-card">
+      <form class="set-text" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div>{mode === 'in' ? 'Connecte-toi pour retrouver ta musique sur tous tes appareils.' : 'Crée ton compte : utilise le même sur ton iPhone et ton ordinateur.'}</div>
+        <input class="input" type="email" autocomplete="email" placeholder="E-mail" value={email} onInput={(e) => setEmail(e.target.value)} required />
+        <input class="input" type="password" autocomplete={mode === 'in' ? 'current-password' : 'new-password'} placeholder="Mot de passe (6 caractères min.)" value={pass} onInput={(e) => setPass(e.target.value)} required />
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button class="btn btn-fill" type="submit" disabled={busy}>{busy ? '…' : mode === 'in' ? 'Se connecter' : 'Créer mon compte'}</button>
+          <button class="btn btn-plain" type="button" onClick={() => setMode(mode === 'in' ? 'up' : 'in')}>{mode === 'in' ? 'Créer un compte' : 'J’ai déjà un compte'}</button>
+          {mode === 'in' && <button class="btn btn-plain" type="button" onClick={() => email ? resetPassword(email).then(() => toast('E-mail de réinitialisation envoyé'), (e) => toast(e.message)) : toast('Entre ton e-mail d’abord')}>Mot de passe oublié</button>}
+        </div>
+      </form>
+    </div>
+  )
+}
+
+export function Settings() {
+  const s = settings.value
+  const [key, setKey] = useState(s.ytKey || '')
+  const restore = () => {
+    const inp = document.createElement('input')
+    inp.type = 'file'; inp.accept = 'application/json,.json'
+    inp.onchange = async () => {
+      try { const n = importBackup(await inp.files[0].text()); toast(`Sauvegarde restaurée (${n} éléments)`, { icon: 'check-circle-fill' }) } catch (e) { toast('Fichier invalide : ' + e.message) }
+    }
+    inp.click()
+  }
+  const hasKey = !!(s.ytKey || YT_KEY)
+  return (
+    <div class="view settings">
+      <BackBar />
+      <PageTitle>Réglages</PageTitle>
+
+      <div class="set-group"><h3>Compte et synchronisation</h3><Account /></div>
+
+      <div class="set-group">
+        <h3>Lecture</h3>
+        <div class="set-card">
+          <Row icon="play-circle-fill" color="#ff3b30" title="Lecture intégrale de tout le catalogue" hint={hasKey ? 'Les titres sans fichier se lisent en entier via le lecteur YouTube intégré (connexion requise, app au premier plan).' : 'Ajoute une clé YouTube (gratuite) ci-dessous pour écouter n’importe quel titre en entier. Sans clé : extraits de 30 s.'}>
+            <Switch checked={s.fullPlayback !== false} onChange={(v) => setSetting('fullPlayback', v)} label="Lecture intégrale" />
+          </Row>
+          <div class="set-text">
+            <form style={{ display: 'flex', gap: 8 }} onSubmit={(e) => { e.preventDefault(); setSetting('ytKey', key.trim()); toast(key.trim() ? 'Clé enregistrée' : 'Clé supprimée') }}>
+              <input class="input" placeholder={YT_KEY ? 'Clé intégrée à l’app (facultatif)' : 'Clé YouTube Data API v3'} value={key} onInput={(e) => setKey(e.target.value)} autocomplete="off" spellcheck={false} />
+              <button class="btn btn-gray" type="submit">OK</button>
+            </form>
+          </div>
+          <Row icon="infinity" color="#5e5ce6" title="Lecture automatique" hint="À la fin de la file, enchaîne avec des titres similaires">
+            <Switch checked={s.autoplay} onChange={(v) => setSetting('autoplay', v)} label="Lecture automatique" />
+          </Row>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <h3>Apparence</h3>
+        <div class="set-card">
+          <div class="swatches">
+            {ACCENTS.map((a) => <button class={`swatch ${s.accent === a.value ? 'on' : ''}`} style={{ background: a.value }} title={a.name} aria-label={a.name} onClick={() => setSetting('accent', a.value)} />)}
+          </div>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <h3>Ma musique</h3>
+        <div class="set-card">
+          <Row icon="upload-simple" color="#0a84ff" title="Importer des fichiers audio" hint="Lecture complète, hors connexion, écran verrouillé" onClick={pickFiles}><Icon name="caret-right" size={16} class="dim2" /></Row>
+          <a href={href('library/downloads')} class="set-row"><div class="set-ic" style={{ background: '#30d158' }}><Icon name="arrow-circle-down-fill" size={18} /></div><div class="grow">Sur cet appareil<div class="hint">{plural(offline.value.size, 'titre disponible hors connexion', 'titres disponibles hors connexion')}</div></div><Icon name="caret-right" size={16} class="dim2" /></a>
+          <Row icon="export" color="#8e8e93" title="Sauvegarder mes données" hint={`${plural(libraryTracks.value.length, 'titre', 'titres')}, ${plural(playlistList.value.length, 'playlist', 'playlists')}, ${plural(plays.value.length, 'écoute', 'écoutes')}`} onClick={() => downloadFile(`boum-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`, exportBackup(), 'application/json')}><Icon name="caret-right" size={16} class="dim2" /></Row>
+          <Row icon="download-simple" color="#8e8e93" title="Restaurer une sauvegarde" onClick={restore}><Icon name="caret-right" size={16} class="dim2" /></Row>
+        </div>
+      </div>
+
+      {!isStandalone() && (
+        <div class="set-group">
+          <h3>Installer {APP_NAME}</h3>
+          <div class="set-card"><div class="set-text">
+            {isIOS()
+              ? <>Sur iPhone : ouvre ce site dans <b>Safari</b>, touche <b>Partager</b> <Icon name="export" size={14} style={{ display: 'inline', verticalAlign: -2 }} /> puis <b>Sur l’écran d’accueil</b>. {APP_NAME} s’ouvrira en plein écran comme une vraie app, avec la lecture en arrière-plan.</>
+              : <>Sur ordinateur (Chrome ou Edge) : clique sur l’icône <b>Installer</b> à droite de la barre d’adresse. {APP_NAME} s’ouvrira dans sa propre fenêtre.</>}
+          </div></div>
+        </div>
+      )}
+
+      <div class="set-group">
+        <h3>Reconnaître un son (comme Shazam)</h3>
+        <div class="set-card"><div class="set-text">
+          Sur iPhone, crée un raccourci une fois pour toutes :
+          <ol>
+            <li>App <b>Raccourcis</b> → <b>+</b> → ajoute l’action <b>Reconnaître la musique</b> (Shazam).</li>
+            <li>Ajoute <b>Ouvrir les URL</b> avec : <b>{location.origin + location.pathname}#/search?q=</b> suivi de la variable <b>Titre</b> et <b>Artiste</b>.</li>
+            <li>Nomme-le « Boum, c’est quoi ? » et ajoute-le à l’écran d’accueil ou au bouton Action.</li>
+          </ol>
+          Le son reconnu s’ouvre directement dans {APP_NAME} : un toucher pour l’écouter ou l’ajouter à une playlist.
+        </div></div>
+      </div>
+
+      <div class="set-group">
+        <h3>À propos</h3>
+        <div class="set-card"><div class="set-text">
+          {APP_NAME} est une app personnelle, gratuite et sans publicité. Catalogue et extraits : Deezer. Titres complets gratuits : Audius. Lecture intégrale : lecteur YouTube officiel. Paroles : LRCLIB. Icônes : Phosphor. Tes fichiers restent sur ton appareil.
+        </div></div>
+      </div>
+    </div>
+  )
+}
