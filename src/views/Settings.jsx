@@ -128,6 +128,36 @@ function Family() {
   )
 }
 
+// Extension passe-pubs : téléchargement et pas-à-pas pour l'installer sur Chrome ou Edge.
+function ExtRow() {
+  const [open, setOpen] = useState(false)
+  const on = !!ytExt.value
+  const edge = /Edg\//.test(navigator.userAgent)
+  const page = edge ? 'edge://extensions' : 'chrome://extensions'
+  const copy = () => { navigator.clipboard?.writeText(page).then(() => toast('Adresse copiée : colle-la dans un nouvel onglet'), () => {}) }
+  return (
+    <>
+      <Row icon="puzzle-piece" color="#30d158" title="Extension passe-pubs" hint={on ? 'Active : elle avance les pubs YouTube jusqu’au bout, en une seconde environ.' : 'Sur ordinateur (Chrome ou Edge), elle passe les pubs YouTube toute seule. Les titres démarrent beaucoup plus vite.'}>
+        {on ? <span class="dim2" style={{ fontSize: 13 }}>{'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '')}</span>
+          : <button class="btn btn-tinted btn-sm" onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Activer'}</button>}
+      </Row>
+      {!on && open && (
+        <div class="set-text ext-steps">
+          <ol>
+            <li><a class="btn btn-tinted btn-sm" href={import.meta.env.BASE_URL + 'boum-extension.zip'} download>Télécharger l’extension</a></li>
+            <li>Ouvre le fichier téléchargé et fais glisser le dossier <b>boum-extension</b> sur ton Bureau (ou clic droit → Extraire tout).</li>
+            <li>Ouvre un nouvel onglet et va à l’adresse <b>{page}</b> <button class="link" onClick={copy}>copier</button></li>
+            <li>Active le <b>Mode développeur</b> (interrupteur {edge ? 'à gauche' : 'en haut à droite'}).</li>
+            <li>Clique sur <b>Charger l’extension non empaquetée</b> et choisis le dossier <b>boum-extension</b>.</li>
+            <li>Reviens ici et recharge Boum : la ligne indique « Active ».</li>
+          </ol>
+          <div class="dim2">Garde le dossier : si tu le supprimes, l’extension s’arrête. Elle n’agit que sur les vidéos YouTube lues dans Boum.</div>
+        </div>
+      )}
+    </>
+  )
+}
+
 export function Settings() {
   const s = settings.value
   const [key, setKey] = useState(s.ytKey || '')
@@ -168,9 +198,7 @@ export function Settings() {
             )}
           </div>
           {!isIOS() && (
-            <Row icon="puzzle-piece" color="#30d158" title="Extension passe-pubs" hint={ytExt.value ? 'Avance les pubs YouTube jusqu’au bout, en une seconde environ.' : 'Sur ordinateur, elle passe les pubs YouTube toute seule. Installation : dossier « Boum - extension passe-pubs » dans tes Documents (mode d’emploi dedans).'}>
-              <span class="dim2" style={{ fontSize: 13 }}>{ytExt.value ? 'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '') : 'Pas installée'}</span>
-            </Row>
+            <ExtRow />
           )}
           <Row icon="music-notes" color="#ff5c39" title="Musique libre · Jamendo" hint={s.jamendoKey ? 'Clé enregistrée : la recherche (onglet « Libre ») inclut Jamendo.' : 'Clé gratuite pour chercher dans 600 000 titres complets d’artistes indépendants, souvent téléchargeables. Internet Archive, lui, marche sans clé.'}>
             <a class="btn btn-gray btn-sm" href="https://devportal.jamendo.com/" target="_blank" rel="noopener">Créer ma clé</a>

@@ -1,0 +1,33 @@
+// Construit public/boum-extension.zip à partir du dossier extension/ (sans dépendance).
+// Lancé avant chaque build : l'archive proposée dans Réglages est toujours à jour.
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { crc32, deflateRawSync } from 'node:zlib'
+
+const dir = new URL('../extension/', import.meta.url)
+const files = readdirSync(dir).filter((f) => !f.startsWith('.')).sort()
+const locals = []
+const centrals = []
+let offset = 0
+for (const name of files) {
+  const data = readFileSync(new URL(name, dir))
+  const comp = deflateRawSync(data)
+  const nm = Buffer.from('boum-extension/' + name)
+  const crc = crc32(data)
+  const head = Buffer.alloc(30)
+  head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(0x0800, 6); head.writeUInt16LE(8, 8)
+  head.writeUInt32LE(0, 10); head.writeUInt32LE(crc, 14); head.writeUInt32LE(comp.length, 18); head.writeUInt32LE(data.length, 22)
+  head.writeUInt16LE(nm.length, 26); head.writeUInt16LE(0, 28)
+  locals.push(head, nm, comp)
+  const c = Buffer.alloc(46)
+  c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(8, 10)
+  c.writeUInt32LE(0, 12); c.writeUInt32LE(crc, 16); c.writeUInt32LE(comp.length, 20); c.writeUInt32LE(data.length, 24)
+  c.writeUInt16LE(nm.length, 28); c.writeUInt32LE(offset, 42)
+  centrals.push(c, nm)
+  offset += 30 + nm.length + comp.length
+}
+const cd = Buffer.concat(centrals)
+const end = Buffer.alloc(22)
+end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10)
+end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16)
+writeFileSync(new URL('../public/boum-extension.zip', import.meta.url), Buffer.concat([...locals, cd, end]))
+console.log('boum-extension.zip :', files.length, 'fichiers')
