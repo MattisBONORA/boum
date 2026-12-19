@@ -434,8 +434,8 @@ function wanted() {
   const list = []
   const cur = current.value
   const up = upcomingList(PREP_N)
-  if (pending) list.push({ t: cur, search: true, fast: true }) // le titre que tu viens de demander
-  else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false, fast: true }) // reprise : là où tu t'étais arrêté
+  if (pending) list.push({ t: cur, search: true, fast: true, now: true }) // le titre que tu viens de demander
+  else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false, fast: true, now: true }) // reprise : là où tu t'étais arrêté
   // Préparation coupée : seulement le titre en cours (moins de données, de batterie et de recherches).
   if (!prepOn()) return list
   if (up[0]) list.push({ t: up[0], search: true, fast: true })
@@ -459,12 +459,12 @@ async function refreshPrep() {
   try {
     if (yt.ytEnabled()) {
       // 1) Sans attendre le réseau : les titres dont la vidéo est déjà connue partent tout de suite.
-      const now = wanted().map(({ t, fast }) => {
+      const now = wanted().map(({ t, fast, now: first }) => {
         if (!t || !goesToYt(t)) return null
         const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
         if (!id || id === '-') return null
         const g = knownGaps(id)
-        return { id, dur: t.duration, start: g && skipIntros() ? introEnd(g) : 0, fast }
+        return { id, dur: t.duration, start: g && skipIntros() ? introEnd(g) : 0, fast, now: first }
       })
       yt.ytWant(now.filter(Boolean))
     }
@@ -477,7 +477,7 @@ async function refreshPrep() {
     }
     if (!yt.ytEnabled()) return
     // 2) Les autres, tous en même temps (vidéo à trouver, intro à sauter), pas l'un après l'autre.
-    const found = await Promise.all(wanted().map(async ({ t, search, fast }) => {
+    const found = await Promise.all(wanted().map(async ({ t, search, fast, now: first }) => {
       if (!t || !goesToYt(t)) return null
       let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
       if (!id) { try { id = await yt.sharedFind(t) } catch {} } // trouvée par la famille : gratuit
@@ -485,7 +485,7 @@ async function refreshPrep() {
       if (!id || id === '-') return null
       let start = 0
       if (skipIntros()) { try { start = introEnd(await gaps(id)) } catch {} }
-      return { id, dur: t.duration, start, fast }
+      return { id, dur: t.duration, start, fast, now: first }
     }))
     yt.ytWant(found.filter(Boolean))
   } finally {

@@ -222,6 +222,7 @@ function confirmContent(x) {
   ytSkip.value = false
   if (ytAd.value) setAd(false)
   else handlers.ad?.(false)
+  releaseHeld()
 }
 
 function monitor() {
@@ -335,6 +336,7 @@ function warmOne(sl) {
       try { sl.player.pauseVideo(); sl.player.seekTo(w.start || 0, true) } catch {}
       w.state = 'ready'
       noteAd(!!w.hadAd)
+      releaseHeld()
       extCfg(sl, { jump: true, far: 20 }) // s'il devient le titre en cours, ses pubs seront passées
     }
   } else if ((x.st === -1 || x.st === 5 || x.st === 2) && !w.kicked && !w.hadAd && Date.now() - w.since > 5000) {
@@ -389,7 +391,19 @@ async function warmSlot(sl, x) {
 
 // Les titres à avoir prêts, du plus urgent au moins urgent : [{ id, dur, start }].
 // Ceux déjà préparés (ou en cours) restent, les autres relais sont libérés puis réutilisés.
+// Le titre que tu lances passe avant tout : tant qu'il charge ou que sa pub passe, aucune
+// autre préparation ne démarre (elles se partageraient le réseau et le processeur avec lui).
+// Celles déjà en cours continuent ; les autres partent dès que ton titre joue.
+let lastWant = []
+let held = false
+let heldSince = 0
+function releaseHeld() {
+  if (!held) return
+  held = false
+  setTimeout(() => ytWant(lastWant), 400)
+}
 export function ytWant(list) {
+  lastWant = list
   const want = []
   for (const x of list) if (x?.id && !want.some((y) => y.id === x.id)) want.push(x)
   want.splice(SLOTS - 1)
@@ -402,8 +416,15 @@ export function ytWant(list) {
     if (s.warm) { s.warm = null; try { s.player?.mute?.(); s.player?.stopVideo?.() } catch {} }
     free.push(s)
   }
+  const nowItem = want.find((x) => x.now)
+  const nowReady = nowItem && relays().some((s) => s.warm?.id === nowItem.id && s.warm.state === 'ready')
+  held = !!(expected && (!confirmed || ytAd.value)) || !!(nowItem && !nowReady)
+  if (!held) heldSince = 0
+  else if (!heldSince) { heldSince = now; setTimeout(releaseHeld, 25500) }
+  else if (now - heldSince > 25000) held = false // garde-fou : on n'attend jamais plus de 25 s
   for (const x of want) {
     if (relays().some((s) => s.warm?.id === x.id)) continue
+    if (held && !x.now) continue
     const s = free.shift()
     if (!s) break
     warmSlot(s, x)
@@ -542,6 +563,7 @@ export function ytVolume(v) {
 export function ytStop(all = false) {
   expected = null
   confirmed = false
+  releaseHeld()
   try { P()?.stopVideo?.() } catch {}
   if (all) {
     for (const r of relays()) {
