@@ -241,9 +241,11 @@ function monitor() {
   }
   if (ytAd.value && adSince) {
     // Pas de rechargement pendant une pub : YouTube en remet une série à chaque fois.
-    // Pub figée (ça arrive juste avant la fin) : on relance doucement la lecture. Plus tôt si
-    // l'extension vient d'annoncer la fin de la pub : le morceau arrive d'habitude en 3 s.
-    const wait = Date.now() - extEndAt < 10000 ? 3500 : 5000
+    // Pub figée (ça arrive juste avant la fin) : on relance doucement la lecture. Mais pas juste
+    // après une pub passée par l'extension : YouTube retient alors le morceau environ la durée de
+    // la pub (mesuré le 19/12/2026 : ~10 s de lecteur vide après une pub de 13 s), et relancer
+    // à ce moment-là peut déclencher une nouvelle série de pubs.
+    const wait = Date.now() - extEndAt < 20000 ? 16000 : 5000
     if (!userPaused && Date.now() - lastMove > wait && Date.now() - lastNudge > wait) {
       lastNudge = Date.now()
       try { player.playVideo() } catch {}
@@ -309,6 +311,7 @@ function warmOne(sl) {
   if (x.moved) w.moved = Date.now()
   if (x.sig.length) {
     w.state = 'ad'
+    w.hadAd = true
     w.ok = 0
     if (!extActive && x.adLen > LONG_AD && (x.raw ?? x.t) > 0.5 && (w.rerolls || 0) < MAX_REROLLS && Date.now() - (w.rerollAt || 0) > 4000) {
       w.rerolls = (w.rerolls || 0) + 1
@@ -322,12 +325,15 @@ function warmOne(sl) {
       try { sl.player.pauseVideo(); sl.player.seekTo(w.start || 0, true) } catch {}
       w.state = 'ready'
     }
-  } else if ((x.st === -1 || x.st === 5 || x.st === 2) && !w.kicked && Date.now() - w.since > 5000) {
-    // Lecture automatique pas encore partie : on la relance une fois.
+  } else if ((x.st === -1 || x.st === 5 || x.st === 2) && !w.kicked && !w.hadAd && Date.now() - w.since > 5000) {
+    // Lecture automatique pas encore partie (et pas de pub en vue) : on la relance une fois.
     w.kicked = true
     try { sl.player.mute(); sl.player.playVideo() } catch {}
   }
-  if (w.state === 'ad' && Date.now() - (w.moved || w.since) > 6000 && Date.now() - (w.nudged || 0) > 6000) {
+  // Après une pub, YouTube peut retenir le morceau une dizaine de secondes : on patiente plus
+  // longtemps avant de relancer (relancer trop tôt peut redonner une série de pubs).
+  const nudgeAfter = extActive ? 16000 : 6000
+  if (w.state === 'ad' && Date.now() - (w.moved || w.since) > nudgeAfter && Date.now() - (w.nudged || 0) > nudgeAfter) {
     w.nudged = Date.now()
     try { sl.player.mute(); sl.player.playVideo() } catch {}
   }
