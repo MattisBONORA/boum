@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
-import { setPrepAds } from '../lib/player.js'
-import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
+import { setPrepCount, prepCount, PREP_CHOICES, prepLabel } from '../lib/player.js'
+import { PageTitle, Icon, Btn, BackBar, Segmented } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
@@ -209,9 +209,8 @@ export function Settings() {
               <button class="btn btn-gray" type="submit">OK</button>
             </form>
           </div>
-          <Row icon="lightning" color="#ff9f0a" title="Préparer les prochains titres à l’avance" hint="Leurs pubs passent en coulisses pour que le suivant démarre tout de suite. Coupe-le pour économiser les données et la batterie (le titre en cours se prépare toujours). Raccourci : touche la pastille verte du lecteur.">
-            <Switch checked={s.prepAds !== false} onChange={(v) => setPrepAds(v)} label="Préparer les prochains titres à l’avance" />
-          </Row>
+          <Row icon="lightning" color="#ff9f0a" title="Titres préparés à l’avance" hint={`Leurs pubs passent en coulisses : Suivant et Précédent démarrent tout de suite. Moins = moins de données et de batterie. Actuellement : ${prepLabel(prepCount())}. Raccourci : touche la pastille du lecteur.`} />
+          <div class="set-text"><Segmented value={prepCount()} options={PREP_CHOICES.map((n) => ({ value: n, label: n ? String(n) : 'Coupée' }))} onChange={(n) => setPrepCount(n)} /></div>
           <Row icon="clock-clockwise" color="#64d2ff" title="Sauter les intros parlées des clips" hint="D’après SponsorBlock (base collaborative) : le morceau démarre sur la musique et les paroles restent calées.">
             <Switch checked={s.skipIntros !== false} onChange={(v) => setSetting('skipIntros', v)} label="Sauter les intros parlées des clips" />
           </Row>

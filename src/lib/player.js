@@ -1,7 +1,7 @@
 import { signal, computed } from '@preact/signals'
 import { offline, localIndex, getBlob, logPlay, upsertTrack, settings, tracks, setSetting } from './store.js'
 import { db } from './db.js'
-import { keyOf, shuffleArr, debounce } from './util.js'
+import { keyOf, shuffleArr, debounce, isIOS } from './util.js'
 import * as deezer from './sources/deezer.js'
 import * as audius from './sources/audius.js'
 import * as jamendo from './sources/jamendo.js'
@@ -396,7 +396,7 @@ const isReady = (t) => { const r = readiness(t); return r === 'ok' || r === 'noq
 export const readyAhead = computed(() => {
   if (!current.value || !yt.ytEnabled()) return 0
   let n = 0
-  for (const t of upcomingList(PREP_N)) {
+  for (const t of upcomingList(prepSplit(prepCount()).fwd)) {
     if (readiness(t) !== 'ok') break
     n++
   }
@@ -428,8 +428,25 @@ function upcomingList(n) {
 
 // À préparer, du plus urgent au moins urgent. search : a-t-on le droit de lancer une recherche
 // YouTube (100 unités) si on ne connaît pas encore sa vidéo ?
-export const prepOn = () => settings.value.prepAds !== false
-export function setPrepAds(on) { setSetting('prepAds', !!on); schedulePrep() }
+// Nombre de titres préparés à l'avance (avec leur pub passée en coulisses), répartis avant / après.
+export const PREP_CHOICES = isIOS() ? [0, 1, 3] : [0, 1, 3, 5, 7]
+const PREP_DEFAULT = isIOS() ? 3 : 7
+export function prepSplit(n) {
+  if (n >= 7) return { back: 2, fwd: 5 }
+  if (n >= 5) return { back: 1, fwd: 4 }
+  if (n >= 3) return { back: 1, fwd: 2 }
+  if (n >= 1) return { back: 0, fwd: 1 }
+  return { back: 0, fwd: 0 }
+}
+export const prepLabel = (n) => { const { back, fwd } = prepSplit(n); return !n ? 'Coupée : seul le titre en cours' : (back ? back + ' avant, ' : '') + fwd + ' après' }
+export const prepSaved = () => { const n = settings.value.prepCount; return PREP_CHOICES.includes(n) && n > 0 ? n : PREP_DEFAULT }
+export const prepCount = () => (settings.value.prepAds === false ? 0 : prepSaved())
+export const prepOn = () => prepCount() > 0
+export function setPrepCount(n) {
+  if (n > 0) { setSetting('prepCount', n); setSetting('prepAds', true) } else setSetting('prepAds', false)
+  schedulePrep()
+}
+export function setPrepAds(on) { setPrepCount(on ? prepSaved() : 0) }
 function wanted() {
   const list = []
   const cur = current.value
@@ -437,14 +454,16 @@ function wanted() {
   if (pending) list.push({ t: cur, search: true, fast: true, now: true }) // le titre que tu viens de demander
   else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false, fast: true, now: true }) // reprise : là où tu t'étais arrêté
   // Préparation coupée : seulement le titre en cours (moins de données, de batterie et de recherches).
-  if (!prepOn()) return list
-  if (up[0]) list.push({ t: up[0], search: true, fast: true })
+  const { back, fwd } = prepSplit(prepCount())
+  yt.prep.back = back
+  if (!fwd && !back) return list
+  if (fwd && up[0]) list.push({ t: up[0], search: true, fast: true })
   // Toute la suite tout de suite (le quota de recherches du jour reste surveillé).
   // Économie : une recherche YouTube coûte cher (environ 100 par jour). On ne cherche que pour le
   // titre attendu, le suivant et celui d'après ; plus loin, seulement les titres déjà trouvés.
-  up.slice(1).forEach((t, k) => list.push({ t, search: k === 0 && yt.searchesLeft() > 50 }))
+  up.slice(1, fwd).forEach((t, k) => list.push({ t, search: k === 0 && yt.searchesLeft() > 50 }))
   // Les 2 titres d'avant restent prêts pour « Précédent » (leur vidéo est déjà connue).
-  for (let k = 1; k <= yt.PREV_N && qi.value - k >= 0; k++) list.push({ t: queue.value[qi.value - k], search: false, fast: true })
+  for (let k = 1; k <= back && qi.value - k >= 0; k++) list.push({ t: queue.value[qi.value - k], search: false, fast: true })
   // Le titre survolé passe en dernier : il ne chasse aucun des titres de la file.
   if (hint && Date.now() - hint.at < 90000) list.push({ t: hint.t, search: yt.searchesLeft() > 70 })
   return list

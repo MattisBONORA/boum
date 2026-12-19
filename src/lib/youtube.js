@@ -60,6 +60,8 @@ let vol = 100
 export const NEXT_N = isIOS() ? 3 : 5
 export const PREV_N = isIOS() ? 0 : 2
 export const SLOTS = isIOS() ? 4 : 9
+// Titres d'avant gardés prêts pour « Précédent » (réglé par le nombre de titres préparés).
+export const prep = { back: PREV_N }
 const slots = Array.from({ length: SLOTS }, (_, i) => ({ i, player: null, readyP: null, warm: null, frame: null, busyUntil: 0 }))
 let cur = 0
 const A = () => slots[cur]
@@ -486,7 +488,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     const old = A()
     const fade = opts.fade && w.state === 'ready' && confirmed && !ytAd.value && old.player
     // Le titre qu'on quitte jouait déjà (pub passée) : on le garde prêt pour « Précédent ».
-    const keepOld = PREV_N > 0 && confirmed && !ytAd.value && expected && old.player
+    const keepOld = prep.back > 0 && confirmed && !ytAd.value && expected && old.player
       ? { id: expected, dur: expectedDur, start: 0, state: 'ready', since: Date.now() } : null
     cur = relay.i
     relay.warm = null
