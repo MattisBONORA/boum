@@ -304,6 +304,20 @@ async function prepareNext(n = upcoming()) {
   const key = (current.value?.id || '') + '>' + (n?.id || '')
   if (prepFor === key) return
   prepFor = key
+  // Fin de la file avec la lecture automatique : on ajoute dès maintenant les titres similaires
+  // (au lieu d'attendre la fin), pour que le suivant soit préparé et sa pub passée en coulisses.
+  if (!n && repeat.value !== 'one' && settings.value.autoplay && current.value && qi.value === queue.value.length - 1) {
+    const cur = current.value
+    try {
+      const more = await similarTo(cur)
+      if (more.length && current.value === cur && qi.value === queue.value.length - 1) {
+        queue.value = [...queue.value, ...more]
+        persist()
+        n = more[0]
+        prepFor = (cur.id || '') + '>' + (n.id || '')
+      }
+    } catch {}
+  }
   if (!goesToYt(n)) return
   try {
     const id = n.src === 'youtube' ? n.yt : await yt.findVideo(n)
