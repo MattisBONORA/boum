@@ -323,7 +323,7 @@ function warmOne(sl) {
   }
   else if (x.st === 1 && x.moved) {
     w.ok = (w.ok || 0) + 1
-    if (w.ok >= 3) {
+    if (w.ok >= 2) { // morceau confirmé (2 relevés de suite) : prêt
       try { sl.player.pauseVideo(); sl.player.seekTo(w.start || 0, true) } catch {}
       w.state = 'ready'
     }
