@@ -325,6 +325,7 @@ function skipGaps() {
         if (endingFor === current.value?.id) return
         endingFor = current.value?.id
         const n = nextTrack.value
+        if (repeat.value === 'one') { endingFor = null; seek(0); return } // « Répéter 1 » : on reboucle
         n && goesToYt(n) && isReady(n) ? next() : next(true)
       }
       else seek(b)
@@ -349,8 +350,8 @@ let hint = null // titre survolé à la souris ou regardé dans Swipe : { t, at 
 export const curVideo = signal(null) // vidéo YouTube du titre en cours
 export const curGaps = signal([]) // ses passages sans musique : [[début, fin], …]
 
+// Le titre où mène « Suivant » (même en « Répéter 1 » : la boucle ne vaut qu'à la fin du titre).
 const nextTrack = computed(() => {
-  if (repeat.value === 'one') return null // la boucle relance le même lecteur
   if (qi.value < queue.value.length - 1) return queue.value[qi.value + 1]
   if (repeat.value === 'all') return queue.value[0] || null
   return null
@@ -403,7 +404,7 @@ function goesToYt(t) {
 function upcomingList(n) {
   const out = []
   const q = queue.value
-  if (repeat.value === 'one' || !q.length) return out
+  if (!q.length) return out
   for (let k = 1; k <= n; k++) {
     let i = qi.value + k
     if (i >= q.length) { if (repeat.value !== 'all') break; i %= q.length }
