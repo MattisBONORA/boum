@@ -3,7 +3,8 @@ import { Icon, Artwork } from '../components/ui.jsx'
 import { openTrackMenu } from '../components/menus.jsx'
 import { toast } from '../components/toast.js'
 import { playNow, prepareHint, pause, playing, nowOpen, volume } from '../lib/player.js'
-import { likes, toggleLike, plays, tracks } from '../lib/store.js'
+import { likes, toggleLike } from '../lib/store.js'
+import { pickSeeds, feedback, nudge, disliked } from '../lib/taste.js'
 import * as deezer from '../lib/sources/deezer.js'
 import { shuffleArr } from '../lib/util.js'
 
@@ -30,31 +31,42 @@ audio.loop = true
 const FRESH = 10 * 60e3 // les liens d'extraits Deezer expirent : au-delà, on en redemande un
 const DWELL = 8000 // temps passé sur un titre avant de préparer sa version complète
 
-// Artistes que tu écoutes en ce moment, du plus récent au plus ancien.
-function recentArtists(n = 8) {
-  const out = []
-  const ps = plays.value
-  for (let i = ps.length - 1; i >= 0 && out.length < n; i--) {
-    const a = tracks.value[ps[i].t]?.artistId
-    if (a && a.startsWith('dz:') && !out.includes(a)) out.push(a)
+// Un fil = un mélange : proche de tes goûts (radio d'un artiste que tu aimes), pépites de niche
+// (artistes voisins peu connus, moins de 150 000 fans) et un peu de tendances pour explorer.
+// Les artistes zappés plusieurs fois ne reviennent plus ; jamais deux fois le même artiste d'affilée.
+async function batch(seen, round, feedArtists) {
+  let seeds = pickSeeds(3)
+  if (!seeds.length) seeds = shuffleArr(feedArtists).slice(0, 2)
+  const jobs = []
+  if (seeds[0]) jobs.push(deezer.radioFor(seeds[0]).then((l) => shuffleArr(l).slice(0, 8).map((t) => ({ t, k: 'proche' }))).catch(() => []))
+  for (const sd of seeds) {
+    jobs.push(deezer.related(sd).then(async (rel) => {
+      const ok = rel.filter((x) => !disliked(x.id))
+      // Les moins connus d'abord : sous 150 000 fans, sinon les 3 voisins qui ont le moins de fans.
+      let niche = ok.filter((x) => (x.fans || 0) < 150000)
+      if (niche.length < 2) niche = ok.slice().sort((a, b) => (a.fans || 0) - (b.fans || 0)).slice(0, 3)
+      const pick = shuffleArr(niche).slice(0, 3)
+      const tops = await Promise.all(pick.map((x) => deezer.artistTop(x.id, 4).catch(() => [])))
+      return tops.flatMap((l) => shuffleArr(l).slice(0, 2)).map((t) => ({ t, k: niche.some((x) => x.id === t.artistId) ? 'niche' : 'proche' }))
+    }).catch(() => []))
   }
-  return out
+  if (round % 3 === 0 || !seeds.length) jobs.push(deezer.chart(0).then((c) => shuffleArr(c.tracks).slice(0, 8).map((t) => ({ t, k: 'tendance' }))).catch(() => []))
+  const out = []
+  for (const { t, k } of shuffleArr((await Promise.all(jobs)).flat())) {
+    if (!t.preview || seen.has(t.id) || disliked(t.artistId)) continue
+    seen.add(t.id)
+    out.push({ ...t, _at: Date.now(), _k: k })
+  }
+  // Jamais deux fois le même artiste d'affilée.
+  const res = []
+  while (out.length) {
+    const i = out.findIndex((t) => t.artistId !== res[res.length - 1]?.artistId)
+    res.push(out.splice(i < 0 ? 0 : i, 1)[0])
+  }
+  return res
 }
 
-async function batch(seen, round, feedArtists) {
-  const mine = recentArtists()
-  const pool = mine.length ? mine : feedArtists
-  const jobs = shuffleArr(pool).slice(0, 2).map((a) => deezer.radioFor(a).catch(() => []))
-  if (round % 2 === 0 || !jobs.length) jobs.push(deezer.chart(0).then((c) => c.tracks).catch(() => []))
-  const lists = await Promise.all(jobs)
-  const out = []
-  for (const t of shuffleArr(lists.flat())) {
-    if (!t.preview || seen.has(t.id)) continue
-    seen.add(t.id)
-    out.push({ ...t, _at: Date.now() })
-  }
-  return out
-}
+const KIND = { niche: 'Pépite à découvrir', tendance: 'Tendance' }
 
 export function Swipe() {
   const [items, setItems] = useState([])
@@ -70,6 +82,8 @@ export function Swipe() {
   const round = useRef(0)
   const dwell = useRef(0)
   const busyRef = useRef(false)
+  const acted = useRef(new Set()) // titres aimés ou lancés en entier (déjà comptés)
+  const shownAt = useRef({ i: 0, at: Date.now() })
   const curRef = useRef(0)
   const lenRef = useRef(0)
   const drag = useRef(null)
@@ -162,6 +176,11 @@ export function Swipe() {
 
   // Nouvelle carte à l'écran : son extrait, puis (si tu restes) préparation du titre complet.
   useEffect(() => {
+    // La carte qu'on quitte : le temps passé dessus apprend tes goûts (zappée vite = moins de cet artiste).
+    const prev = shownAt.current
+    const pt = items[prev.i]
+    if (pt && prev.i !== cur && !acted.current.has(pt.id)) feedback(pt, (Date.now() - prev.at) / 1000)
+    shownAt.current = { i: cur, at: Date.now() }
     const t = items[cur]
     if (!t) return
     setProg(0)
@@ -206,6 +225,8 @@ export function Swipe() {
   }
 
   const full = (t) => {
+    acted.current.add(t.id)
+    nudge(t, 4)
     audio.pause()
     setPaused(true)
     playNow(t)
@@ -241,10 +262,11 @@ export function Swipe() {
               <div class="sw-meta">
                 <div class="sw-title">{t.title}{t.explicit && <span class="explicit">E</span>}</div>
                 <div class="sw-artist">{t.artist}{t.album ? ' · ' + t.album : ''}</div>
+                {KIND[t._k] && <span class={`sw-kind ${t._k}`}>{KIND[t._k]}</span>}
               </div>
               <div class="sw-prog"><i style={{ width: (on ? prog * 100 : 0) + '%' }} /></div>
               <div class="sw-actions">
-                <button class={`sw-btn ${liked ? 'on' : ''}`} onClick={() => toast(toggleLike(t) ? 'Ajouté à tes coups de cœur' : 'Retiré des coups de cœur', { icon: 'heart-fill' })}>
+                <button class={`sw-btn ${liked ? 'on' : ''}`} onClick={() => { const on = toggleLike(t); acted.current.add(t.id); nudge(t, on ? 3 : -2); toast(on ? 'Ajouté à tes coups de cœur' : 'Retiré des coups de cœur', { icon: 'heart-fill' }) }}>
                   <Icon name={liked ? 'heart-fill' : 'heart'} size={24} /><span>J’aime</span>
                 </button>
                 <button class="sw-btn" onClick={(e) => openTrackMenu(e, t)}>

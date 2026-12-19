@@ -7,7 +7,7 @@ import { norm, isIOS } from './util.js'
   Lecture intégrale via le lecteur YouTube intégré.
   - Le lecteur est invisible : on voit la pochette, comme pour n'importe quel titre.
     (Réglages → « Afficher le clip » le montre à la place de la pochette.)
-  - Plusieurs lecteurs cachés travaillent en relais (6 sur ordinateur, 4 sur iPhone) : un pour
+  - Plusieurs lecteurs cachés travaillent en relais (9 sur ordinateur, 4 sur iPhone) : un pour
     le titre qu'on entend, les autres chargent à l'avance les titres suivants sans le son. Leur
     pub éventuelle passe en coulisses, puis ils attendent, prêts, au début du morceau. Au
     changement de titre, on bascule sur le bon lecteur : pas de pub.
@@ -54,7 +54,11 @@ let vol = 100
 // Les lecteurs. « cur » est celui qu'on entend, les autres sont des relais.
 // Ordinateur : 5 titres prêts d'avance. iPhone : 3 (Safari ralentit, voire recharge la page,
 // avec trop de vidéos cachées).
-export const SLOTS = isIOS() ? 4 : 6
+// Un relais de plus pour le titre survolé ou regardé dans Swipe, sans prendre la place des 5.
+// Ordinateur : le titre en cours + 5 suivants + 2 précédents + 1 survolé. iPhone : en cours + 3 suivants.
+export const NEXT_N = isIOS() ? 3 : 5
+export const PREV_N = isIOS() ? 0 : 2
+export const SLOTS = isIOS() ? 4 : 9
 const slots = Array.from({ length: SLOTS }, (_, i) => ({ i, player: null, readyP: null, warm: null, frame: null, busyUntil: 0 }))
 let cur = 0
 const A = () => slots[cur]
@@ -373,7 +377,8 @@ async function warmSlot(sl, x) {
   syncWarming()
   const p = await ensurePlayer(sl)
   if (sl === A() || sl.warm?.id !== x.id) return
-  extCfg(sl, watchAds() ? { jump: false, far: 0 } : { jump: true, far: 20 })
+  // Titre urgent (le suivant, celui qu'on reprend ou qu'on attend) : pub passée tout de suite.
+  extCfg(sl, watchAds() && !x.fast ? { jump: false, far: 0 } : { jump: true, far: 20 })
   try { p.mute(); p.loadVideoById({ videoId: x.id, startSeconds: x.start || 0 }) } catch { sl.warm.state = 'failed' }
   ensureMonitor()
   syncWarming()
@@ -434,7 +439,8 @@ function crossfade(oldP, newP, ms = 1000) {
     try { newP.setVolume(Math.round(vol * k)) } catch {}
     if (i >= steps) {
       clearInterval(fadeTm)
-      try { oldP?.mute(); oldP?.stopVideo(); oldP?.setVolume(vol) } catch {}
+      // Il reste prêt (pub déjà passée) pour « Précédent » : en pause, au début, sans le son.
+      try { oldP?.mute(); oldP?.pauseVideo(); oldP?.seekTo(0, true); oldP?.setVolume(vol) } catch {}
     }
   }, ms / steps)
 }
@@ -455,6 +461,9 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     // Bascule sur le relais : sa pub est déjà passée (ou presque).
     const old = A()
     const fade = opts.fade && w.state === 'ready' && confirmed && !ytAd.value && old.player
+    // Le titre qu'on quitte jouait déjà (pub passée) : on le garde prêt pour « Précédent ».
+    const keepOld = PREV_N > 0 && confirmed && !ytAd.value && expected && old.player
+      ? { id: expected, dur: expectedDur, start: 0, state: 'ready', since: Date.now() } : null
     cur = relay.i
     relay.warm = null
     syncWarming()
@@ -462,7 +471,9 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     if (fade) {
       old.busyUntil = Date.now() + 1300
       crossfade(old.player, relay.player)
-    } else try { old.player?.mute?.(); old.player?.stopVideo?.() } catch {}
+    } else if (keepOld) try { old.player.mute(); old.player.pauseVideo(); old.player.seekTo(0, true) } catch {}
+    else try { old.player?.mute?.(); old.player?.stopVideo?.() } catch {}
+    old.warm = keepOld
     ducked = false
     extCfg(relay, { jump: true, far: 20 }) // le titre qu'on attend : pubs passées tout de suite
     expected = videoId

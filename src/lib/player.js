@@ -339,7 +339,9 @@ function skipGaps() {
 // Au changement de titre, le morceau démarre directement, sans pub. Le suivant est préparé
 // tout de suite ; ceux d'après au bout de quelques secondes d'écoute (si tu zappes vite,
 // on n'use pas les recherches YouTube du jour pour rien).
-const PREP_N = yt.SLOTS - 1
+// Ordinateur : 5 titres suivants, les 2 précédents, et 1 relais pour le titre survolé (ou regardé
+// dans Swipe). iPhone : 3 suivants.
+const PREP_N = yt.NEXT_N
 const PREP_AFTER = 6
 let prepStage = null
 let endingFor = null
@@ -417,12 +419,16 @@ function wanted() {
   const list = []
   const cur = current.value
   const up = upcomingList(PREP_N)
-  if (pending) list.push({ t: cur, search: true }) // le titre que tu viens de demander
-  else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false }) // reprise : là où tu t'étais arrêté
-  if (up[0]) list.push({ t: up[0], search: true })
-  if (hint && Date.now() - hint.at < 90000) list.push({ t: hint.t, search: yt.searchesLeft() > 40 })
-  const settled = playing.value && pos.value >= PREP_AFTER
+  if (pending) list.push({ t: cur, search: true, fast: true }) // le titre que tu viens de demander
+  else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false, fast: true }) // reprise : là où tu t'étais arrêté
+  if (up[0]) list.push({ t: up[0], search: true, fast: true })
+  // En pause (ou dans Swipe, qui met la musique en pause), tu ne zappes pas : on prépare toute la suite.
+  const settled = !playing.value || pos.value >= PREP_AFTER
   for (const t of up.slice(1)) list.push({ t, search: settled && yt.searchesLeft() > 20 })
+  // Les 2 titres d'avant restent prêts pour « Précédent » (leur vidéo est déjà connue).
+  for (let k = 1; k <= yt.PREV_N && qi.value - k >= 0; k++) list.push({ t: queue.value[qi.value - k], search: false, fast: true })
+  // Le titre survolé passe en dernier : il ne chasse aucun des titres de la file.
+  if (hint && Date.now() - hint.at < 90000) list.push({ t: hint.t, search: yt.searchesLeft() > 40 })
   return list
 }
 
@@ -442,14 +448,14 @@ async function refreshPrep() {
     }
     if (!yt.ytEnabled()) return
     const items = []
-    for (const { t, search } of wanted()) {
+    for (const { t, search, fast } of wanted()) {
       if (!t || !goesToYt(t)) continue
       let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
       if (!id && search) { try { id = await yt.findVideo(t) } catch {} }
       if (!id || id === '-') continue
       let start = 0
       if (skipIntros()) { try { start = introEnd(await gaps(id)) } catch {} }
-      items.push({ id, dur: t.duration, start })
+      items.push({ id, dur: t.duration, start, fast })
     }
     yt.ytWant(items)
   } finally {
@@ -458,6 +464,8 @@ async function refreshPrep() {
   }
 }
 const schedulePrep = debounce(refreshPrep, 150)
+// Mise en pause : on en profite pour préparer la suite.
+playing.subscribe((p) => { if (!p && current.value) schedulePrep() })
 
 // Ordinateur : la souris reste sur un titre → on commence à le préparer (pareil dans Swipe).
 export function prepareHint(t) {
@@ -764,7 +772,7 @@ export async function initPlayer() {
   }
   // Dès l'ouverture : le titre où tu t'étais arrêté et les suivants se préparent, pub comprise,
   // pour que la première écoute du jour démarre sans pub.
-  setTimeout(schedulePrep, 2500)
+  setTimeout(schedulePrep, 300)
   addEventListener('pagehide', () => flushListen())
 }
 

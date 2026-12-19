@@ -224,3 +224,5 @@
 .sw-nav button:active { transform: scale(0.92); }
 .sw-nav button:disabled { opacity: 0.3; cursor: default; }
 @media (max-width: 700px) { .sw-nav { display: none; } }
+.sw-kind { display: inline-block; margin-top: 8px; padding: 3px 9px; border-radius: 10px; font-size: 11.5px; font-weight: 700; color: #fff; background: rgba(255, 255, 255, 0.14); }
+.sw-kind.niche { background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
