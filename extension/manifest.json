@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Boum · passe-pubs",
+  "version": "1.0",
+  "description": "Passe tout seul les pubs YouTube dans Boum, et seulement dans Boum.",
+  "icons": { "128": "icone.png" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/embed/*", "https://www.youtube-nocookie.com/embed/*"],
+      "all_frames": true,
+      "run_at": "document_start",
+      "js": ["passe-pubs.js"]
+    }
+  ]
+}

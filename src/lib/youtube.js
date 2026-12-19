@@ -22,6 +22,20 @@ export const ytSlot = signal(null) // emplacement de la pochette dans le grand l
 export const ytAd = signal(false) // une pub est en cours (masquée)
 export const ytWarming = signal(false) // le lecteur de relais prépare le titre suivant
 export const ytSkip = signal(false) // pub longue : on montre le bouton « Ignorer » de YouTube
+// Extension « passe-pubs » (ordinateur) : date de la dernière fois qu'on l'a vue, '' si jamais.
+export const ytExt = signal(localStorage.getItem('boum-ext') || '')
+let extActive = false // vue pendant cette session : elle passe les pubs elle-même
+let extLast = ''
+addEventListener('message', (e) => {
+  const d = e.data
+  if (!d || typeof d !== 'object' || d.source !== 'boum-pubs') return
+  if (!/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin)) return
+  extActive = true
+  if (d.type === 'hello') {
+    ytExt.value = new Date().toISOString()
+    try { localStorage.setItem('boum-ext', ytExt.value) } catch {}
+  } else extLast = d.type + (d.d ? ':' + d.d : '')
+})
 
 let apiP = null
 let host = null
@@ -159,7 +173,8 @@ function sample(player, want, wantDur, prev) {
 const diag = []
 let diagSaved = 0
 function logDiag(x, who) {
-  diag.push([Date.now(), who, x.st, +x.t.toFixed(1), x.raw == null ? null : +x.raw.toFixed(1), x.ref == null ? null : +x.ref.toFixed(1), +x.d.toFixed(0), x.vid === expected ? 1 : x.vid || 0, x.sig.join(','), ytAd.value ? 1 : 0, confirmed ? 1 : 0, x.opts, diagExtra()])
+  diag.push([Date.now(), who, x.st, +x.t.toFixed(1), x.raw == null ? null : +x.raw.toFixed(1), x.ref == null ? null : +x.ref.toFixed(1), +x.d.toFixed(0), x.vid === expected ? 1 : x.vid || 0, x.sig.join(','), ytAd.value ? 1 : 0, confirmed ? 1 : 0, x.opts, diagExtra(), extLast])
+  extLast = ''
   if (diag.length > 400) diag.splice(0, diag.length - 400)
   // Sauvegardé seulement par l'onglet qui joue (sinon un autre onglet Boum ouvert l'écrase).
   if (expected && Date.now() - diagSaved > 5000) { diagSaved = Date.now(); try { localStorage.setItem('boum-diag', JSON.stringify(diag.slice(-300))) } catch {} }
@@ -221,7 +236,7 @@ function monitor() {
       lastNudge = Date.now()
       try { player.playVideo() } catch {}
     }
-    if (x.adLen > LONG_AD && (x.raw ?? x.t) < x.adLen - 4 && Date.now() - rerollAt > 4000) {
+    if (!extActive && x.adLen > LONG_AD && (x.raw ?? x.t) < x.adLen - 4 && Date.now() - rerollAt > 4000) {
       if (rerolls < MAX_REROLLS) {
         rerolls++
         rerollAt = Date.now()
@@ -270,7 +285,7 @@ function warmTick() {
   if (x.sig.length) {
     w.state = 'ad'
     w.ok = 0
-    if (x.adLen > LONG_AD && (x.raw ?? x.t) > 0.5 && (w.rerolls || 0) < MAX_REROLLS && Date.now() - (w.rerollAt || 0) > 4000) {
+    if (!extActive && x.adLen > LONG_AD && (x.raw ?? x.t) > 0.5 && (w.rerolls || 0) < MAX_REROLLS && Date.now() - (w.rerollAt || 0) > 4000) {
       w.rerolls = (w.rerolls || 0) + 1
       w.rerollAt = Date.now()
       try { sl.player.mute(); sl.player.loadVideoById({ videoId: w.id, startSeconds: 0 }) } catch {}
