@@ -107,7 +107,7 @@ export function openPrepMenu(e) {
     head: { title: 'Titres préparés à l’avance', sub: 'Leur pub passe en coulisses' },
     items: PREP_CHOICES.map((n) => ({
       icon: n === cur ? 'check' : n ? 'lightning' : 'x',
-      label: n ? `${n} · ${prepLabel(n)}` : 'Coupée · seul le titre en cours',
+      label: n ? prepLabel(n) : 'Coupée · seul le titre en cours',
       run: () => { setPrepCount(n); toast(n ? `Préparation : ${prepLabel(n)}` : 'Préparation coupée') }
     }))
   }
