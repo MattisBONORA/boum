@@ -4,10 +4,20 @@ import { settings, setSetting, exportBackup, importBackup, offline, libraryTrack
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow } from '../lib/sync.js'
 import { downloadFile, isIOS, isStandalone, plural } from '../lib/util.js'
-import { ytExt, ytExtVer, ytQuota } from '../lib/youtube.js'
+import { ytExt, ytExtVer, ytQuota, adStats } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
+
+// Pubs sur les derniers titres préparés, selon que leurs pubs étaient regardées en entier ou passées.
+function adHint() {
+  const base = 'Les titres préparés à l’avance laissent leur pub jouer en entier, sans le son : ça rendrait les suivantes plus rares. Le titre que tu attends voit toujours sa pub passée tout de suite.'
+  const L = adStats.value
+  const part = (w) => { const x = L.filter((e) => e.w === w).slice(-20); return x.length ? `${x.filter((e) => e.a).length} sur ${x.length}` : null }
+  const on = part(1), off = part(0)
+  const parts = [on && `pubs regardées : ${on} titres avec pub`, off && `pubs passées : ${off}`].filter(Boolean)
+  return parts.length ? base + ' Derniers titres préparés · ' + parts.join(' · ') + '.' : base
+}
 
 function Row({ icon, color, title, hint, children, onClick }) {
   const Tag = onClick ? 'button' : 'div'
@@ -124,6 +134,11 @@ export function Settings() {
               <button class="btn btn-gray" type="submit">OK</button>
             </form>
           </div>
+          {ytExt.value && (
+            <Row icon="eye" color="#bf5af2" title="Regarder les pubs en coulisses" hint={adHint()}>
+              <Switch checked={s.watchAds !== false} onChange={(v) => setSetting('watchAds', v)} label="Regarder les pubs en coulisses" />
+            </Row>
+          )}
           <Row icon="clock-clockwise" color="#64d2ff" title="Sauter les intros parlées des clips" hint="D’après SponsorBlock (base collaborative) : le morceau démarre sur la musique et les paroles restent calées.">
             <Switch checked={s.skipIntros !== false} onChange={(v) => setSetting('skipIntros', v)} label="Sauter les intros parlées des clips" />
           </Row>

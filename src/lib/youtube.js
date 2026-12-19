@@ -315,6 +315,8 @@ function warmOne(sl) {
     w.state = 'ad'
     w.hadAd = true
     w.ok = 0
+    // Pub de plus d'une minute : là, on l'avance quand même.
+    if (watchAds() && !w.forced && x.adLen > 60) { w.forced = true; extCfg(sl, { jump: true, far: 20 }) }
     if (!extActive && x.adLen > LONG_AD && (x.raw ?? x.t) > 0.5 && (w.rerolls || 0) < MAX_REROLLS && Date.now() - (w.rerollAt || 0) > 4000) {
       w.rerolls = (w.rerolls || 0) + 1
       w.rerollAt = Date.now()
@@ -326,6 +328,8 @@ function warmOne(sl) {
     if (w.ok >= 2) { // morceau confirmé (2 relevés de suite) : prêt
       try { sl.player.pauseVideo(); sl.player.seekTo(w.start || 0, true) } catch {}
       w.state = 'ready'
+      noteAd(!!w.hadAd)
+      extCfg(sl, { jump: true, far: 20 }) // s'il devient le titre en cours, ses pubs seront passées
     }
   } else if ((x.st === -1 || x.st === 5 || x.st === 2) && !w.kicked && !w.hadAd && Date.now() - w.since > 5000) {
     // Lecture automatique pas encore partie (et pas de pub en vue) : on la relance une fois.
@@ -345,11 +349,31 @@ function warmOne(sl) {
   }
 }
 
+// ---------- Pubs regardées en entier en coulisses ----------
+// Idée testée à ta demande : une pub regardée jusqu'au bout rendrait les suivantes plus rares.
+// Personne n'attend un titre préparé en coulisses : on laisse donc sa pub jouer en entier (sans
+// le son) au lieu de la faire avancer par l'extension. Seules les pubs très longues (plus d'une
+// minute) sont encore avancées. Le titre qu'on attend, lui, voit toujours sa pub passée tout de suite.
+const watchAds = () => settings.value.watchAds !== false
+function extCfg(sl, cfg) {
+  try { sl.player?.getIframe?.()?.contentWindow?.postMessage({ source: 'boum', type: 'cfg', cfg }, '*') } catch {}
+}
+
+// Statistiques : sur les derniers titres préparés, combien ont eu une pub (Réglages).
+export const adStats = signal(readAdStats())
+function readAdStats() { try { return JSON.parse(localStorage.getItem('boum-adstats') || '[]') } catch { return [] } }
+function noteAd(had) {
+  const list = [...readAdStats(), { t: Date.now(), a: had ? 1 : 0, w: watchAds() ? 1 : 0 }].slice(-60)
+  try { localStorage.setItem('boum-adstats', JSON.stringify(list)) } catch {}
+  adStats.value = list
+}
+
 async function warmSlot(sl, x) {
   sl.warm = { id: x.id, dur: x.dur || 0, start: x.start || 0, state: 'loading', since: Date.now() }
   syncWarming()
   const p = await ensurePlayer(sl)
   if (sl === A() || sl.warm?.id !== x.id) return
+  extCfg(sl, watchAds() ? { jump: false, far: 0 } : { jump: true, far: 20 })
   try { p.mute(); p.loadVideoById({ videoId: x.id, startSeconds: x.start || 0 }) } catch { sl.warm.state = 'failed' }
   ensureMonitor()
   syncWarming()
@@ -440,6 +464,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
       crossfade(old.player, relay.player)
     } else try { old.player?.mute?.(); old.player?.stopVideo?.() } catch {}
     ducked = false
+    extCfg(relay, { jump: true, far: 20 }) // le titre qu'on attend : pubs passées tout de suite
     expected = videoId
     expectedDur = trackDuration || 0
     startAt = start
@@ -466,6 +491,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     return
   }
   const p = await ensurePlayer(A())
+  extCfg(A(), { jump: true, far: 20 })
   expected = videoId
   expectedDur = trackDuration || 0
   startAt = start
