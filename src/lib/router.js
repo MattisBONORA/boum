@@ -19,7 +19,14 @@ addEventListener('hashchange', () => {
   requestAnimationFrame(() => { if (scroller) scroller.scrollTop = scrolls.get(route.value.key) || 0 })
 })
 
-export const href = (path) => '#/' + path.split('/').map((p) => encodeURIComponent(p)).join('/').replace(/%3F/g, '?').replace(/%3D/g, '=').replace(/%26/g, '&')
+// Chemin encodé morceau par morceau ; la partie « ?… » est laissée telle quelle (déjà encodée par
+// l'appelant). Avant, elle était encodée une 2e fois : un espace tapé dans la recherche devenait
+// « %20 », puis « %2520 »… à chaque frappe.
+export const href = (path) => {
+  const i = path.indexOf('?')
+  const p = i < 0 ? path : path.slice(0, i)
+  return '#/' + p.split('/').map((s) => encodeURIComponent(s)).join('/') + (i < 0 ? '' : path.slice(i))
+}
 export const go = (path) => { location.hash = href(path) }
 export const replace = (path) => { history.replaceState(null, '', href(path)); route.value = parse() }
 export const back = () => (history.length > 1 ? history.back() : go(''))

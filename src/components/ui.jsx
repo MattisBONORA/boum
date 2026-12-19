@@ -14,10 +14,11 @@ export function Icon({ name, size = 22, class: cls = '', style }) {
   )
 }
 
-export function IconBtn({ icon, size = 22, label, tip, onClick, class: cls = '', active, disabled, filled }) {
+export function IconBtn({ icon, size = 22, label, tip, onClick, class: cls = '', active, disabled, filled, badge }) {
   return (
-    <button type="button" class={`icon-btn ${cls} ${active ? 'active' : ''}`} aria-label={label} title={tip || label} onClick={onClick} disabled={disabled}>
+    <button type="button" class={`icon-btn ${cls} ${active ? 'active' : ''} ${badge ? 'has-badge' : ''}`} aria-label={label} title={tip || label} onClick={onClick} disabled={disabled}>
       <Icon name={filled ? icon + '-fill' : icon} size={size} />
+      {badge && <span class="btn-badge">{badge}</span>}
     </button>
   )
 }

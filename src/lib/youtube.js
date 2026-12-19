@@ -7,7 +7,7 @@ import { norm, isIOS } from './util.js'
   Lecture intégrale via le lecteur YouTube intégré.
   - Le lecteur est invisible : on voit la pochette, comme pour n'importe quel titre.
     (Réglages → « Afficher le clip » le montre à la place de la pochette.)
-  - Plusieurs lecteurs cachés travaillent en relais (4 sur ordinateur, 3 sur iPhone) : un pour
+  - Plusieurs lecteurs cachés travaillent en relais (6 sur ordinateur, 4 sur iPhone) : un pour
     le titre qu'on entend, les autres chargent à l'avance les titres suivants sans le son. Leur
     pub éventuelle passe en coulisses, puis ils attendent, prêts, au début du morceau. Au
     changement de titre, on bascule sur le bon lecteur : pas de pub.
@@ -52,7 +52,9 @@ let handlers = {}
 let vol = 100
 
 // Les lecteurs. « cur » est celui qu'on entend, les autres sont des relais.
-export const SLOTS = isIOS() ? 3 : 4
+// Ordinateur : 5 titres prêts d'avance. iPhone : 3 (Safari ralentit, voire recharge la page,
+// avec trop de vidéos cachées).
+export const SLOTS = isIOS() ? 4 : 6
 const slots = Array.from({ length: SLOTS }, (_, i) => ({ i, player: null, readyP: null, warm: null, frame: null, busyUntil: 0 }))
 let cur = 0
 const A = () => slots[cur]

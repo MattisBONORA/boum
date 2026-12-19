@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from '../components/ui.jsx'
 import { openTrackMenu } from '../components/menus.jsx'
 import { toast } from '../components/toast.js'
-import { playNow, prepareHint, pause, playing, nowOpen } from '../lib/player.js'
+import { playNow, prepareHint, pause, playing, nowOpen, volume } from '../lib/player.js'
 import { likes, toggleLike, plays, tracks } from '../lib/store.js'
 import * as deezer from '../lib/sources/deezer.js'
 import { shuffleArr } from '../lib/util.js'
@@ -16,7 +16,10 @@ import { shuffleArr } from '../lib/util.js'
   - Si tu restes quelques secondes sur un titre, Boum prépare sa version complète en coulisses :
     « Écouter en entier » démarre alors sans pub.
   - iPhone : il faut toucher l'écran une fois pour avoir le son (règle d'Apple), ensuite ça s'enchaîne.
+  - Ordinateur : un cran de molette (ou un geste du pavé tactile) = un titre ; on peut aussi
+    glisser à la souris, utiliser les flèches ↑ ↓ ou les boutons à droite.
 */
+const FINE = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches
 
 const audio = new Audio()
 audio.setAttribute('playsinline', '')
@@ -67,6 +70,20 @@ export function Swipe() {
   const round = useRef(0)
   const dwell = useRef(0)
   const busyRef = useRef(false)
+  const curRef = useRef(0)
+  const lenRef = useRef(0)
+  const drag = useRef(null)
+  const dragged = useRef(false)
+  curRef.current = cur
+  lenRef.current = items.length
+
+  // Passe au titre d'avant (-1) ou d'après (+1).
+  const go = (dir) => {
+    const el = box.current
+    if (!el || !el.clientHeight) return
+    const i = Math.max(0, Math.min(lenRef.current - 1, curRef.current + dir))
+    el.scrollTo({ top: i * el.clientHeight, behavior: 'smooth' })
+  }
 
   const more = async () => {
     if (busyRef.current) return
@@ -93,6 +110,7 @@ export function Swipe() {
     let url = t.preview
     if (!inGesture && Date.now() - (t._at || 0) > FRESH) url = await deezer.freshPreview(t.id).catch(() => t.preview)
     if (audio.getAttribute('src') !== url) audio.src = url
+    audio.volume = volume.value // même volume que le reste de Boum
     try {
       await audio.play()
       setNeedTap(false)
@@ -109,18 +127,32 @@ export function Swipe() {
     audio.addEventListener('timeupdate', tu)
     // La musique repart (mini-lecteur, clavier…) : l'extrait se tait.
     const unsub = playing.subscribe((p) => { if (p && !audio.paused) { audio.pause(); setPaused(true) } })
+    const unsubVol = volume.subscribe((v) => { audio.volume = v })
     const key = (e) => {
       if (e.target.closest?.('input, textarea')) return
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault()
-        const el = box.current
-        if (el) el.scrollBy({ top: (e.key === 'ArrowDown' ? 1 : -1) * el.clientHeight, behavior: 'smooth' })
-      } else if (e.key === ' ') { e.preventDefault(); togglePause() }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); go(e.key === 'ArrowDown' ? 1 : -1) }
+      else if (e.key === ' ') { e.preventDefault(); togglePause() }
     }
     addEventListener('keydown', key)
+    // Molette / pavé tactile : un geste = un titre (l'inertie d'un même geste ne compte pas).
+    const el = box.current
+    let acc = 0, last = 0, armed = true
+    const wheel = (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
+      e.preventDefault()
+      const now = Date.now()
+      if (now - last > 220) { acc = 0; armed = true }
+      last = now
+      if (!armed) return
+      acc += e.deltaY
+      if (Math.abs(acc) >= 25) { go(acc > 0 ? 1 : -1); acc = 0; armed = false }
+    }
+    el?.addEventListener('wheel', wheel, { passive: false })
     return () => {
       audio.removeEventListener('timeupdate', tu)
+      el?.removeEventListener('wheel', wheel)
       unsub()
+      unsubVol()
       removeEventListener('keydown', key)
       clearTimeout(dwell.current)
       audio.pause()
@@ -149,6 +181,25 @@ export function Swipe() {
     if (i !== cur && i >= 0 && i < items.length) setCur(i)
   }
 
+  // Souris : on peut aussi « glisser » comme sur un téléphone.
+  const down = (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('button, a, input')) return
+    drag.current = { y: e.clientY }
+    dragged.current = false
+  }
+  const move = (e) => {
+    if (drag.current && Math.abs(e.clientY - drag.current.y) > 8 && !dragged.current) {
+      dragged.current = true
+      box.current?.classList.add('dragging')
+    }
+  }
+  const up = (e) => {
+    const d = drag.current
+    drag.current = null
+    box.current?.classList.remove('dragging')
+    if (d && Math.abs(e.clientY - d.y) > 50) go(e.clientY < d.y ? 1 : -1)
+  }
+
   function togglePause() {
     if (audio.paused) playAt(cur, true)
     else { audio.pause(); setPaused(true) }
@@ -162,7 +213,8 @@ export function Swipe() {
   }
 
   return (
-    <div class="swipe" ref={box} onScroll={onScroll}>
+    <div class="sw-wrap">
+    <div class="swipe" ref={box} onScroll={onScroll} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up}>
       {!items.length && (
         <div class="sw-card sw-loading">
           {failed ? (
@@ -182,7 +234,7 @@ export function Swipe() {
             {near && <img class="sw-bg" src={t.artwork} alt="" />}
             <div class="sw-shade" />
             <div class="sw-main">
-              <div class="sw-art" onClick={() => on && togglePause()} role="button" aria-label={paused ? 'Lecture' : 'Pause'}>
+              <div class="sw-art" onClick={() => { if (dragged.current) { dragged.current = false; return } on && togglePause() }} role="button" aria-label={paused ? 'Lecture' : 'Pause'}>
                 {near && <Artwork src={t.artwork} eager={on} />}
                 {on && paused && !needTap && <div class="sw-paused"><Icon name="play-fill" size={46} /></div>}
               </div>
@@ -202,7 +254,11 @@ export function Swipe() {
                   <Icon name="play-fill" size={22} /><span>Écouter en entier</span>
                 </button>
               </div>
-              {i === 0 && <div class="sw-hint"><Icon name="caret-up" size={16} /> Fais glisser vers le haut pour le titre suivant</div>}
+              {i === 0 && (
+                <div class="sw-hint">
+                  {FINE ? 'Molette, flèches ↑ ↓ ou boutons à droite pour changer de titre' : <><Icon name="caret-up" size={16} /> Fais glisser vers le haut pour le titre suivant</>}
+                </div>
+              )}
             </div>
           </section>
         )
@@ -210,6 +266,13 @@ export function Swipe() {
       {(busy || failed) && items.length > 0 && (
         <div class="sw-card sw-loading">
           {failed ? <button class="btn btn-fill" onClick={retry}>Charger d’autres titres</button> : <div class="spinner" style={{ width: 26, height: 26 }} />}
+        </div>
+      )}
+    </div>
+      {FINE && items.length > 0 && (
+        <div class="sw-nav">
+          <button aria-label="Titre précédent" title="Titre précédent (↑)" disabled={cur <= 0} onClick={() => go(-1)}><Icon name="caret-up" size={22} /></button>
+          <button aria-label="Titre suivant" title="Titre suivant (↓)" onClick={() => go(1)}><Icon name="caret-down" size={22} /></button>
         </div>
       )}
       {needTap && (

@@ -211,3 +211,16 @@
 .free-key > div { flex: 1; min-width: 0; }
 .free-key .ic:first-child { color: #ff5c39; }
 .free-none { padding: 14px 2px; }
+.sw-wrap { position: relative; height: 100%; }
+.swipe.dragging { cursor: grabbing; user-select: none; }
+.swipe img { -webkit-user-drag: none; user-select: none; pointer-events: none; }
+.sw-nav { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); z-index: 4; display: flex; flex-direction: column; gap: 12px; }
+.sw-nav button {
+  width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff;
+  background: rgba(255, 255, 255, 0.12); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  transition: background 0.2s, transform 0.15s var(--ease), opacity 0.2s;
+}
+.sw-nav button:hover { background: rgba(255, 255, 255, 0.24); }
+.sw-nav button:active { transform: scale(0.92); }
+.sw-nav button:disabled { opacity: 0.3; cursor: default; }
+@media (max-width: 700px) { .sw-nav { display: none; } }

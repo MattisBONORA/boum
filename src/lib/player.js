@@ -335,7 +335,7 @@ function skipGaps() {
 
 // ---------- Titres préparés en coulisses ----------
 // Les lecteurs YouTube de relais chargent à l'avance les prochains titres de la file
-// (3 sur ordinateur, 2 sur iPhone), sans le son : leur pub passe pendant que tu écoutes.
+// (5 sur ordinateur, 3 sur iPhone), sans le son : leur pub passe pendant que tu écoutes.
 // Au changement de titre, le morceau démarre directement, sans pub. Le suivant est préparé
 // tout de suite ; ceux d'après au bout de quelques secondes d'écoute (si tu zappes vite,
 // on n'use pas les recherches YouTube du jour pour rien).
@@ -376,6 +376,17 @@ export function readiness(t) {
   return st === 'ready' ? 'ok' : !st || st === 'failed' ? 'risk' : 'prep'
 }
 const isReady = (t) => readiness(t) === 'ok'
+
+// Combien de titres d'affilée, à partir du suivant, démarreront sans pub (badge « +3 » sur Suivant).
+export const readyAhead = computed(() => {
+  if (!current.value || !yt.ytEnabled()) return 0
+  let n = 0
+  for (const t of upcomingList(PREP_N)) {
+    if (readiness(t) !== 'ok') break
+    n++
+  }
+  return n
+})
 
 // Ce titre passera-t-il par YouTube ? (même ordre de choix que resolve)
 function goesToYt(t) {

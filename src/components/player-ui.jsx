@@ -5,7 +5,7 @@ import { openTrackMenu } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
-  waiting, readiness, curGaps, curVideo
+  waiting, readiness, curGaps, curVideo, readyAhead
 } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
@@ -67,13 +67,21 @@ const NX_TIP = {
   risk: 'Le titre suivant n’est pas encore prêt : si tu passes maintenant, une pub peut tomber (cachée par l’extrait).'
 }
 const nxCls = () => (nextAd.value ? ' nx nx-' + nextAd.value : '')
-const nxTip = () => (nextAd.value ? 'Suivant · ' + NX_TIP[nextAd.value] : undefined)
+// Badge « +3 » : autant de titres d'affilée prêts sans pub.
+const nxBadge = () => (readyAhead.value > 0 ? '+' + readyAhead.value : null)
+const nxTip = () => {
+  const n = readyAhead.value
+  if (n > 1) return `Suivant · ${n} titres prêts d’avance : tu peux passer ${n} fois sans pub.`
+  return nextAd.value ? 'Suivant · ' + NX_TIP[nextAd.value] : undefined
+}
 
 function NextAdPill() {
   if (waiting.value) return <span class="nx-pill nx-prep" title="Le titre se prépare : sa pub éventuelle passe en coulisses. La musique d’avant continue en attendant (8 s au plus)."><i />Prêt dans un instant…</span>
   const s = nextAd.value
   if (!s) return null
-  return <span class={`nx-pill nx-${s}`} title={NX_TIP[s]}><i />{NX_LABEL[s]}</span>
+  const n = readyAhead.value
+  const label = n > 1 ? `+${n} titres prêts, sans pub` : NX_LABEL[s]
+  return <span class={`nx-pill nx-${s}`} title={nxTip() || NX_TIP[s]}><i />{label}</span>
 }
 
 function PlayBtn({ size = 28, cls = '' }) {
@@ -93,7 +101,7 @@ export function TopBar() {
         <IconBtn icon="shuffle" size={18} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} />
         <IconBtn icon="skip-back-fill" size={22} label="Précédent" onClick={prev} disabled={!t} />
         <PlayBtn size={30} cls="big" />
-        <IconBtn icon="skip-forward-fill" size={22} label="Suivant" tip={nxTip()} class={nxCls()} onClick={() => next()} disabled={!t} />
+        <IconBtn icon="skip-forward-fill" size={22} label="Suivant" tip={nxTip()} class={nxCls()} badge={nxBadge()} onClick={() => next()} disabled={!t} />
         <IconBtn icon={repeat.value === 'one' ? 'repeat-once' : 'repeat'} size={18} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} />
       </div>
       <div class="tb-lcd">
@@ -147,7 +155,7 @@ export function MiniPlayer() {
       </div>
       <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex' }}>
         <PlayBtn size={26} />
-        <IconBtn icon="skip-forward-fill" size={24} label="Suivant" tip={nxTip()} class={nxCls()} onClick={() => next()} />
+        <IconBtn icon="skip-forward-fill" size={24} label="Suivant" tip={nxTip()} class={nxCls()} badge={nxBadge()} onClick={() => next()} />
       </div>
       <div class="mini-prog"><i style={{ width: pct + '%' }} /></div>
     </div>
@@ -347,7 +355,7 @@ export function NowPlaying() {
               <button class="np-play" onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'}>
                 <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={50} />
               </button>
-              <IconBtn icon="skip-forward-fill" size={38} label="Suivant" tip={nxTip()} onClick={() => next()} class={'np-skip' + nxCls()} />
+              <IconBtn icon="skip-forward-fill" size={38} label="Suivant" tip={nxTip()} onClick={() => next()} class={'np-skip' + nxCls()} badge={nxBadge()} />
               <IconBtn icon={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={20} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} class="np-side" />
             </div>
             {!mobile && <div class="np-vol"><Volume /></div>}
