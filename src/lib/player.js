@@ -381,6 +381,14 @@ export function readiness(t) {
   return st === 'ready' ? 'ok' : !st || st === 'failed' ? 'risk' : 'prep'
 }
 // Prêt = démarre tout de suite (y compris un extrait faute de recherche possible : inutile d'attendre).
+// Ce titre jouera-t-il en extrait de 30 s ? (pas de bonne vidéo, ou plus de recherche aujourd'hui)
+export function excerptOnly(t) {
+  if (!t || !navigator.onLine || DIRECT.includes(t.src) || offline.value.has(t.id)) return false
+  if (t.src === 'youtube') return false
+  if (!yt.ytEnabled()) return true
+  const id = videoOf(t)
+  return id === '-' || (!id && yt.quotaOutNow())
+}
 const isReady = (t) => { const r = readiness(t); return r === 'ok' || r === 'noquota' }
 
 // Combien de titres d'affilée, à partir du suivant, démarreront sans pub (badge « +3 » sur Suivant).

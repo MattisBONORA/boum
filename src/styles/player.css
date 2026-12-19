@@ -210,3 +210,6 @@
 .np-mid { display: inline-flex; align-items: center; gap: 6px; }
 .bad-ver { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 20px; color: rgba(255, 255, 255, 0.65); background: rgba(255, 255, 255, 0.08); }
 .bad-ver:hover { color: #fff; background: rgba(255, 69, 58, 0.35); }
+/* Titre en extrait de 30 s : bien visible */
+.mode-pill.excerpt { background: rgba(255, 159, 10, 0.2); color: #ffb340; font-weight: 700; }
+.x30 { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 6px; font-size: 10.5px; font-weight: 800; line-height: 16px; vertical-align: 1px; color: #1a1000; background: #ffb340; }

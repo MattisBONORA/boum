@@ -5,7 +5,7 @@ import { openTrackMenu, reportBad } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
-  waiting, readiness, curGaps, curVideo, readyAhead
+  waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly
 } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
@@ -58,6 +58,7 @@ function ModePill() {
   if (mode.value === 'preview' && current.value && readiness(current.value) === 'noquota') {
     return <span class="mode-pill quota" title={`Recherches YouTube épuisées pour aujourd’hui : ce titre jamais écouté joue en extrait. Il passera en entier après ${resetHour()}.`}>Extrait · en entier après {resetHour()}</span>
   }
+  if (mode.value === 'preview') return <span class="mode-pill excerpt" title="Ce titre joue en extrait de 30 s (pas de version complète trouvée)">Extrait 30 s</span>
   const full = mode.value !== 'preview'
   return <span class={`mode-pill ${full ? 'full' : ''}`}>{modeLabel.value}</span>
 }
@@ -153,7 +154,7 @@ export function MiniPlayer() {
     <div class="mini" onClick={() => (nowOpen.value = true)}>
       <Artwork src={t.artwork} />
       <div class="mini-txt">
-        <div class="mini-title ellipsis">{t.title}</div>
+        <div class="mini-title ellipsis">{mode.value === 'preview' && <span class="x30">30 s</span>}{t.title}</div>
         <div class="mini-sub ellipsis">{t.artist}</div>
       </div>
       <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex' }}>
@@ -291,7 +292,7 @@ function Queue() {
       {list.map((t, i) => (
         <div class="qrow" onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
           <Artwork src={t.artwork} size={40} />
-          <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+          <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
           <QDot t={t} />
           <button class="trow-more" aria-label="Retirer" onClick={(e) => { e.stopPropagation(); removeFromQueue(base + i) }}><Icon name="x" size={16} /></button>
         </div>
