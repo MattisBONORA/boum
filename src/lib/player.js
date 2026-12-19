@@ -422,9 +422,8 @@ function wanted() {
   if (pending) list.push({ t: cur, search: true, fast: true }) // le titre que tu viens de demander
   else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false, fast: true }) // reprise : là où tu t'étais arrêté
   if (up[0]) list.push({ t: up[0], search: true, fast: true })
-  // En pause (ou dans Swipe, qui met la musique en pause), tu ne zappes pas : on prépare toute la suite.
-  const settled = !playing.value || pos.value >= PREP_AFTER
-  for (const t of up.slice(1)) list.push({ t, search: settled && yt.searchesLeft() > 20 })
+  // Toute la suite tout de suite (le quota de recherches du jour reste surveillé).
+  for (const t of up.slice(1)) list.push({ t, search: yt.searchesLeft() > 20 })
   // Les 2 titres d'avant restent prêts pour « Précédent » (leur vidéo est déjà connue).
   for (let k = 1; k <= yt.PREV_N && qi.value - k >= 0; k++) list.push({ t: queue.value[qi.value - k], search: false, fast: true })
   // Le titre survolé passe en dernier : il ne chasse aucun des titres de la file.
@@ -439,6 +438,17 @@ async function refreshPrep() {
   if (prepBusy) { prepAgain = true; return }
   prepBusy = true
   try {
+    if (yt.ytEnabled()) {
+      // 1) Sans attendre le réseau : les titres dont la vidéo est déjà connue partent tout de suite.
+      const now = wanted().map(({ t, fast }) => {
+        if (!t || !goesToYt(t)) return null
+        const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+        if (!id || id === '-') return null
+        const g = knownGaps(id)
+        return { id, dur: t.duration, start: g && skipIntros() ? introEnd(g) : 0, fast }
+      })
+      yt.ytWant(now.filter(Boolean))
+    }
     // Lecture automatique : la file ne se vide jamais, des titres similaires arrivent avant la fin.
     const cur = current.value
     if (cur && settings.value.autoplay && repeat.value === 'off' && moreFor !== cur.id && upcomingList(PREP_N).length < PREP_N) {
@@ -447,7 +457,7 @@ async function refreshPrep() {
       if (more.length && current.value === cur) { queue.value = [...queue.value, ...more]; persist() }
     }
     if (!yt.ytEnabled()) return
-    // Tous les titres en même temps (vidéo à trouver, intro à sauter), pas l'un après l'autre.
+    // 2) Les autres, tous en même temps (vidéo à trouver, intro à sauter), pas l'un après l'autre.
     const found = await Promise.all(wanted().map(async ({ t, search, fast }) => {
       if (!t || !goesToYt(t)) return null
       let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
