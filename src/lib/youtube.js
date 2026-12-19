@@ -2,7 +2,7 @@ import { signal } from '@preact/signals'
 import { YT_KEY } from '../config.js'
 import { settings, setSetting, upsertTrack, tracks } from './store.js'
 import { norm, isIOS } from './util.js'
-import { familyKey, sharedVideo, shareVideo } from './sync.js'
+import { family, familyKey, sharedVideo, shareVideo } from './sync.js'
 
 /*
   Lecture intégrale via le lecteur YouTube intégré.
@@ -614,7 +614,24 @@ function readQuota() {
 }
 export const ytQuota = signal({ d: '', u: 0, s: 0 })
 // Changement de clé (la tienne, celle de la famille) : on relit le compteur de cette clé.
-queueMicrotask(() => { ytQuota.value = readQuota(); settings.subscribe(() => { const q = readQuota(); if (JSON.stringify(q) !== JSON.stringify(ytQuota.value)) ytQuota.value = q }) })
+queueMicrotask(() => {
+  ytQuota.value = readQuota()
+  const refresh = () => { const q = readQuota(); if (JSON.stringify(q) !== JSON.stringify(ytQuota.value)) ytQuota.value = q }
+  settings.subscribe(refresh)
+  // Ancien compteur commun (avant le 19/12 au soir) : il concernait la clé de la famille. On le lui
+  // rattache dès qu'on la connaît, puis on l'efface.
+  family.subscribe((f) => {
+    const old = localStorage.getItem('boum-quota')
+    if (!old || !f.ytKey) return
+    try {
+      const q = JSON.parse(old)
+      const k = 'boum-quota:' + f.ytKey.trim().slice(-6)
+      if (q.d === quotaDay() && !localStorage.getItem(k)) localStorage.setItem(k, old)
+    } catch {}
+    localStorage.removeItem('boum-quota')
+    refresh()
+  })
+})
 function spend(path) {
   const q = readQuota()
   q.u += path === 'search' ? 100 : 1
