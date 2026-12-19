@@ -256,6 +256,21 @@ function Queue() {
         <button class={`chip ${repeat.value !== 'off' ? 'on' : ''}`} onClick={cycleRepeat}><Icon name={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={16} />{repeat.value === 'one' ? 'Répéter 1' : 'Répéter'}</button>
         <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => setSetting('autoplay', !settings.value.autoplay)}><Icon name="infinity" size={16} />Auto</button>
       </div>
+      {qi.value > 0 && (
+        <>
+          <div class="queue-head"><span>Précédemment</span></div>
+          {queue.value.slice(Math.max(0, qi.value - 2), qi.value).map((t, k, arr) => {
+            const idx = qi.value - arr.length + k
+            return (
+              <div class="qrow qprev" onClick={() => jumpTo(idx)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: idx })}>
+                <Artwork src={t.artwork} size={40} />
+                <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+                <QDot t={t} />
+              </div>
+            )
+          })}
+        </>
+      )}
       <div class="queue-head"><span>À suivre</span>{list.length > 0 && <button class="btn-plain btn btn-sm" onClick={clearUpNext}>Effacer</button>}</div>
       {!list.length && <p class="dim queue-empty">{settings.value.autoplay ? 'La lecture automatique enchaînera avec des titres similaires.' : 'Rien à suivre.'}</p>}
       {list.map((t, i) => (
