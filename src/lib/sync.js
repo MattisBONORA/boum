@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { FIREBASE } from '../config.js'
-import { onChange, allRecords, mergeRemote, markClean } from './store.js'
+import { onChange, allRecords, mergeRemote, markClean, tracks, settings } from './store.js'
 import { debounce } from './util.js'
 
 // Compte + synchronisation iPhone ⇄ ordinateur via Firebase (gratuit).
@@ -76,6 +76,35 @@ async function checkFamily(u) {
     family.value = { state: v.admin === u.uid ? 'admin' : 'member', size: v.size || 0, admin: v.admin || '', ytKey: v.ytKey || '' }
   }, () => { family.value = { ...family.value, state: 'member' } })
   start(u.uid)
+  setTimeout(() => shareKnown(u.uid), 4000)
+}
+
+// Toutes les vidéos déjà trouvées par ce compte (avant la famille, ou sur un autre appareil)
+// vont dans l'espace commun : la famille les écoute en entier sans dépenser de recherche.
+// On recommence de temps en temps pour rattraper celles trouvées entre-temps.
+async function shareKnown(uid) {
+  if (!isFamilyMember()) return
+  const flag = 'boum-shared:' + uid
+  const last = +localStorage.getItem(flag) || 0
+  const { fsM } = fb
+  const picks = settings.value.ytPicks || {}
+  const list = []
+  for (const t of Object.values(tracks.value)) {
+    const id = picks[t.id] || t.yt
+    if (!id || id === '-' || t.src === 'youtube') continue
+    if (!(picks[t.id] || t.ytPick || (t.ytv || 0) >= 2)) continue
+    list.push({ k: t.id, yt: id, ytAlt: t.ytAlt || '' })
+  }
+  if (!list.length || (last && Date.now() - last < 6 * 3600e3 && list.length <= (+localStorage.getItem(flag + ':n') || 0))) return
+  try {
+    for (let i = 0; i < list.length; i += 400) {
+      const b = fsM.writeBatch(fs)
+      for (const x of list.slice(i, i + 400)) b.set(fsM.doc(fs, 'family', 'main', 'videos', vid(x.k)), { yt: x.yt, ytAlt: x.ytAlt, at: Date.now() }, { merge: true })
+      await b.commit()
+    }
+    localStorage.setItem(flag, String(Date.now()))
+    localStorage.setItem(flag + ':n', String(list.length))
+  } catch (e) { console.warn('partage des vidéos', e) }
 }
 
 const famErr = (e) => new Error(e?.code === 'permission-denied' ? 'Code incorrect, ou famille complète (15 personnes)' : 'Impossible pour le moment, réessaie')
