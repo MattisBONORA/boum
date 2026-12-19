@@ -395,7 +395,7 @@ function Queue() {
       <div class="queue-tools">
         <button class={`chip ${shuffleOn.value ? 'on' : ''}`} onClick={toggleShuffle}><Icon name="shuffle-bold" size={16} />Aléatoire</button>
         <button class={`chip ${repeat.value !== 'off' ? 'on' : ''}`} onClick={cycleRepeat}><Icon name={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={16} />{repeat.value === 'one' ? 'Répéter 1' : 'Répéter'}</button>
-        <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => setSetting('autoplay', !settings.value.autoplay)}><Icon name="infinity" size={16} />Auto</button>
+        <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => { const v = !settings.value.autoplay; setSetting('autoplay', v); toast(v ? 'Lecture auto : des titres du même style s’ajoutent à la fin, la musique ne s’arrête jamais' : 'Lecture auto coupée : la musique s’arrête à la fin de la file') }} title="Lecture automatique : quand la file se termine, Boum ajoute des titres du même style"><Icon name="infinity" size={16} />Lecture auto</button>
       </div>
       <QuotaNote />
       {qi.value > 0 && (

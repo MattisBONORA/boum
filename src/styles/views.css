@@ -297,3 +297,10 @@
 .recent-title .explicit { flex: none; }
 .recent-sub { font-size: 13.5px; color: var(--text-2); }
 @media (max-width: 899px) { .recent-grid { grid-template-columns: 1fr 1fr; gap: 8px; } .recent-card { padding: 8px; gap: 10px; } .recent-card .art { width: 48px !important; height: 48px !important; } .recent-title { font-size: 14px; } .recent-sub { font-size: 12px; } }
+/* Recherches récentes : version compacte */
+.recent-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 8px; }
+.recent-card { padding: 7px 10px 7px 7px; gap: 10px; border-radius: 10px; }
+.recent-card .art { border-radius: 5px; }
+.recent-title { font-size: 14px; }
+.recent-sub { font-size: 12px; }
+@media (max-width: 899px) { .recent-card { padding: 6px; gap: 8px; } .recent-card .art { width: 38px !important; height: 38px !important; } .recent-title { font-size: 13px; } .recent-sub { font-size: 11.5px; } }

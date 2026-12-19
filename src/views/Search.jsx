@@ -188,7 +188,7 @@ function RecentItems() {
       <div class="recent-grid">
         {list.map((it) => (
           <button class="recent-card" onClick={() => open(it)}>
-            <Artwork src={it.artwork} size={64} round={it.kind === 'artist'} icon={it.kind === 'artist' ? 'user' : undefined} />
+            <Artwork src={it.artwork} size={42} round={it.kind === 'artist'} icon={it.kind === 'artist' ? 'user' : undefined} />
             <span class="recent-txt">
               <span class="recent-title"><span class="ellipsis">{it.title}</span>{it.explicit && <span class="explicit">E</span>}</span>
               <span class="recent-sub ellipsis">{it.sub}</span>
