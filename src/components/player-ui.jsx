@@ -9,7 +9,7 @@ import {
 } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
-import { ytSlot, ytNeedsTap, ytVisible, ytAd } from '../lib/youtube.js'
+import { ytSlot, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile } from '../lib/util.js'
 import { go } from '../lib/router.js'
@@ -55,6 +55,9 @@ function Volume() {
 function ModePill() {
   if (waiting.value) return <span class="mode-pill wait" title="Sa pub éventuelle passe en coulisses ; la musique d’avant continue en attendant (8 s au plus).">Prêt dans un instant…</span>
   if (!mode.value) return null
+  if (mode.value === 'preview' && current.value && readiness(current.value) === 'noquota') {
+    return <span class="mode-pill quota" title={`Recherches YouTube épuisées pour aujourd’hui : ce titre jamais écouté joue en extrait. Il passera en entier après ${resetHour()}.`}>Extrait · en entier après {resetHour()}</span>
+  }
   const full = mode.value !== 'preview'
   return <span class={`mode-pill ${full ? 'full' : ''}`}>{modeLabel.value}</span>
 }
@@ -242,8 +245,19 @@ function Lyrics({ compact }) {
 const QDOT_TIP = { ok: 'Prêt : démarrera tout de suite, sans pub', prep: 'En préparation (sa pub éventuelle passe en coulisses)' }
 function QDot({ t }) {
   const r = readiness(t)
+  if (r === 'noquota') return <i class="q-dot nx-off" title={`Pas encore de vidéo : recherches YouTube épuisées, ce titre jouera en extrait jusqu’à ${resetHour()}`} />
   if (r !== 'ok' && r !== 'prep') return null
   return <i class={`q-dot nx-${r}`} title={QDOT_TIP[r]} />
+}
+
+function QuotaNote() {
+  if (!quotaOutNow()) return null
+  return (
+    <div class="quota-note">
+      <Icon name="info" size={16} />
+      <span>Recherches YouTube épuisées pour aujourd’hui : les titres jamais écoutés (pastille grise) jouent en extrait jusqu’à {resetHour()}. Ceux déjà trouvés jouent en entier.</span>
+    </div>
+  )
 }
 
 function Queue() {
@@ -256,6 +270,7 @@ function Queue() {
         <button class={`chip ${repeat.value !== 'off' ? 'on' : ''}`} onClick={cycleRepeat}><Icon name={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={16} />{repeat.value === 'one' ? 'Répéter 1' : 'Répéter'}</button>
         <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => setSetting('autoplay', !settings.value.autoplay)}><Icon name="infinity" size={16} />Auto</button>
       </div>
+      <QuotaNote />
       {qi.value > 0 && (
         <>
           <div class="queue-head"><span>Précédemment</span></div>

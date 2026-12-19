@@ -365,7 +365,8 @@ const upcoming = () => nextTrack.value
 export const nextAd = computed(() => {
   const n = nextTrack.value
   if (!n || !current.value) return null
-  return readiness(n)
+  const r = readiness(n)
+  return r === 'noquota' ? 'ok' : r
 })
 
 // Vidéo YouTube connue pour ce titre (sans réseau).
@@ -375,10 +376,12 @@ export function readiness(t) {
   if (!goesToYt(t)) return yt.ytEnabled() ? 'ok' : null
   const id = videoOf(t)
   if (id === '-') return 'ok' // pas de bonne vidéo : ce sera l'extrait, sans pub
+  if (!id && yt.quotaOutNow()) return 'noquota' // vidéo jamais cherchée, recherches du jour épuisées
   const st = id && yt.ytReady.value[id]
   return st === 'ready' ? 'ok' : !st || st === 'failed' ? 'risk' : 'prep'
 }
-const isReady = (t) => readiness(t) === 'ok'
+// Prêt = démarre tout de suite (y compris un extrait faute de recherche possible : inutile d'attendre).
+const isReady = (t) => { const r = readiness(t); return r === 'ok' || r === 'noquota' }
 
 // Combien de titres d'affilée, à partir du suivant, démarreront sans pub (badge « +3 » sur Suivant).
 export const readyAhead = computed(() => {

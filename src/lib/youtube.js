@@ -618,6 +618,15 @@ function spend(path) {
   ytQuota.value = q
 }
 // Recherches encore « raisonnables » aujourd'hui pour préparer des titres à l'avance.
+// Heure locale de la remise à zéro du quota (minuit en Californie) : « 9 h » en France.
+export function resetHour() {
+  const d = new Date()
+  const pt = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hour12: false }).format(d) % 24
+  return ((d.getHours() - pt) % 24 + 24) % 24 + ' h'
+}
+// Pour l'affichage : suit les changements du compteur.
+export const quotaOutNow = () => ytQuota.value?.out === quotaDay()
+
 // Quota épuisé (YouTube l'a dit) : plus aucune recherche jusqu'à la remise à zéro (9 h en France).
 export const searchesOut = () => readQuota().out === quotaDay()
 export const searchesLeft = () => (searchesOut() ? 0 : Math.max(0, 100 - readQuota().s))
