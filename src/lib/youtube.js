@@ -608,15 +608,18 @@ const isoSec = (s = '') => { const m = s.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)
 // (donc environ 100 titres jamais cherchés), une vérification 1 unité. Remis à zéro à minuit
 // heure de Californie, comme chez YouTube.
 const quotaDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
+const quotaKey = () => 'boum-quota:' + ytKey().slice(-6) // un compteur par clé
 function readQuota() {
-  try { const q = JSON.parse(localStorage.getItem('boum-quota') || '{}'); return q.d === quotaDay() ? q : { d: quotaDay(), u: 0, s: 0 } } catch { return { d: quotaDay(), u: 0, s: 0 } }
+  try { const q = JSON.parse(localStorage.getItem(quotaKey()) || '{}'); return q.d === quotaDay() ? q : { d: quotaDay(), u: 0, s: 0 } } catch { return { d: quotaDay(), u: 0, s: 0 } }
 }
-export const ytQuota = signal(readQuota())
+export const ytQuota = signal({ d: '', u: 0, s: 0 })
+// Changement de clé (la tienne, celle de la famille) : on relit le compteur de cette clé.
+queueMicrotask(() => { ytQuota.value = readQuota(); settings.subscribe(() => { const q = readQuota(); if (JSON.stringify(q) !== JSON.stringify(ytQuota.value)) ytQuota.value = q }) })
 function spend(path) {
   const q = readQuota()
   q.u += path === 'search' ? 100 : 1
   if (path === 'search') q.s += 1
-  try { localStorage.setItem('boum-quota', JSON.stringify(q)) } catch {}
+  try { localStorage.setItem(quotaKey(), JSON.stringify(q)) } catch {}
   ytQuota.value = q
 }
 // Recherches encore « raisonnables » aujourd'hui pour préparer des titres à l'avance.
@@ -635,7 +638,7 @@ export const searchesLeft = () => (searchesOut() ? 0 : Math.max(0, 100 - readQuo
 function markOut() {
   const q = readQuota()
   q.out = quotaDay()
-  try { localStorage.setItem('boum-quota', JSON.stringify(q)) } catch {}
+  try { localStorage.setItem(quotaKey(), JSON.stringify(q)) } catch {}
   ytQuota.value = q
 }
 
@@ -649,6 +652,12 @@ async function api(path, params) {
   const err = await r.json().catch(() => ({}))
   const quota = err?.error?.errors?.[0]?.reason === 'quotaExceeded' || /quota exceeded/i.test(err?.error?.message || '')
   if (quota) { markOut(); throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)') }
+  // Clé refusée : on dit pourquoi, pour pouvoir la réparer.
+  const reason = err?.error?.errors?.[0]?.reason || ''
+  const msg = err?.error?.message || ''
+  if (/referer|referrer/i.test(reason + msg)) throw new Error('Clé YouTube refusée : dans Google Cloud, la restriction « Sites Web » doit être https://mattisbonora.github.io/*')
+  if (/accessNotConfigured|has not been used|disabled/i.test(reason + msg)) throw new Error('Clé YouTube refusée : active « YouTube Data API v3 » dans Google Cloud (Bibliothèque)')
+  if (/keyInvalid|API key not valid/i.test(reason + msg)) throw new Error('Clé YouTube invalide : vérifie qu’elle est bien copiée en entier dans Réglages')
   throw new Error('Recherche YouTube impossible')
 }
 
