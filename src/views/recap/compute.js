@@ -45,6 +45,7 @@ export function compute(allPlays, tracksMap, { from, to }, btGames = []) {
   const byTrack = new Map(), byArtist = new Map(), byGenre = new Map()
   const hours = Array(24).fill(0), week = Array(7).fill(0), months = Array(12).fill(0)
   const days = new Map()
+  const tByHour = Array.from({ length: 24 }, () => new Map()), tByMonth = Array.from({ length: 12 }, () => new Map()), tByDay = new Map()
   for (const p of ps) {
     const ms = p.ms || 0
     totalMs += ms
@@ -59,6 +60,10 @@ export function compute(allPlays, tracksMap, { from, to }, btGames = []) {
     let bt = byTrack.get(t.id)
     if (!bt) byTrack.set(t.id, (bt = { track: t, ms: 0, n: 0 }))
     bt.ms += ms; bt.n++
+    { const h = d.getHours(), m = d.getMonth(), dk = dayKey(d) + '|' + t.id
+      tByHour[h].set(t.id, (tByHour[h].get(t.id) || 0) + 1)
+      tByMonth[m].set(t.id, (tByMonth[m].get(t.id) || 0) + 1)
+      tByDay.set(dk, (tByDay.get(dk) || 0) + 1) }
     const an = mainArtist(t.artist)
     const ak = an.toLowerCase()
     let ba = byArtist.get(ak)
@@ -127,6 +132,13 @@ export function compute(allPlays, tracksMap, { from, to }, btGames = []) {
       total: games.reduce((s, g) => s + (g.total || 0), 0)
     }
   }
+  const best = (m) => { let k = null, v = 0; for (const [a, b] of m) if (b > v) { k = a; v = b } return k ? tracksMap[k] : null }
+  d.hourTrack = best(tByHour[d.peakHour])
+  d.monthTrack = best(tByMonth[d.peakMonth])
+  let rec = null, recN = 0, recDay = ''
+  for (const [k, n] of tByDay) if (n > recN) { recN = n; const [day, id] = k.split('|'); rec = tracksMap[id]; recDay = day }
+  d.dayRecord = rec && recN >= 3 ? { track: rec, n: recN, day: recDay } : null
+  d.avgPerDay = d.activeDays ? Math.round(d.minutes / d.activeDays) : 0
   d.personality = personality(d)
   return d
 }

@@ -210,3 +210,10 @@
 .st-persona-ic { width: 66px; height: 66px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--accent), #5b2bff); }
 .st-persona-t { font: 800 22px/1.2 var(--font-d); letter-spacing: -.02em; margin-bottom: 4px; }
 .st-persona p { font-size: 14.5px; line-height: 1.45; }
+
+/* Musique de fond : ce qui passe */
+.rc-nowsong { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 8px; max-width: min(84%, 420px); padding: 7px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.35); backdrop-filter: blur(12px); color: rgba(255, 255, 255, 0.9); font-size: 13px; font-weight: 600; animation: rcSongIn 0.5s var(--ease, ease) both; pointer-events: none; }
+.rc-eq.mini { height: 12px; gap: 2px; margin: 0; flex: none; }
+.rc-eq.mini i { width: 3px; border-radius: 2px; }
+@keyframes rcSongIn { from { opacity: 0; transform: translate(-50%, 10px); } }
+.rc-week { grid-template-columns: repeat(7, 1fr) !important; }

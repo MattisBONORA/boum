@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from '../../components/ui.jsx'
 import { toast } from '../../components/toast.js'
-import { playList } from '../../lib/player.js'
+import { playList, playing, toggle } from '../../lib/player.js'
+import * as deezer from '../../lib/sources/deezer.js'
 import { createPlaylist } from '../../lib/store.js'
 import { go } from '../../lib/router.js'
 import { APP_NAME } from '../../config.js'
-import { MONTHS, MONTHS_S, momentOf, funComparison } from './compute.js'
+import { MONTHS, MONTHS_S, DAYS, momentOf, funComparison } from './compute.js'
 import { useCountUp, useArtistPics } from './hooks.js'
 import { prepareShareFile, shareFile } from './share.js'
 
@@ -307,17 +308,123 @@ function SSummary({ d, year, sample, pic, onReplay, onClose }) {
   )
 }
 
+// Ton jour de la semaine
+function SWeek({ d }) {
+  const max = Math.max(...d.week, 1)
+  return (
+    <div class="rc-slide">
+      <div class="rc-kicker">Ton jour préféré pour écouter</div>
+      <h2 class="rc-title xl">Le {DAYS[d.peakDay].toLowerCase()}</h2>
+      <p class="rc-sub">En moyenne {fmt(d.avgPerDay)} minutes par jour d’écoute. {d.peakDay >= 5 ? 'Le week-end, ça s’entend.' : 'Même en semaine, la musique ne s’arrête pas.'}</p>
+      <div class="rc-months rc-week">
+        {d.week.map((v, k) => (
+          <div class={`rc-month ${k === d.peakDay ? 'peak' : ''}`} style={{ '--i': k }}>
+            <i style={{ height: Math.max(4, (v / max) * 100) + '%' }} />
+            <span>{DAYS[k].slice(0, 3)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// Le titre passé en boucle le même jour
+function SRecord({ d }) {
+  const r = d.dayRecord
+  const n = useCountUp(r.n, 1200)
+  const day = new Date(r.day + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })
+  return (
+    <div class="rc-slide rc-center">
+      <div class="rc-kicker">Ton record en une journée</div>
+      <Artwork src={r.track.artwork} size={170} />
+      <div class="rc-huge">{fmt(n)} fois</div>
+      <h2 class="rc-title">{r.track.title}</h2>
+      <p class="rc-sub">{r.track.artist} · le {day}. On ne juge pas.</p>
+    </div>
+  )
+}
+
+// Chaque diapositive a sa musique : un extrait d'un titre qui correspond à ce qui est affiché.
 function buildSlides(d) {
-  const s = [{ C: SIntro }, { C: SMinutes }]
-  if (d.topArtists.length) s.push({ C: STopArtist })
-  if (d.topArtists.length >= 3) s.push({ C: STopArtists })
-  if (d.topTracks.length) s.push({ C: STopTrack })
-  if (d.topTracks.length >= 3) s.push({ C: STopTracks, interactive: true })
-  if (d.genres.length >= 2) s.push({ C: SGenres })
-  s.push({ C: SClock }, { C: SMonths }, { C: SDiscover }, { C: SPersona })
-  if (d.games.n > 0) s.push({ C: SBlind })
-  s.push({ C: SSummary, last: true })
+  const tt = (k) => d.topTracks[k]?.track
+  const ofArtist = (a) => a && d.topTracks.find((x) => String(x.track.artist || '').toLowerCase().includes(a.name.toLowerCase()))?.track
+  const s = [{ C: SIntro, song: tt(0) }, { C: SMinutes, song: tt(1) || tt(0) }]
+  if (d.topArtists.length) s.push({ C: STopArtist, song: ofArtist(d.topArtists[0]) })
+  if (d.topArtists.length >= 3) s.push({ C: STopArtists, song: ofArtist(d.topArtists[1]) })
+  if (d.topTracks.length) s.push({ C: STopTrack, song: tt(0) })
+  if (d.topTracks.length >= 3) s.push({ C: STopTracks, interactive: true, song: tt(2) })
+  if (d.genres.length >= 2) s.push({ C: SGenres, song: d.topTracks.find((x) => x.track.genre === d.genres[0].name)?.track })
+  s.push({ C: SClock, song: d.hourTrack }, { C: SMonths, song: d.monthTrack }, { C: SWeek, song: tt(3) || tt(1) })
+  if (d.dayRecord) s.push({ C: SRecord, song: d.dayRecord.track })
+  s.push({ C: SDiscover, song: d.firstTrack }, { C: SPersona, song: tt(4) || tt(0) })
+  if (d.games.n > 0) s.push({ C: SBlind, song: tt(5) || tt(1) })
+  s.push({ C: SSummary, last: true, song: tt(0) })
   return s
+}
+
+// ---------- Musique de fond (extraits de 30 s, en fondu) ----------
+const prevCache = new Map()
+async function previewOf(t) {
+  if (!t) return ''
+  const k = t.id
+  if (prevCache.has(k)) return prevCache.get(k)
+  let url = ''
+  try {
+    if (String(t.id).startsWith('dz:')) url = await deezer.freshPreview(t.id)
+    if (!url) url = (await deezer.searchTracks(`${t.artist} ${t.title}`, 1))[0]?.preview || ''
+  } catch {}
+  prevCache.set(k, url)
+  return url
+}
+function useBackgroundSong(song, muted, paused) {
+  const cur = useRef(null)
+  const [now, setNow] = useState(null)
+  // Coupe la musique de Boum pendant le Récap, et la relance à la fin.
+  useEffect(() => {
+    const was = playing.value
+    if (was) toggle()
+    return () => {
+      const a = cur.current
+      if (a) fadeTo(a, 0, 400, () => a.pause())
+      if (was && !playing.value) toggle()
+    }
+  }, [])
+  useEffect(() => {
+    let alive = true
+    const old = cur.current
+    if (old && old.dataset.id === String(song?.id)) return
+    if (old) { fadeTo(old, 0, 700, () => old.pause()); cur.current = null }
+    setNow(null)
+    if (!song) return
+    previewOf(song).then((url) => {
+      if (!alive || !url) return
+      const a = new Audio(url)
+      a.dataset.id = String(song.id)
+      a.volume = 0
+      a.loop = true
+      a.currentTime = 2
+      cur.current = a
+      if (!muted) a.play().then(() => fadeTo(a, 0.75, 900)).catch(() => {})
+      setNow(song)
+    })
+    return () => { alive = false }
+  }, [song?.id])
+  useEffect(() => {
+    const a = cur.current
+    if (!a) return
+    if (muted || paused) fadeTo(a, 0, 300, () => a.pause())
+    else a.play().then(() => fadeTo(a, 0.75, 500)).catch(() => {})
+  }, [muted, paused])
+  return now
+}
+function fadeTo(a, to, ms, done) {
+  clearInterval(a._fade)
+  const from = a.volume, t0 = performance.now()
+  a._fade = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / ms)
+    a.volume = Math.max(0, Math.min(1, from + (to - from) * k))
+    if (k >= 1) { clearInterval(a._fade); done?.() }
+  }, 30)
 }
 
 // ---------- Lecteur de story ----------
@@ -331,6 +438,9 @@ export function Story({ d, year, sample, onClose }) {
   const held = useRef(false)
   const pic = useArtistPics(d.topArtists, 6)
   const last = slides.length - 1
+  const [muted, setMuted] = useState(() => localStorage.getItem('boum-recap-muted') === '1')
+  const song = useBackgroundSong(slides[i].song || slides[0].song, muted, paused)
+  const mute = () => setMuted((m) => { localStorage.setItem('boum-recap-muted', m ? '0' : '1'); return !m })
 
   const goTo = (n) => { elapsed.current = 0; setI(Math.max(0, Math.min(last, n))) }
 
@@ -387,11 +497,13 @@ export function Story({ d, year, sample, onClose }) {
         </div>
         <div class="rc-top">
           <div class="rc-brand">{APP_NAME} <span>Récap {year}</span></div>
+          <button class="rc-iconbtn" onClick={mute} aria-label={muted ? 'Remettre le son' : 'Couper le son'}><Icon name={muted ? 'speaker-slash' : 'speaker-high'} size={16} /></button>
           <button class="rc-iconbtn" onClick={() => setPaused((p) => !p)} aria-label={paused ? 'Reprendre' : 'Pause'}><Icon name={paused ? 'play-fill' : 'pause-fill'} size={16} /></button>
           <button class="rc-iconbtn" onClick={onClose} aria-label="Fermer"><Icon name="x-bold" size={16} /></button>
         </div>
         {sample && <div class="rc-sample"><Icon name="eye" size={14} />Aperçu avec des données d’exemple</div>}
         <S.C key={i} d={d} year={year} sample={sample} pic={pic} onReplay={() => goTo(0)} onClose={onClose} />
+        {song && !muted && <div class="rc-nowsong" key={song.id}><span class="rc-eq mini" aria-hidden="true"><i /><i /><i /></span><span class="ellipsis">{song.title} · {song.artist}</span></div>}
       </div>
       <div class="rc-navs" aria-hidden="false">
         <button class="rc-nav" onClick={() => goTo(i - 1)} disabled={i === 0} aria-label="Précédent"><Icon name="caret-left-bold" size={20} /></button>

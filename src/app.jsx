@@ -68,7 +68,7 @@ function Sidebar() {
         <SideLink to="explore" icon="squares-four-fill" label="Explorer" active={is('explore') || is('genre')} />
         <SideLink to="swipe" icon="cards-three-fill" label="Swipe" active={is('swipe')} />
         <SideLink to="blindtest" icon="lightning-fill" label="Blind test" active={is('blindtest')} />
-        <SideLink to="recap" icon="sparkle-fill" label="Récap" active={is('recap') || is('stats')} />
+        <SideLink to="recap" icon="confetti-fill" label="Récap" active={is('recap') || is('stats')} />
       </div>
       <div class="side-group">
         <div class="side-label">Bibliothèque</div>

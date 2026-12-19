@@ -30,7 +30,7 @@ function RecapBanner() {
       <div class="eyebrow">{isSeason ? 'C’est l’heure du bilan' : 'Tes statistiques'}</div>
       <h2>{isSeason ? `Ton Récap ${year} est prêt.` : 'Ce que tu écoutes vraiment.'}</h2>
       <p>{isSeason ? 'Tes artistes, tes titres, tes heures d’écoute et ta personnalité musicale.' : 'Top artistes, top titres, heures d’écoute, mois par mois.'}</p>
-      <div class="row"><span class="btn btn-white btn-sm"><Icon name="sparkle-fill" size={16} />{isSeason ? 'Voir mon Récap' : 'Voir mes stats'}</span></div>
+      <div class="row"><span class="btn btn-white btn-sm"><Icon name="confetti-fill" size={16} />{isSeason ? 'Voir mon Récap' : 'Voir mes stats'}</span></div>
     </div>
   )
 }

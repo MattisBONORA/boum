@@ -48,7 +48,7 @@ export function Recap() {
       <Backdrop pal={0} />
       <div class="rc-top"><div class="rc-brand">Boum <span>Récap {year}</span></div><button class="rc-iconbtn" onClick={leave} aria-label="Fermer"><Icon name="x-bold" size={16} /></button></div>
       <div class="rc-slide rc-center">
-        <div class="rc-badge"><Icon name="sparkle-fill" size={56} /></div>
+        <div class="rc-badge"><Icon name="confetti-fill" size={56} /></div>
         <h1 class="rc-title">Ton Récap {year} se remplit au fil de tes écoutes</h1>
         <p class="rc-sub">Il faut au moins {MIN_PLAYS} écoutes pour un Récap digne de ce nom. Tu en es à <b>{real.count}</b>. Chaque titre écouté plus de 30 secondes compte.</p>
         <div class="rc-meter"><i style={{ width: Math.min(100, (real.count / MIN_PLAYS) * 100) + '%' }} /></div>
