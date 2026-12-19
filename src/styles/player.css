@@ -130,7 +130,9 @@
    ou carte flottante pour le tout premier toucher sur iPhone. */
 .yt-host { position: fixed; z-index: 40; display: none; }
 .yt-host.on { display: block; }
-.yt-frame { width: 100%; height: 100%; border-radius: inherit; overflow: hidden; background: #000; }
+.yt-frame { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; background: #000; }
+/* Le lecteur de relais (titre suivant en préparation) ne se voit jamais. */
+.yt-frame.standby { opacity: 0; pointer-events: none; z-index: -1; }
 .yt-host iframe { width: 100%; height: 100%; border: 0; display: block; }
 .yt-cap { display: none; }
 .yt-host.ghost { left: 0; bottom: 0; width: 320px; height: 180px; opacity: 0; pointer-events: none; z-index: -1; }
@@ -140,7 +142,7 @@
   z-index: 160; border-radius: 20px; padding: 6px; background: rgba(28,28,32,.92); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
   box-shadow: 0 24px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); animation: fadeIn .3s;
 }
-.yt-host.tap .yt-frame { border-radius: 15px; }
+.yt-host.tap .yt-frame { inset: 6px; border-radius: 15px; }
 .yt-host.tap .yt-cap {
   display: flex; align-items: center; justify-content: center; gap: 8px; position: absolute; left: 0; right: 0; top: -38px;
   font-size: 13.5px; font-weight: 650; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.6); pointer-events: none;

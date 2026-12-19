@@ -201,7 +201,7 @@ function stopAll() {
   coverStop(true)
   audio.pause()
   audio.removeAttribute('src')
-  yt.ytStop()
+  yt.ytStop(true)
   playing.value = false
   mode.value = null
 }
@@ -262,7 +262,43 @@ posTimer = setInterval(() => {
     const d = yt.ytDuration()
     if (d) dur.value = d
   }
+  if (playing.value && pos.value >= PREP_AFTER) prepareNext()
 }, 300)
+
+// ---------- Titre suivant préparé en coulisses ----------
+// Après quelques secondes d'écoute, le lecteur YouTube de relais charge le titre suivant
+// sans le son : sa pub passe pendant que tu écoutes celui-ci. Au changement de titre,
+// le morceau démarre directement, sans pub. (Pas tout de suite : si tu zappes vite,
+// on n'use pas le quota de recherches YouTube pour rien.)
+const PREP_AFTER = 6
+let prepFor = null
+
+function upcoming() {
+  if (repeat.value === 'one') return null // la boucle relance le même lecteur
+  if (qi.value < queue.value.length - 1) return queue.value[qi.value + 1]
+  if (repeat.value === 'all') return queue.value[0] || null
+  return null
+}
+
+// Ce titre passera-t-il par YouTube ? (même ordre de choix que resolve)
+function goesToYt(t) {
+  if (!t || t.src === 'local' || t.src === 'audius' || !navigator.onLine) return false
+  if (offline.value.has(t.id)) return false
+  const loc = localIndex.value.get(keyOf(t))
+  if (loc && offline.value.has(loc.id)) return false
+  return t.src === 'youtube' ? !!t.yt : yt.ytEnabled()
+}
+
+async function prepareNext(n = upcoming()) {
+  const key = (current.value?.id || '') + '>' + (n?.id || '')
+  if (prepFor === key) return
+  prepFor = key
+  if (!goesToYt(n)) return
+  try {
+    const id = n.src === 'youtube' ? n.yt : await yt.findVideo(n)
+    if (id && prepFor === key) yt.ytPrepare(id, n.duration)
+  } catch {}
+}
 
 // ---------- Commandes ----------
 export function playList(list, start = 0, opts = {}) {
@@ -449,6 +485,11 @@ export async function initPlayer() {
     repeat.value = s.repeat || 'off'
     dur.value = current.value?.duration || 0
     if (current.value) updateMediaSession(current.value)
+    // Sa vidéo est déjà connue : on la prépare tout de suite, pub comprise, pour que
+    // « Lecture » démarre le morceau directement.
+    const t = current.value
+    const id = t && (tracks.value[t.id]?.yt || t.yt)
+    if (id && goesToYt(t)) setTimeout(() => { if (!playing.value && current.value === t) { prepFor = 'start>' + t.id; yt.ytPrepare(id, t.duration) } }, 2500)
   }
   addEventListener('pagehide', () => flushListen())
 }
