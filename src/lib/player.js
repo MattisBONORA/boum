@@ -75,7 +75,7 @@ async function coverStart() {
   try { url = t.src === 'deezer' ? await deezer.freshPreview(t.id) : t.preview } catch {}
   if (!cover || engine !== 'yt') return
   if (url) {
-    audio.loop = true
+    audio.loop = false // une seule fois : ensuite la nappe d'ambiance (pas le refrain en boucle)
     audio.volume = 0
     audio.src = url
     try {
@@ -219,6 +219,12 @@ audio.addEventListener('timeupdate', () => {
 })
 audio.addEventListener('durationchange', () => { if (engine === 'audio' && isFinite(audio.duration)) dur.value = audio.duration })
 audio.addEventListener('ended', () => { if (engine === 'audio') next(true) })
+// Pub plus longue que l'extrait : fondu de l'extrait vers la nappe d'ambiance.
+audio.addEventListener('timeupdate', () => {
+  if (!cover || engine !== 'yt' || ambientState() || !isFinite(audio.duration)) return
+  if (audio.currentTime > audio.duration - 2) { startAmbient(volume.value); fadeAudio(0, 1600) }
+})
+audio.addEventListener('ended', () => { if (cover && engine === 'yt' && !ambientState()) startAmbient(volume.value) })
 audio.addEventListener('error', () => {
   if (engine !== 'audio' || !audio.getAttribute('src')) return
   loading.value = false

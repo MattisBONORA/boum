@@ -21,6 +21,7 @@ export const ytNeedsTap = signal(false) // iPhone : premier lancement à toucher
 export const ytSlot = signal(null) // emplacement de la pochette dans le grand lecteur
 export const ytAd = signal(false) // une pub est en cours (masquée)
 export const ytWarming = signal(false) // le lecteur de relais prépare le titre suivant
+export const ytSkip = signal(false) // pub longue : on montre le bouton « Ignorer » de YouTube
 
 let apiP = null
 let host = null
@@ -118,6 +119,12 @@ let lastMove = 0
 let monitorTimer = null
 let userPaused = false // pause demandée par toi : on ne relance rien
 let lastNudge = 0
+// Pub longue (plus de 31 s) : on relance le clip pour en tirer une plus courte (3 fois au plus),
+// puis on montre le bouton « Ignorer » de YouTube.
+const LONG_AD = 31
+const MAX_REROLLS = 3
+let rerolls = 0
+let rerollAt = 0
 let diagExtra = () => ''
 export const setDiagExtra = (fn) => { diagExtra = fn }
 
@@ -143,7 +150,9 @@ function sample(player, want, wantDur, prev) {
   if (rawMoved && ref != null && prev?.ref != null && !refMoved) sig.push('ref')
   if (raw != null && ref != null && Math.abs(raw - ref) > 2) sig.push('gap')
   if (pdur > 0 && idur > 0 && Math.abs(pdur - idur) > 1.5) sig.push('pdur')
-  return { st, t, d, vid, raw, ref, moved: moved || rawMoved, sig, opts: (pi.options || []).join(',') }
+  // Durée de la pub en cours (barre de YouTube), si on la connaît.
+  const adLen = sig.includes('pdur') ? pdur : 0
+  return { st, t, d, vid, raw, ref, adLen, moved: moved || rawMoved, sig, opts: (pi.options || []).join(',') }
 }
 
 // Journal de diagnostic (les 2 dernières minutes environ), lisible avec boumDiag() dans la console.
@@ -163,6 +172,7 @@ function setAd(on) {
   ytAd.value = on
   try { if (on) P()?.mute?.() } catch {}
   adSince = on ? Date.now() : 0
+  if (!on) ytSkip.value = false
   handlers.ad?.(on)
 }
 
@@ -176,6 +186,7 @@ function confirmContent(x) {
     p.unMute()
     p.setVolume(vol)
   } catch {}
+  ytSkip.value = false
   if (ytAd.value) setAd(false)
   else handlers.ad?.(false)
 }
@@ -207,6 +218,13 @@ function monitor() {
     if (!userPaused && Date.now() - lastMove > 5000 && Date.now() - lastNudge > 5000) {
       lastNudge = Date.now()
       try { player.playVideo() } catch {}
+    }
+    if (x.adLen > LONG_AD && (x.raw ?? x.t) < x.adLen - 4 && Date.now() - rerollAt > 4000) {
+      if (rerolls < MAX_REROLLS) {
+        rerolls++
+        rerollAt = Date.now()
+        try { player.mute(); player.loadVideoById({ videoId: expected, startSeconds: startAt }) } catch {}
+      } else if (!ytSkip.value && (x.raw ?? x.t) > 3) ytSkip.value = true
     }
     // Garde-fou : jamais muet indéfiniment si plus rien ne ressemble à une pub.
     const strong = x.sig.some((s) => s === 'id' || s === 'dur' || s === 'pdur')
@@ -247,7 +265,15 @@ function warmTick() {
   w.prev = x
   logDiag(x, 'R')
   if (x.moved) w.moved = Date.now()
-  if (x.sig.length) { w.state = 'ad'; w.ok = 0 }
+  if (x.sig.length) {
+    w.state = 'ad'
+    w.ok = 0
+    if (x.adLen > LONG_AD && (x.raw ?? x.t) > 0.5 && (w.rerolls || 0) < MAX_REROLLS && Date.now() - (w.rerollAt || 0) > 4000) {
+      w.rerolls = (w.rerolls || 0) + 1
+      w.rerollAt = Date.now()
+      try { sl.player.mute(); sl.player.loadVideoById({ videoId: w.id, startSeconds: 0 }) } catch {}
+    }
+  }
   else if (x.st === 1 && x.moved) {
     w.ok = (w.ok || 0) + 1
     if (w.ok >= 3) {
@@ -314,6 +340,8 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0) {
     expectedDur = trackDuration || 0
     startAt = start
     userPaused = false
+    rerolls = 0
+    ytSkip.value = false
     ytNeedsTap.value = false
     if (ytAd.value) { ytAd.value = false; adSince = 0 }
     ytVisible.value = true
@@ -338,6 +366,8 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0) {
   startAt = start
   confirmed = false
   userPaused = false
+  rerolls = 0
+  ytSkip.value = false
   if (ytAd.value) setAd(false)
   ytVisible.value = true
   // Muet au départ : si une pub passe avant qu'on la repère, on ne l'entend pas.
@@ -392,10 +422,15 @@ function follow() {
     const on = live || ytWarming.value
     const show = live && !ytAd.value && (ytNeedsTap.value || ytShowVideo())
     const docked = show && el && el.isConnected
+    const skip = live && ytAd.value && ytSkip.value
+    const card = skip || (show && !docked && ytNeedsTap.value)
     host.classList.toggle('on', on)
     host.classList.toggle('docked', !!docked)
-    host.classList.toggle('tap', show && !docked && ytNeedsTap.value)
-    host.classList.toggle('ghost', on && !docked && !(show && ytNeedsTap.value))
+    host.classList.toggle('tap', !!card)
+    host.classList.toggle('ghost', on && !docked && !card)
+    const cap = host.querySelector('.yt-cap')
+    const txt = skip ? 'Pub longue : clique sur « Ignorer »' : 'Touche pour lancer la lecture intégrale'
+    if (cap && cap.textContent !== txt) cap.textContent = txt
     if (docked) {
       const r = el.getBoundingClientRect()
       Object.assign(host.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' })
@@ -407,6 +442,7 @@ function follow() {
 ytSlot.subscribe(() => host && follow())
 ytNeedsTap.subscribe(() => host && follow())
 ytAd.subscribe(() => host && follow())
+ytSkip.subscribe(() => host && follow())
 settings.subscribe(() => host && follow())
 ytVisible.subscribe((v) => { if (v) ensureHost(); if (host) follow() })
 ytWarming.subscribe((v) => { if (v) ensureHost(); if (host) follow() })
