@@ -190,7 +190,7 @@ export function Settings() {
           <Row icon="film-strip" color="#ff9f0a" title="Afficher le clip" hint="La vidéo remplace la pochette dans le grand lecteur.">
             <Switch checked={!!s.ytVideo} onChange={(v) => setSetting('ytVideo', v)} label="Afficher le clip" />
           </Row>
-          <Row icon="infinity" color="#5e5ce6" title="Lecture automatique" hint="À la fin de la file, enchaîne avec des titres similaires">
+          <Row icon="infinity" color="#5e5ce6" title="Lecture automatique" hint="Activée : le titre suivant démarre tout seul, et des titres similaires s’ajoutent à la fin de la file. Coupée : la musique se met en pause à la fin de chaque titre (ou recommence si Répéter est activé).">
             <Switch checked={s.autoplay} onChange={(v) => setSetting('autoplay', v)} label="Lecture automatique" />
           </Row>
         </div>

@@ -395,7 +395,7 @@ function Queue() {
       <div class="queue-tools">
         <button class={`chip ${shuffleOn.value ? 'on' : ''}`} onClick={toggleShuffle}><Icon name="shuffle-bold" size={16} />Aléatoire</button>
         <button class={`chip ${repeat.value !== 'off' ? 'on' : ''}`} onClick={cycleRepeat}><Icon name={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={16} />{repeat.value === 'one' ? 'Répéter 1' : 'Répéter'}</button>
-        <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => { const v = !settings.value.autoplay; setSetting('autoplay', v); toast(v ? 'Lecture auto : des titres du même style s’ajoutent à la fin, la musique ne s’arrête jamais' : 'Lecture auto coupée : la musique s’arrête à la fin de la file') }} title="Lecture automatique : quand la file se termine, Boum ajoute des titres du même style"><Icon name="infinity" size={16} />Lecture auto</button>
+        <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => { const v = !settings.value.autoplay; setSetting('autoplay', v); toast(v ? 'Lecture auto : à la fin d’un titre, le suivant démarre (et des titres du même style s’ajoutent à la fin de la file)' : 'Lecture auto coupée : à la fin d’un titre, la musique se met en pause (ou recommence si Répéter est activé)', { ms: 4500 }) }} title="Activée : le titre suivant démarre tout seul, et des titres du même style s’ajoutent quand la file se termine. Coupée : la musique se met en pause à la fin de chaque titre (ou recommence avec Répéter)."><Icon name="infinity" size={16} />Lecture auto</button>
       </div>
       <QuotaNote />
       {qi.value > 0 && (

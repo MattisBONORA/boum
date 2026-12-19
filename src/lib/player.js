@@ -650,6 +650,12 @@ export const pause = () => { if (playing.value) toggle() }
 
 export async function next(auto = false) {
   if (auto && repeat.value === 'one') { seek(0); engine === 'yt' ? yt.ytPlay() : audio.play().catch(() => {}); return }
+  // Lecture auto coupée : on ne passe pas au titre suivant tout seul. Le titre fini revient au début,
+  // en pause ; avec « Répéter », il recommence.
+  if (auto && !settings.value.autoplay) {
+    if (repeat.value !== 'off') { seek(0); engine === 'yt' ? yt.ytPlay() : audio.play().catch(() => {}); return }
+    flushListen(); pause(); seek(0); return
+  }
   if (qi.value < queue.value.length - 1) { startTrack(qi.value + 1, auto); return }
   if (repeat.value === 'all' && queue.value.length) { startTrack(0, auto); return }
   if (settings.value.autoplay && current.value) {
