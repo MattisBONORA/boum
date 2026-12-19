@@ -618,16 +618,27 @@ function spend(path) {
   ytQuota.value = q
 }
 // Recherches encore « raisonnables » aujourd'hui pour préparer des titres à l'avance.
-export const searchesLeft = () => Math.max(0, 100 - readQuota().s)
+// Quota épuisé (YouTube l'a dit) : plus aucune recherche jusqu'à la remise à zéro (9 h en France).
+export const searchesOut = () => readQuota().out === quotaDay()
+export const searchesLeft = () => (searchesOut() ? 0 : Math.max(0, 100 - readQuota().s))
+function markOut() {
+  const q = readQuota()
+  q.out = quotaDay()
+  try { localStorage.setItem('boum-quota', JSON.stringify(q)) } catch {}
+  ytQuota.value = q
+}
 
 async function api(path, params) {
+  if (path === 'search' && searchesOut()) throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)')
   spend(path)
   const u = new URL('https://www.googleapis.com/youtube/v3/' + path)
   Object.entries({ ...params, key: ytKey() }).forEach(([k, v]) => u.searchParams.set(k, v))
   const r = await fetch(u)
   if (r.ok) return r.json()
   const err = await r.json().catch(() => ({}))
-  throw new Error(err?.error?.errors?.[0]?.reason === 'quotaExceeded' ? 'Quota YouTube du jour atteint' : 'Recherche YouTube impossible')
+  const quota = err?.error?.errors?.[0]?.reason === 'quotaExceeded' || /quota exceeded/i.test(err?.error?.message || '')
+  if (quota) { markOut(); throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)') }
+  throw new Error('Recherche YouTube impossible')
 }
 
 // Durée, contenu sous licence et pays bloqués de quelques vidéos (1 unité de quota).

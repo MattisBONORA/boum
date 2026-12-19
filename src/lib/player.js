@@ -423,11 +423,13 @@ function wanted() {
   else if (cur && !yt.ytVisible.value && !playing.value) list.push({ t: cur, search: false, fast: true }) // reprise : là où tu t'étais arrêté
   if (up[0]) list.push({ t: up[0], search: true, fast: true })
   // Toute la suite tout de suite (le quota de recherches du jour reste surveillé).
-  for (const t of up.slice(1)) list.push({ t, search: yt.searchesLeft() > 20 })
+  // Économie : une recherche YouTube coûte cher (environ 100 par jour). On ne cherche que pour le
+  // titre attendu, le suivant et celui d'après ; plus loin, seulement les titres déjà trouvés.
+  up.slice(1).forEach((t, k) => list.push({ t, search: k === 0 && yt.searchesLeft() > 50 }))
   // Les 2 titres d'avant restent prêts pour « Précédent » (leur vidéo est déjà connue).
   for (let k = 1; k <= yt.PREV_N && qi.value - k >= 0; k++) list.push({ t: queue.value[qi.value - k], search: false, fast: true })
   // Le titre survolé passe en dernier : il ne chasse aucun des titres de la file.
-  if (hint && Date.now() - hint.at < 90000) list.push({ t: hint.t, search: yt.searchesLeft() > 40 })
+  if (hint && Date.now() - hint.at < 90000) list.push({ t: hint.t, search: yt.searchesLeft() > 70 })
   return list
 }
 

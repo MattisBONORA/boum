@@ -4,7 +4,7 @@ import { settings, setSetting, exportBackup, importBackup, offline, libraryTrack
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow } from '../lib/sync.js'
 import { downloadFile, isIOS, isStandalone, plural } from '../lib/util.js'
-import { ytExt, ytExtVer, ytQuota } from '../lib/youtube.js'
+import { ytExt, ytExtVer, ytQuota, searchesOut } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -106,7 +106,9 @@ export function Settings() {
             </form>
             {hasKey && (
               <div class="dim2" style={{ fontSize: 12.5, marginTop: 8 }}>
-                Recherches de vidéos aujourd’hui sur cet appareil : {ytQuota.value.s || 0} sur 100 environ. Seuls les titres jamais écoutés en demandent une : ceux déjà trouvés sont gardés dans ton compte.
+                {ytQuota.value && searchesOut()
+                  ? 'Plus de recherches YouTube pour aujourd’hui : les titres jamais écoutés passent en extrait jusqu’à 9 h. Ceux déjà trouvés jouent en entier.'
+                  : `Recherches de vidéos aujourd’hui sur cet appareil : ${ytQuota.value.s || 0} sur 100 environ. Seuls les titres jamais écoutés en demandent une : ceux déjà trouvés sont gardés dans ton compte.`}
               </div>
             )}
           </div>
