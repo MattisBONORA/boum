@@ -358,7 +358,8 @@ function warmOne(sl) {
 // Personne n'attend un titre préparé en coulisses : on laisse donc sa pub jouer en entier (sans
 // le son) au lieu de la faire avancer par l'extension. Seules les pubs très longues (plus d'une
 // minute) sont encore avancées. Le titre qu'on attend, lui, voit toujours sa pub passée tout de suite.
-const watchAds = () => settings.value.watchAds !== false
+// Essai abandonné à ta demande : toutes les pubs sont passées tout de suite, même en coulisses.
+const watchAds = () => false
 function extCfg(sl, cfg) {
   try { sl.player?.getIframe?.()?.contentWindow?.postMessage({ source: 'boum', type: 'cfg', cfg }, '*') } catch {}
 }

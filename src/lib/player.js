@@ -447,17 +447,17 @@ async function refreshPrep() {
       if (more.length && current.value === cur) { queue.value = [...queue.value, ...more]; persist() }
     }
     if (!yt.ytEnabled()) return
-    const items = []
-    for (const { t, search, fast } of wanted()) {
-      if (!t || !goesToYt(t)) continue
+    // Tous les titres en même temps (vidéo à trouver, intro à sauter), pas l'un après l'autre.
+    const found = await Promise.all(wanted().map(async ({ t, search, fast }) => {
+      if (!t || !goesToYt(t)) return null
       let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
       if (!id && search) { try { id = await yt.findVideo(t) } catch {} }
-      if (!id || id === '-') continue
+      if (!id || id === '-') return null
       let start = 0
       if (skipIntros()) { try { start = introEnd(await gaps(id)) } catch {} }
-      items.push({ id, dur: t.duration, start, fast })
-    }
-    yt.ytWant(items)
+      return { id, dur: t.duration, start, fast }
+    }))
+    yt.ytWant(found.filter(Boolean))
   } finally {
     prepBusy = false
     if (prepAgain) { prepAgain = false; refreshPrep() }
