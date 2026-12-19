@@ -96,30 +96,79 @@ function ensurePlayer(sl = A()) {
 export function on(h) { handlers = h }
 
 // ---------- Détection des pubs ----------
-// L'API YouTube ne signale pas les pubs : on les reconnaît à trois indices.
-//   1. la vidéo en cours n'est pas celle demandée ;
-//   2. sa durée est celle d'une pub (moins de 75 s pour un morceau de plus de 1 min 30) ;
-//   3. le lecteur dit « lecture » mais la position du morceau n'avance pas.
+// L'API YouTube ne signale pas les pubs : on les reconnaît à plusieurs indices.
+//   id    la vidéo en cours n'est pas celle demandée ;
+//   dur   sa durée est celle d'une pub (moins de 75 s pour un morceau de plus de 1 min 30) ;
+//   state l'horloge avance alors que le lecteur ne dit pas « lecture » ;
+//   ref   l'horloge avance mais pas la position du morceau ;
+//   gap   l'horloge et la position du morceau ne disent pas la même chose ;
+//   stuck le lecteur dit « lecture » mais rien n'avance.
+// Et surtout : le son reste coupé tant qu'on n'est pas sûr que c'est le morceau qui joue.
 let expected = null
 let expectedDur = 0
-let lastT = 0
+let startAt = 0
+let confirmed = false // le vrai morceau joue (son rétabli)
+let prevA = null
 let stuck = 0
-let moving = 0
+let okTicks = 0
+let adTicks = 0
 let adSince = 0
+let lastMove = 0
 let reloaded = false
 let monitorTimer = null
 
-const looksLikeAd = (vid, d, want, wantDur) => (!!vid && vid !== want) || (d > 0 && d < 75 && (wantDur === 0 || wantDur > 90))
+const num = (x) => (typeof x === 'number' && isFinite(x) ? x : null)
+
+function sample(player, want, wantDur, prev) {
+  const st = player.getPlayerState()
+  const t = player.getCurrentTime() || 0
+  const d = player.getDuration() || 0
+  const vid = player.getVideoData?.()?.video_id
+  const pi = player.playerInfo || {}
+  const raw = num(pi.currentTime)
+  const ref = num(pi.progressState?.current) ?? num(pi.mediaReferenceTime)
+  const moved = !!prev && t - prev.t > 0.05
+  const rawMoved = !!prev && raw != null && prev.raw != null && raw - prev.raw > 0.05
+  const refMoved = !!prev && ref != null && prev.ref != null && ref - prev.ref > 0.05
+  const sig = []
+  if (vid && vid !== want) sig.push('id')
+  if (d > 0 && d < 75 && (wantDur === 0 || wantDur > 90)) sig.push('dur')
+  if ((rawMoved || moved) && st !== 1 && st !== 2) sig.push('state')
+  if (rawMoved && ref != null && prev?.ref != null && !refMoved) sig.push('ref')
+  if (raw != null && ref != null && Math.abs(raw - ref) > 2) sig.push('gap')
+  return { st, t, d, vid, raw, ref, moved: moved || rawMoved, sig, opts: (pi.options || []).join(',') }
+}
+
+// Journal de diagnostic (les 2 dernières minutes environ), lisible avec boumDiag() dans la console.
+const diag = []
+let diagSaved = 0
+function logDiag(x, who) {
+  diag.push([Date.now(), who, x.st, +x.t.toFixed(1), x.raw == null ? null : +x.raw.toFixed(1), x.ref == null ? null : +x.ref.toFixed(1), +x.d.toFixed(0), x.vid === expected ? 1 : x.vid || 0, x.sig.join(','), ytAd.value ? 1 : 0, confirmed ? 1 : 0, x.opts])
+  if (diag.length > 400) diag.splice(0, diag.length - 400)
+  if (Date.now() - diagSaved > 5000) { diagSaved = Date.now(); try { localStorage.setItem('boum-diag', JSON.stringify(diag.slice(-300))) } catch {} }
+}
+window.boumDiag = () => { try { return JSON.parse(localStorage.getItem('boum-diag') || '[]') } catch { return [] } }
 
 function setAd(on) {
   if (ytAd.value === on) return
   ytAd.value = on
-  try {
-    if (on) P()?.mute?.()
-    else { P()?.unMute?.(); P()?.setVolume?.(vol) }
-  } catch {}
+  try { if (on) P()?.mute?.() } catch {}
   adSince = on ? Date.now() : 0
   handlers.ad?.(on)
+}
+
+// Le vrai morceau joue : on remet le son (en revenant au début s'il a démarré en silence).
+function confirmContent(x) {
+  const p = P()
+  confirmed = true
+  stuck = adTicks = 0
+  try {
+    if (x.t - startAt < 4 && x.t - startAt > 0.3) p.seekTo(startAt, true)
+    p.unMute()
+    p.setVolume(vol)
+  } catch {}
+  if (ytAd.value) setAd(false)
+  else handlers.ad?.(false)
 }
 
 function monitor() {
@@ -127,27 +176,30 @@ function monitor() {
   const player = P()
   if (!player || !ytVisible.value || !expected) return
   if (import.meta.env.DEV && window.__boumAdHold) return
-  let st, t, d, vid
-  try {
-    st = player.getPlayerState()
-    t = player.getCurrentTime() || 0
-    d = player.getDuration() || 0
-    vid = player.getVideoData?.()?.video_id
-  } catch { return }
-  const moved = t - lastT > 0.05
-  lastT = t
-  const wrongId = !!vid && vid !== expected
-  const shortAd = looksLikeAd(null, d, expected, expectedDur)
-  if (!ytAd.value) {
-    stuck = st === 1 && !moved ? stuck + 1 : 0
-    if (st !== 2 && (wrongId || (st === 1 && shortAd) || stuck >= 4)) { ytNeedsTap.value = false; setAd(true) }
-  } else {
-    moving = st === 1 && moved && !wrongId && !shortAd ? moving + 1 : 0
-    if (moving >= 2) { moving = 0; setAd(false) }
+  let x
+  try { x = sample(player, expected, expectedDur, prevA) } catch { return }
+  prevA = x
+  if (x.moved) { lastMove = Date.now(); if (ytNeedsTap.value) ytNeedsTap.value = false }
+  if (Date.now() - loadedAt < 150000 || ytAd.value) logDiag(x, 'A')
+  stuck = x.st === 1 && !x.moved ? stuck + 1 : 0
+  const adNow = x.sig.length > 0 || stuck >= 4
+  if (adNow) {
+    okTicks = 0
+    adTicks++
+    if (!ytAd.value && x.st !== 2 && adTicks >= 2) { ytNeedsTap.value = false; setAd(true) }
+  } else if (x.st === 1 && x.moved) {
+    adTicks = 0
+    okTicks++
+    if (okTicks >= 2 && (!confirmed || ytAd.value)) confirmContent(x)
+  }
+  if (ytAd.value && adSince) {
     // Pub très longue : on relance une fois le clip, souvent sans nouvelle pub.
-    else if (!reloaded && adSince && Date.now() - adSince > 40000) {
+    if (!reloaded && Date.now() - adSince > 40000) {
       reloaded = true
-      try { player.loadVideoById({ videoId: expected, startSeconds: 0 }) } catch {}
+      try { player.loadVideoById({ videoId: expected, startSeconds: startAt }) } catch {}
+    } else if (Date.now() - adSince > 150000) {
+      // Garde-fou : on ne laisse jamais le morceau muet indéfiniment.
+      confirmContent(x)
     }
   }
 }
@@ -156,18 +208,21 @@ function monitor() {
 if (import.meta.env.DEV) window.__boumAd = setAd
 if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => cur }
 
+let loadedAt = 0
 function ensureMonitor() {
   if (!monitorTimer) monitorTimer = setInterval(monitor, 400)
 }
 function startMonitor() {
-  stuck = moving = 0
-  lastT = 0
+  stuck = okTicks = adTicks = 0
+  prevA = null
+  lastMove = 0
+  loadedAt = Date.now()
   ensureMonitor()
 }
 
 // ---------- Relais : préparer le titre suivant ----------
-// Le relais charge la vidéo sans le son. Dès que le vrai morceau démarre (pub finie ou
-// absente), on le met en pause au tout début : il attend qu'on bascule dessus.
+// Le relais charge la vidéo sans le son. Dès qu'on est sûr que le vrai morceau joue
+// (pub finie ou absente), on le met en pause au tout début : il attend la bascule.
 function syncWarming() {
   const w = B().warm
   ytWarming.value = !!w && (w.state === 'loading' || w.state === 'ad')
@@ -177,19 +232,18 @@ function warmTick() {
   const sl = B()
   const w = sl.warm
   if (!w || !sl.player || w.state === 'ready' || w.state === 'failed') return
-  let st, t, d, vid
-  try {
-    st = sl.player.getPlayerState()
-    t = sl.player.getCurrentTime() || 0
-    d = sl.player.getDuration() || 0
-    vid = sl.player.getVideoData?.()?.video_id
-  } catch { return }
-  if (looksLikeAd(vid, d, w.id, w.dur)) w.state = 'ad'
-  else if (st === 1 && t > 0.25) {
-    // Le morceau lui-même joue : pub passée. On le cale au début et on attend.
-    try { sl.player.pauseVideo(); sl.player.seekTo(0, true) } catch {}
-    w.state = 'ready'
-  } else if ((st === -1 || st === 5 || st === 2) && !w.kicked && Date.now() - w.since > 5000) {
+  let x
+  try { x = sample(sl.player, w.id, w.dur, w.prev) } catch { return }
+  w.prev = x
+  logDiag(x, 'R')
+  if (x.sig.length) { w.state = 'ad'; w.ok = 0 }
+  else if (x.st === 1 && x.moved) {
+    w.ok = (w.ok || 0) + 1
+    if (w.ok >= 3) {
+      try { sl.player.pauseVideo(); sl.player.seekTo(0, true) } catch {}
+      w.state = 'ready'
+    }
+  } else if ((x.st === -1 || x.st === 5 || x.st === 2) && !w.kicked && Date.now() - w.since > 5000) {
     // Lecture automatique pas encore partie : on la relance une fois.
     w.kicked = true
     try { sl.player.mute(); sl.player.playVideo() } catch {}
@@ -215,17 +269,19 @@ export async function ytPrepare(videoId, trackDuration = 0) {
 }
 
 // ---------- Commandes ----------
-// pausedToo : après une bascule sur le relais, un lecteur resté en pause veut dire
-// que Safari a refusé de lancer le son sans toucher.
-function checkTap(p, videoId, pausedToo = false) {
-  // iPhone : si rien ne démarre (ni morceau ni pub), on montre la vidéo à toucher.
+// Rien ne bouge au bout de quelques secondes (ni morceau ni pub) : sur ordinateur on relance,
+// sur iPhone (ou si ça ne suffit pas) on montre la vidéo à toucher. Jamais pendant une pub.
+function checkTap(p, videoId, delay = 3000, retried = false) {
   setTimeout(() => {
     try {
-      if (expected !== videoId || ytAd.value || p !== P()) return
-      const s = p.getPlayerState()
-      if (s !== 1 && s !== 3 && (pausedToo || s !== 2) && (isIOS() || s === 5 || s === -1 || pausedToo)) ytNeedsTap.value = true
+      if (expected !== videoId || p !== P() || confirmed || ytAd.value) return
+      if (Date.now() - lastMove < 1500) return // ça avance : une pub ou le morceau, pas un blocage
+      const st = p.getPlayerState()
+      if (st === 3) { if (!retried) checkTap(p, videoId, 3000, true); return } // ça charge encore
+      if (!isIOS() && !retried) { p.playVideo(); checkTap(p, videoId, 3000, true); return }
+      ytNeedsTap.value = true
     } catch {}
-  }, 2500)
+  }, delay)
 }
 
 export async function ytLoad(videoId, start = 0, trackDuration = 0) {
@@ -241,6 +297,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0) {
     try { old.player?.mute?.(); old.player?.stopVideo?.() } catch {}
     expected = videoId
     expectedDur = trackDuration || 0
+    startAt = start
     reloaded = false
     ytNeedsTap.value = false
     if (ytAd.value) { ytAd.value = false; adSince = 0 }
@@ -248,22 +305,28 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0) {
     startMonitor()
     const p = relay.player
     if (w.state === 'ready') {
+      // Morceau déjà vérifié par le relais : il démarre tout de suite, avec le son.
+      confirmed = true
       try { if (start > 0.5) p.seekTo(start, true); p.unMute(); p.setVolume(vol); p.playVideo() } catch {}
     } else {
-      // La pub n'est pas finie : on la laisse finir en silence, l'extrait prend le relais.
+      // Pas encore vérifié (pub peut-être en cours) : muet, l'extrait couvre jusqu'à confirmation.
+      confirmed = false
       setAd(true)
       try { p.playVideo() } catch {}
     }
-    checkTap(p, videoId, w.state === 'ready')
+    checkTap(p, videoId)
     return
   }
   const p = await ensurePlayer(A())
   expected = videoId
   expectedDur = trackDuration || 0
+  startAt = start
+  confirmed = false
   reloaded = false
   if (ytAd.value) setAd(false)
   ytVisible.value = true
-  try { p.unMute(); p.setVolume(vol) } catch {}
+  // Muet au départ : si une pub passe avant qu'on la repère, on ne l'entend pas.
+  try { p.mute() } catch {}
   p.loadVideoById({ videoId, startSeconds: start })
   startMonitor()
   checkTap(p, videoId)
@@ -272,15 +335,17 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0) {
 export const ytPlay = () => P()?.playVideo?.()
 export const ytPause = () => P()?.pauseVideo?.()
 export const ytSeek = (s) => P()?.seekTo?.(s, true)
-export const ytTime = () => (ytAd.value ? 0 : P()?.getCurrentTime?.() || 0)
-export const ytDuration = () => (ytAd.value ? 0 : P()?.getDuration?.() || 0)
+// Tant que le morceau n'est pas confirmé (ou pendant une pub), la position reste au départ.
+export const ytTime = () => (ytAd.value || !confirmed ? startAt : P()?.getCurrentTime?.() || 0)
+export const ytDuration = () => (ytAd.value || !confirmed ? 0 : P()?.getDuration?.() || 0)
 export function ytVolume(v) {
   vol = Math.round(v * 100)
-  if (!ytAd.value) P()?.setVolume?.(vol)
+  if (!ytAd.value && confirmed) P()?.setVolume?.(vol)
 }
 // all : arrête aussi le relais (plus rien à jouer).
 export function ytStop(all = false) {
   expected = null
+  confirmed = false
   try { P()?.stopVideo?.() } catch {}
   if (all) {
     const r = B()

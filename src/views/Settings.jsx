@@ -160,6 +160,7 @@ export function Settings() {
         <h3>À propos</h3>
         <div class="set-card"><div class="set-text">
           {APP_NAME} est une app personnelle, gratuite et sans publicité. Catalogue et extraits : Deezer. Titres complets gratuits : Audius. Lecture intégrale : lecteur YouTube officiel. Paroles : LRCLIB. Icônes : Phosphor. Tes fichiers restent sur ton appareil.
+          <div class="dim2" style={{ marginTop: 8 }}>Version du {__BUILD__}</div>
         </div></div>
       </div>
     </div>
