@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
 import { PageTitle, Icon, Card, TrackList, Empty, Btn, Artwork, Section, Segmented, BackBar } from '../components/ui.jsx'
-import { libraryTracks, libraryAlbums, libraryArtists, playlistList, playlistTracks, createPlaylist, createSharedPlaylist, offline, tracks, likedTracks } from '../lib/store.js'
+import { libraryTracks, libraryAlbums, libraryArtists, playlistList, playlistTracks, createPlaylist, createSharedPlaylist, offline, tracks, likedTracks, famMe } from '../lib/store.js'
 import { isFamilyMember, user } from '../lib/sync.js'
 import { playList } from '../lib/player.js'
 import { href, go, route } from '../lib/router.js'
@@ -104,7 +104,7 @@ function Playlists() {
     }
   })
   const fam = isFamilyMember()
-  const newFam = () => openSheet('prompt', { title: 'Nouvelle playlist de la famille', text: 'Tout le monde dans la famille la verra et pourra y ajouter des titres.', placeholder: 'Nom de la playlist', ok: 'Créer', onSubmit: (v) => { const id = createSharedPlaylist(v.trim() || 'Playlist de la famille', (user.value?.email || '').split('@')[0]); if (id) go('playlist/' + id) } })
+  const newFam = () => openSheet('prompt', { title: 'Nouvelle playlist de la famille', text: 'Tout le monde dans la famille la verra et pourra y ajouter des titres.', placeholder: 'Nom de la playlist', ok: 'Créer', onSubmit: (v) => { const id = createSharedPlaylist(v.trim() || 'Playlist de la famille', famMe().name || (user.value?.email || '').split('@')[0]); if (id) go('playlist/' + id) } })
   const card = (p) => {
     const tr = playlistTracks(p)
     return <Card item={{ ...p, title: p.name, artwork: p.cover, tracks: tr }} kind="playlist" to={href('playlist/' + p.id)} sub={(p.shared ? (p.by ? 'par ' + p.by + ' · ' : '') : '') + plural(tr.length, 'titre', 'titres')} onPlay={tr.length ? () => playList(tr, 0) : undefined} />

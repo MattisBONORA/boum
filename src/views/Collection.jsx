@@ -12,7 +12,7 @@ import { downloadMany, canDownload } from '../lib/downloads.js'
 import { toast } from '../components/toast.js'
 import { isFamilyMember, user, family } from '../lib/sync.js'
 import { TrackRow } from '../components/ui.jsx'
-const myName = () => (user.value?.email || '').split('@')[0]
+const myName = () => famMe().name || (user.value?.email || '').split('@')[0]
 
 export function CollHeader({ kind, title, art, artTracks, artist, artistId, meta, desc, list, actions = [], extra }) {
   const total = list.reduce((s, t) => s + (t.duration || 0), 0)
@@ -159,7 +159,7 @@ function PlaylistAdd({ p, list }) {
     if (!q.trim()) { setRes(null); return }
     tm.current = setTimeout(() => deezer.searchTracks(q.trim(), 20).then(setRes).catch(() => setRes([])), 400)
   }, [q])
-  const add = (t) => { addToPlaylist(p.id, [t], (user.value?.email || '').split('@')[0]); toast('Ajouté : ' + t.title, { icon: 'check-circle-fill' }) }
+  const add = (t) => { addToPlaylist(p.id, [t], myName()); toast('Ajouté : ' + t.title, { icon: 'check-circle-fill' }) }
   if (!open) return <div class="pl-add-open"><Btn kind="tinted" icon="plus-bold" onClick={() => setOpen(true)}>Ajouter des titres</Btn></div>
   return (
     <div class="pl-add">
@@ -183,7 +183,7 @@ function Suggest({ p, list }) {
     const seen = new Set()
     return lists.flat().filter((t) => !seen.has(t.id) && seen.add(t.id)).sort(() => Math.random() - 0.5)
   }, [key])
-  const add = (t) => { addToPlaylist(p.id, [t], (user.value?.email || '').split('@')[0]); toast('Ajouté : ' + t.title, { icon: 'check-circle-fill' }) }
+  const add = (t) => { addToPlaylist(p.id, [t], myName()); toast('Ajouté : ' + t.title, { icon: 'check-circle-fill' }) }
   const [n, setN] = useState(20)
   const all = (data || []).filter((t) => !ids.has(t.id))
   const show = all.slice(0, n)

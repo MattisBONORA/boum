@@ -109,7 +109,7 @@ async function checkFamily(u) {
   setFamilyPlaylistIO({
     save: (p) => fsM.setDoc(fsM.doc(fs, 'family', 'main', 'playlists', p.id), p).catch((e) => { console.warn('playlist partagée', e); toast('Modification de la playlist refusée : réessaie dans un instant') }),
     remove: (id) => fsM.deleteDoc(fsM.doc(fs, 'family', 'main', 'playlists', id)).catch(() => {})
-  }, { uid: u.uid, name: myName })
+  }, { uid: u.uid, name: myName, alias: (u.email || '').split('@')[0] })
   me = { uid: u.uid, name: myName }
   // Annuaire (prénoms), titres reçus, et mes chiffres pour le Récap de la famille.
   fsM.setDoc(fsM.doc(fs, 'family', 'main', 'people', u.uid), { name: myName, at: Date.now() }, { merge: true }).catch(() => {})

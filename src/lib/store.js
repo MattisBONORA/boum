@@ -301,7 +301,13 @@ export function setSharedPlaylists(list) {
   for (const [k, v] of Object.entries(playlists.value)) if (!v.shared) o[k] = v
   for (const p of list) o[p.id] = { ...p, shared: true, items: (p.tracks || []).map((t) => t.id) }
   playlists.value = o
+  // Anciennes playlists où mon adresse s'affichait à la place de mon prénom : on corrige une fois.
+  const al = famMeV.alias
+  if (al && famMeV.name && famMeV.name !== al) for (const p of list) {
+    if (p.by === al || (p.tracks || []).some((t) => t.addedBy === al)) saveShared(p)
+  }
 }
+const named = (n) => (n && n === famMeV.alias && famMeV.name ? famMeV.name : n)
 function sharedTrack(t) {
   const s = slim({ ...(tracks.value[t.id] || {}), ...t })
   const pick = settings.value.ytPicks?.[t.id]
@@ -310,7 +316,7 @@ function sharedTrack(t) {
   return s
 }
 function saveShared(p) {
-  const v = { id: p.id, name: p.name, desc: p.desc || '', tracks: p.tracks || [], by: p.by || famMeV.name, byUid: p.byUid || famMeV.uid, cover: p.cover || '', created: p.created || Date.now(), updated: Date.now() }
+  const v = { id: p.id, name: p.name, desc: p.desc || '', tracks: (p.tracks || []).map((t) => (t.addedBy && t.addedBy === famMeV.alias ? { ...t, addedBy: named(t.addedBy) } : t)), by: named(p.by) || famMeV.name, byUid: p.byUid || famMeV.uid, cover: p.cover || '', created: p.created || Date.now(), updated: Date.now() }
   playlists.value = { ...playlists.value, [p.id]: { ...v, shared: true, items: v.tracks.map((t) => t.id) } }
   famIO?.save(v)
 }
