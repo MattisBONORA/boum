@@ -18,7 +18,16 @@ initStore().then(() => {
   initPlayer()
   initSync()
 })
-if (import.meta.env.PROD) registerSW({ immediate: true })
+// Mise à jour automatique : on vérifie au lancement, à chaque retour sur l'app et toutes les 30 min.
+if (import.meta.env.PROD) registerSW({
+  immediate: true,
+  onRegisteredSW(_url, reg) {
+    if (!reg) return
+    const check = () => { if (navigator.onLine) reg.update().catch(() => {}) }
+    setInterval(check, 30 * 60 * 1000)
+    addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
+  }
+})
 
 // Glisser-déposer des fichiers audio n'importe où sur ordinateur
 addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault() })

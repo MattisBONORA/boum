@@ -152,9 +152,11 @@ let diagSaved = 0
 function logDiag(x, who) {
   diag.push([Date.now(), who, x.st, +x.t.toFixed(1), x.raw == null ? null : +x.raw.toFixed(1), x.ref == null ? null : +x.ref.toFixed(1), +x.d.toFixed(0), x.vid === expected ? 1 : x.vid || 0, x.sig.join(','), ytAd.value ? 1 : 0, confirmed ? 1 : 0, x.opts, diagExtra()])
   if (diag.length > 400) diag.splice(0, diag.length - 400)
-  if (Date.now() - diagSaved > 5000) { diagSaved = Date.now(); try { localStorage.setItem('boum-diag', JSON.stringify(diag.slice(-300))) } catch {} }
+  // Sauvegardé seulement par l'onglet qui joue (sinon un autre onglet Boum ouvert l'écrase).
+  if (expected && Date.now() - diagSaved > 5000) { diagSaved = Date.now(); try { localStorage.setItem('boum-diag', JSON.stringify(diag.slice(-300))) } catch {} }
 }
-window.boumDiag = () => { try { return JSON.parse(localStorage.getItem('boum-diag') || '[]') } catch { return [] } }
+// Journal de cet onglet ; à défaut, le dernier sauvegardé.
+window.boumDiag = () => { if (diag.length) return diag.slice(); try { return JSON.parse(localStorage.getItem('boum-diag') || '[]') } catch { return [] } }
 
 function setAd(on) {
   if (ytAd.value === on) return
