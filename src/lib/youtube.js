@@ -206,7 +206,9 @@ function monitor() {
   if (adNow) {
     okTicks = 0
     adTicks++
-    if (!ytAd.value && x.st !== 2 && adTicks >= 2) { ytNeedsTap.value = false; setAd(true) }
+    // Indice sûr (autre vidéo, barre de pub) : on masque tout de suite ; sinon on attend une confirmation.
+    const sure = x.sig.includes('pdur') || x.sig.includes('id')
+    if (!ytAd.value && x.st !== 2 && (adTicks >= 2 || sure)) { ytNeedsTap.value = false; setAd(true) }
   } else if (x.st === 1 && x.moved) {
     adTicks = 0
     okTicks++
