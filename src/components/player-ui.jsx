@@ -280,7 +280,7 @@ function Queue() {
             return (
               <div class="qrow qprev" onClick={() => jumpTo(idx)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: idx })}>
                 <Artwork src={t.artwork} size={40} />
-                <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+                <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
                 <QDot t={t} />
               </div>
             )

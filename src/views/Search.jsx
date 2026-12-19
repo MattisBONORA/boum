@@ -66,13 +66,15 @@ function LinkResult({ link }) {
   )
 }
 
-function CatalogResults({ q }) {
+const YtMore = ({ go }) => go ? <div class="yt-more"><Btn kind="gray" icon="youtube-logo" onClick={go}>Pas trouvé ? Chercher sur YouTube</Btn></div> : null
+
+function CatalogResults({ q, onYoutube }) {
   const { data, error, loading, reload } = useAsync(() => deezer.search(q), [q])
   if (error) return <ErrorBox error={error} retry={reload} />
   if (loading && !data) return <div class="loading-page"><Spinner /></div>
   if (!data) return null
   const top = data.artists[0] && norm(data.artists[0].name) === norm(q) ? { kind: 'artist', item: data.artists[0] } : data.tracks[0] ? { kind: 'track', item: data.tracks[0] } : null
-  if (!data.tracks.length && !data.albums.length && !data.artists.length) return <Empty icon="magnifying-glass" title="Aucun résultat" text={`Rien trouvé pour « ${q} ». Vérifie l’orthographe ou essaie Audius.`} />
+  if (!data.tracks.length && !data.albums.length && !data.artists.length) return <><Empty icon="magnifying-glass" title="Aucun résultat" text={`Rien trouvé pour « ${q} ». Vérifie l’orthographe ou essaie Audius.`} /><YtMore go={onYoutube} /></>
   return (
     <>
       {top && (
@@ -90,6 +92,7 @@ function CatalogResults({ q }) {
       {data.artists.length > 0 && <Section title="Artistes"><Shelf>{data.artists.map((a) => <ArtistCard a={a} />)}</Shelf></Section>}
       {data.albums.length > 0 && <Section title="Albums"><Shelf>{data.albums.map((a) => <Card item={a} kind="album" to={href('album/' + a.id)} sub={`${a.artist}${a.year ? ' · ' + a.year : ''}`} />)}</Shelf></Section>}
       {data.playlists.length > 0 && <Section title="Playlists"><Shelf>{data.playlists.map((p) => <Card item={p} kind="playlist" to={href('playlist/' + p.id)} sub={p.by} />)}</Shelf></Section>}
+      <YtMore go={onYoutube} />
     </>
   )
 }
@@ -218,7 +221,7 @@ export function Search() {
           <Genres />
         </>
       )}
-      {term && !link && tab === 'catalog' && <CatalogResults q={term} />}
+      {term && !link && tab === 'catalog' && <CatalogResults q={term} onYoutube={() => { setTab('youtube'); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
       {term && !link && tab === 'audius' && <AudiusResults q={term} />}
       {term && !link && tab === 'free' && <FreeResults q={term} />}
       {term && !link && tab === 'youtube' && <YoutubeResults q={term} />}

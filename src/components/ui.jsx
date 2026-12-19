@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'preact/hooks'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime } from '../lib/util.js'
-import { current, playing, playNow, prepareHint } from '../lib/player.js'
+import { current, playing, playNow, prepareHint, excerptOnly } from '../lib/player.js'
 import { likes, offline } from '../lib/store.js'
 import { openTrackMenu, openItemMenu } from './menus.jsx'
 
@@ -189,7 +189,7 @@ export function TrackRow({ track: t, list, index, num, ctx, showArt = true, show
       )}
       <div class="trow-main">
         <div class="trow-title">
-          <span class="ellipsis">{t.title}{t.version && <span class="dim"> {t.version}</span>}</span>
+          <span class="ellipsis">{excerptOnly(t) && <span class="x30" title="Jouera en extrait de 30 s">30 s</span>}{t.title}{t.version && <span class="dim"> {t.version}</span>}</span>
           {t.explicit && <Explicit />}
         </div>
         <div class="trow-sub ellipsis">
