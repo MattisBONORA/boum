@@ -224,3 +224,6 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 .prof-foot { display: flex; justify-content: space-between; gap: 8px; }
 .gate-others { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
 .gate-others .gate-who { width: 100%; }
+/* Notifications compactes */
+.toast { max-width: min(92vw, 380px); padding: 8px 14px !important; font-size: 13.5px !important; line-height: 1.3; gap: 8px !important; }
+.toast .ic { width: 16px !important; height: 16px !important; flex: none; }

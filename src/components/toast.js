@@ -5,6 +5,6 @@ let n = 0
 
 export function toast(msg, opts = {}) {
   const id = ++n
-  toasts.value = [...toasts.value.slice(-2), { id, msg, icon: opts.icon }]
+  toasts.value = [{ id, msg, icon: opts.icon }] // une seule à la fois : la nouvelle remplace l’ancienne
   setTimeout(() => { toasts.value = toasts.value.filter((t) => t.id !== id) }, opts.ms || 2600)
 }

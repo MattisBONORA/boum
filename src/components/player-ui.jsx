@@ -101,8 +101,8 @@ function SleepBtn() {
 
 function NextAdPill() {
   // Touche la pastille pour couper ou relancer la préparation des prochains titres (et de leurs pubs).
-  if (!prepOn()) return <button class="nx-pill nx-off" onClick={() => { setPrepAds(true); toast('Préparation des prochains titres relancée') }} title="Touche pour relancer la préparation des prochains titres"><i />Préparation coupée</button>
-  return <span class="nx-wrap" role="button" onClick={() => { setPrepAds(false); toast('Préparation coupée : seul le titre en cours se charge') }}><NextAdPill0 /></span>
+  if (!prepOn()) return <button class="nx-pill nx-off" onClick={() => { setPrepAds(true); toast('Préparation relancée') }} title="Touche pour relancer la préparation des prochains titres"><i />Préparation coupée</button>
+  return <span class="nx-wrap" role="button" onClick={() => { setPrepAds(false); toast('Préparation coupée') }}><NextAdPill0 /></span>
 }
 function NextAdPill0() {
   if (waiting.value) return <span class="nx-pill nx-prep" title="Le titre se prépare : sa pub éventuelle passe en coulisses. La musique d’avant continue en attendant (8 s au plus)."><i />Prêt dans un instant…</span>
@@ -395,7 +395,7 @@ function Queue() {
       <div class="queue-tools">
         <button class={`chip ${shuffleOn.value ? 'on' : ''}`} onClick={toggleShuffle}><Icon name="shuffle-bold" size={16} />Aléatoire</button>
         <button class={`chip ${repeat.value !== 'off' ? 'on' : ''}`} onClick={cycleRepeat}><Icon name={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={16} />{repeat.value === 'one' ? 'Répéter 1' : 'Répéter'}</button>
-        <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => { const v = !settings.value.autoplay; setSetting('autoplay', v); toast(v ? 'Lecture auto : à la fin d’un titre, le suivant démarre (et des titres du même style s’ajoutent à la fin de la file)' : 'Lecture auto coupée : à la fin d’un titre, la musique se met en pause (ou recommence si Répéter est activé)', { ms: 4500 }) }} title="Activée : le titre suivant démarre tout seul, et des titres du même style s’ajoutent quand la file se termine. Coupée : la musique se met en pause à la fin de chaque titre (ou recommence avec Répéter)."><Icon name="infinity" size={16} />Lecture auto</button>
+        <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => { const v = !settings.value.autoplay; setSetting('autoplay', v); toast(v ? 'Lecture auto activée' : 'Lecture auto coupée : pause à la fin du titre') }} title="Activée : le titre suivant démarre tout seul, et des titres du même style s’ajoutent quand la file se termine. Coupée : la musique se met en pause à la fin de chaque titre (ou recommence avec Répéter)."><Icon name="infinity" size={16} />Lecture auto</button>
       </div>
       <QuotaNote />
       {qi.value > 0 && (
