@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { YT_KEY } from '../config.js'
-import { settings, patchTrack, tracks } from './store.js'
+import { settings, setSetting, patchTrack, tracks } from './store.js'
 import { norm, isIOS } from './util.js'
 
 /*
@@ -548,9 +548,14 @@ function remember(t, patch) {
   Object.assign(t, patch)
 }
 
+// Versions choisies à la main, rangées dans les réglages : elles suivent le compte sur tous les appareils,
+// même pour un titre qui n'est pas dans la bibliothèque.
+export const pickedVideo = (t) => settings.value.ytPicks?.[t.id] || null
+
 // Vidéo déjà choisie et vérifiée pour ce titre (sans réseau), sinon null.
 export function knownVideo(t) {
   if (t.src === 'youtube') return t.yt || null
+  if (pickedVideo(t)) return pickedVideo(t)
   const s = tracks.value[t.id] || {}
   const id = s.yt || t.yt
   if (!id || id === '-') return null
@@ -558,10 +563,14 @@ export function knownVideo(t) {
 }
 
 // Choix fait à la main (menu « Changer de version ») : on ne le remet plus jamais en cause.
-export function pickVideo(t, id) { remember(t, { yt: id, ytPick: 1, ytv: MATCH_V }) }
+export function pickVideo(t, id) {
+  remember(t, { yt: id, ytPick: 1, ytv: MATCH_V })
+  setSetting('ytPicks', { ...(settings.value.ytPicks || {}), [t.id]: id })
+}
 
 export async function findVideo(t) {
   if (t.src === 'youtube') return t.yt || null
+  if (pickedVideo(t)) return pickedVideo(t)
   const saved = tracks.value[t.id] || {}
   const cached = saved.yt || t.yt
   if (cached === '-') return null // aucune bonne vidéo la dernière fois : l'extrait joue à la place

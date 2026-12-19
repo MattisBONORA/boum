@@ -300,7 +300,7 @@ export const nextAd = computed(() => {
   const n = nextTrack.value
   if (!n || !current.value) return null
   if (!goesToYt(n)) return yt.ytEnabled() ? 'ok' : null
-  const id = n.src === 'youtube' ? n.yt : tracks.value[n.id]?.yt || n.yt
+  const id = n.src === 'youtube' ? n.yt : yt.pickedVideo(n) || tracks.value[n.id]?.yt || n.yt
   if (id === '-') return 'ok' // pas de bonne vidéo : ce sera l'extrait, sans pub
   const w = yt.ytNext.value
   if (!id || !w || w.id !== id) return 'risk'

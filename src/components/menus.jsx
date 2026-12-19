@@ -4,7 +4,7 @@ import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast } from './toast.js'
 import { go, href } from '../lib/router.js'
 import { playNext, addToQueue, playList, removeFromQueue, current, replay } from '../lib/player.js'
-import { ytEnabled, searchVideos, pickVideo } from '../lib/youtube.js'
+import { ytEnabled, searchVideos, pickVideo, pickedVideo } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
   removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists, tracks
@@ -212,7 +212,7 @@ function YtPick({ track: t }) {
   const [list, setList] = useState(null)
   const [err, setErr] = useState('')
   const [link, setLink] = useState('')
-  const cur = tracks.value[t.id]?.yt || t.yt
+  const cur = pickedVideo(t) || tracks.value[t.id]?.yt || t.yt
   useEffect(() => { searchVideos(t).then(setList).catch((e) => { setErr(e.message); setList([]) }) }, [])
   const choose = (id) => {
     pickVideo(t, id)
