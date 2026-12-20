@@ -1,6 +1,11 @@
+import '../src/styles/base.css'
+import '../src/styles/layout.css'
+import '../src/styles/components.css'
+import '../src/styles/player.css'
+
 import { openSheet, Overlays } from '../src/components/menus.jsx'
 import { render } from 'preact'
-import { SoundPrompt } from '../src/components/player-ui.jsx'
+import { NowPlaying, SoundPrompt } from '../src/components/player-ui.jsx'
 import { TransferBox } from '../src/views/TransferBox.jsx'
 
 export function mountControls() {
@@ -10,4 +15,8 @@ export function mountControls() {
 export function openBackground() {
   render(<Overlays />, document.body.appendChild(document.createElement('div')))
   openSheet('background')
+}
+
+export function mountPlayer() {
+  render(<NowPlaying />, document.body.appendChild(document.createElement('div')))
 }

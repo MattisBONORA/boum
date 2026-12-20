@@ -4,12 +4,12 @@ import { signal } from '@preact/signals'
 import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
 import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
-  current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
+  current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi,
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
-  audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly, sleepAt, setSleep, prepOn, setPrepAds, prepCount, setPrepCount, PREP_CHOICES, prepLabel } from '../lib/player.js'
+  audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
-import { ytSlot, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
+import { ytSlot, ytSkip, ytManual, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile } from '../lib/util.js'
 import { go } from '../lib/router.js'
@@ -53,6 +53,8 @@ function Volume() {
 }
 
 export function SoundPrompt() {
+  if (ytManual.value) return null
+  if (ytSkip.value) return <button class="btn btn-fill sound-prompt" onClick={() => { ytManual.value = true }}>Afficher le bouton Ignorer</button>
   if (!audioNeedsTap.value && !ytNeedsTap.value) return null
   return <button class="btn btn-fill sound-prompt" onClick={resumeSound}>
     <Icon name="speaker-high-fill" size={20} />Activer le son
@@ -60,30 +62,14 @@ export function SoundPrompt() {
 }
 
 function ModePill() {
-  if (waiting.value) return <span class="mode-pill wait" title="Sa pub éventuelle passe en coulisses ; la musique d’avant continue en attendant (8 s au plus).">Prêt dans un instant…</span>
+  if (loading.value) return <span class="mode-pill">Chargement…</span>
   if (!mode.value) return null
-  if (mode.value === 'preview' && quotaOutNow() && current.value && readiness(current.value) === 'noquota') {
+  if (mode.value === 'preview' && quotaOutNow() && current.value && excerptOnly(current.value)) {
     return <span class="mode-pill quota" title={`Recherches YouTube épuisées pour aujourd’hui : ce titre jamais écouté joue en extrait. Il passera en entier après ${resetHour()}.`}>Extrait · en entier après {resetHour()}</span>
   }
   if (mode.value === 'preview') return <span class="mode-pill excerpt" title="Ce titre joue en extrait de 30 s (pas de version complète trouvée)">Extrait 30 s</span>
   const full = mode.value !== 'preview'
   return <span class={`mode-pill ${full ? 'full' : ''}`}>{modeLabel.value}</span>
-}
-
-// Si tu passes au titre suivant maintenant, y aura-t-il une pub ?
-const NX_LABEL = { ok: 'Suivant sans pub', prep: 'Suivant en préparation…', risk: 'Suivant : pub possible' }
-const NX_TIP = {
-  ok: 'Le titre suivant démarrera tout de suite, sans pub.',
-  prep: 'Le titre suivant se prépare en coulisses (sa pub éventuelle passe sans le son). Encore quelques secondes.',
-  risk: 'Le titre suivant n’est pas encore prêt : si tu passes maintenant, une pub peut tomber (cachée par l’extrait).'
-}
-const nxCls = () => (nextAd.value ? ' nx nx-' + nextAd.value : '')
-// Badge « +3 » : autant de titres d'affilée prêts sans pub.
-const nxBadge = () => (readyAhead.value > 0 ? '+' + readyAhead.value : null)
-const nxTip = () => {
-  const n = readyAhead.value
-  if (n > 1) return `Suivant · ${n} titres prêts d’avance : tu peux passer ${n} fois sans pub.`
-  return nextAd.value ? 'Suivant · ' + NX_TIP[nextAd.value] : undefined
 }
 
 // Minuteur de sommeil : la musique s'arrête toute seule.
@@ -106,36 +92,12 @@ function SleepBtn() {
   return <IconBtn icon={s ? 'moon-stars' : 'moon'} size={22} label="Minuteur de sommeil" active={!!s} badge={s > 0 ? left + '’' : s === -1 ? 'fin' : null} onClick={open} />
 }
 
-// Touche la pastille : choisis combien de titres sont préparés à l'avance (avant / après le titre en cours).
-export function openPrepMenu(e) {
-  const cur = prepCount()
-  menu.value = {
-    x: e?.clientX ?? innerWidth / 2, y: e?.clientY ?? innerHeight / 2,
-    head: { title: 'Titres préparés à l’avance', sub: 'Leur pub passe en coulisses' },
-    items: PREP_CHOICES.map((n) => ({
-      icon: n === cur ? 'check' : n ? 'lightning' : 'x',
-      label: n ? prepLabel(n) : 'Coupée · seul le titre en cours',
-      run: () => { setPrepCount(n); toast(n ? `Préparation : ${prepLabel(n)}` : 'Préparation coupée') }
-    }))
-  }
-}
-function NextAdPill() {
-  if (!prepOn()) return <button class="nx-pill nx-off" onClick={openPrepMenu} title="Choisir combien de titres préparer à l’avance"><i />Préparation coupée</button>
-  return <span class="nx-wrap" role="button" title="Choisir combien de titres préparer à l’avance" onClick={openPrepMenu}><NextAdPill0 /></span>
-}
-function NextAdPill0() {
-  if (waiting.value) return <span class="nx-pill nx-prep" title="Le titre se prépare : sa pub éventuelle passe en coulisses. La musique d’avant continue en attendant (8 s au plus)."><i />Prêt dans un instant…</span>
-  const s = nextAd.value
-  if (!s) return null
-  const n = readyAhead.value
-  const label = n > 1 ? `+${n} titres prêts, sans pub` : NX_LABEL[s]
-  return <span class={`nx-pill nx-${s}`} title={nxTip() || NX_TIP[s]}><i />{label}</span>
-}
+const busy = () => loading.value && !ytNeedsTap.value && !audioNeedsTap.value
 
 function PlayBtn({ size = 28, cls = '' }) {
   return (
-    <button class={`icon-btn play-btn ${cls}`} onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'} disabled={!current.value}>
-      {(loading.value && playing.value) || waiting.value ? <div class="spinner" style={{ width: size * 0.8, height: size * 0.8 }} /> : <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={size} />}
+    <button class={`icon-btn play-btn ${cls}`} onClick={toggle} aria-label={busy() ? 'Interrompre' : playing.value ? 'Pause' : 'Lecture'} disabled={!current.value}>
+      {busy() ? <div class="spinner" style={{ width: size * 0.8, height: size * 0.8 }} /> : <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={size} />}
     </button>
   )
 }
@@ -149,7 +111,7 @@ export function TopBar() {
         <IconBtn icon="shuffle" size={18} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} />
         <IconBtn icon="skip-back-fill" size={22} label="Précédent" onClick={prev} disabled={!t} />
         <PlayBtn size={30} cls="big" />
-        <IconBtn icon="skip-forward-fill" size={22} label="Suivant" tip={nxTip()} class={nxCls()} badge={nxBadge()} onClick={() => next()} disabled={!t} />
+        <IconBtn icon="skip-forward-fill" size={22} label="Suivant" onClick={() => next()} disabled={!t} />
         <IconBtn icon={repeat.value === 'one' ? 'repeat-once' : 'repeat'} size={18} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} />
       </div>
       <div class="tb-lcd">
@@ -204,7 +166,7 @@ export function MiniPlayer() {
       </div>
       <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex' }}>
         <PlayBtn size={26} />
-        <IconBtn icon="skip-forward-fill" size={24} label="Suivant" tip={nxTip()} class={nxCls()} badge={nxBadge()} onClick={() => next()} />
+        <IconBtn icon="skip-forward-fill" size={24} label="Suivant" onClick={() => next()} />
       </div>
       <div class="mini-prog"><i style={{ width: pct + '%' }} /></div>
     </div>
@@ -274,7 +236,7 @@ export function Karaoke() {
       )}
       <div class="karaoke-ctl">
         <IconBtn icon="skip-back-fill" size={26} label="Précédent" onClick={prev} />
-        <button class="np-play" onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'}><Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={36} /></button>
+        <button class="np-play" onClick={toggle} aria-label={busy() ? 'Interrompre' : playing.value ? 'Pause' : 'Lecture'}><Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={36} /></button>
         <IconBtn icon="skip-forward-fill" size={26} label="Suivant" onClick={() => next()} />
       </div>
     </div>
@@ -311,8 +273,8 @@ function MiniPip() {
         <div class="pip-sub ellipsis">{t.artist}</div>
         <div class="pip-ctl">
           <IconBtn icon="skip-back-fill" size={20} label="Précédent" onClick={prev} />
-          <button class="pip-play" onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'}><Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={24} /></button>
-          <IconBtn icon="skip-forward-fill" size={20} label="Suivant" onClick={() => next()} badge={nxBadge()} />
+          <button class="pip-play" onClick={toggle} aria-label={busy() ? 'Interrompre' : playing.value ? 'Pause' : 'Lecture'}><Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={24} /></button>
+          <IconBtn icon="skip-forward-fill" size={20} label="Suivant" onClick={() => next()} />
         </div>
         <div class="pip-prog"><i style={{ width: pct + '%' }} /></div>
       </div>
@@ -388,14 +350,6 @@ function Lyrics({ compact }) {
 }
 
 // ---------- File d'attente ----------
-const QDOT_TIP = { ok: 'Prêt : démarrera tout de suite, sans pub', prep: 'En préparation (sa pub éventuelle passe en coulisses)' }
-function QDot({ t }) {
-  const r = readiness(t)
-  if (r === 'noquota') return <i class="q-dot nx-off" title={`Pas encore de vidéo : recherches YouTube épuisées, ce titre jouera en extrait jusqu’à ${resetHour()}`} />
-  if (r !== 'ok' && r !== 'prep') return null
-  return <i class={`q-dot nx-${r}`} title={QDOT_TIP[r]} />
-}
-
 function QuotaNote() {
   if (!quotaOutNow()) return null
   return (
@@ -428,7 +382,6 @@ function Queue() {
               <div class="qrow qprev" onClick={() => jumpTo(idx)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: idx })}>
                 <Artwork src={t.artwork} size={40} />
                 <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
-                <QDot t={t} />
               </div>
             )
           })}
@@ -440,7 +393,6 @@ function Queue() {
         <div class={audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow"} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
-          <QDot t={t} />
           <button class="trow-more" aria-label="Retirer" onClick={(e) => { e.stopPropagation(); removeFromQueue(base + i) }}><Icon name="x" size={16} /></button>
         </div>
       ))}
@@ -465,8 +417,9 @@ export function NowPlaying() {
   const start = useRef(null)
   const slotRef = useRef()
   const isYt = mode.value === 'yt' && ytVisible.value
-  // Le clip ne s'affiche que si on l'a demandé (Réglages) ou pour le premier toucher sur iPhone ; jamais pendant une pub.
-  const showClip = isYt && !ytAd.value && (ytNeedsTap.value || !!settings.value.ytVideo)
+  const mobile = isMobile()
+  const showClip = isYt && !ytAd.value && !(mobile && panel.value) &&
+    (ytManual.value || (ytContent.value && !!settings.value.ytVideo))
   useEffect(() => {
     if (open && showClip && slotRef.current) ytSlot.value = slotRef.current
     else ytSlot.value = null
@@ -480,7 +433,6 @@ export function NowPlaying() {
   useEffect(() => { if (!open) setDragY(0) }, [open])
   if (!t) return null
   const liked = !!likes.value[t.id]
-  const mobile = isMobile()
   const pnl = panel.value
   const desktopPanel = open && !mobile ? (pnl || 'lyrics') : null
   const onDown = (e) => { if (!mobile) return; start.current = e.clientY }
@@ -531,16 +483,15 @@ export function NowPlaying() {
             <div class="np-controls">
               <IconBtn icon="shuffle-bold" size={20} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} class="np-side" />
               <IconBtn icon="skip-back-fill" size={38} label="Précédent" onClick={prev} class="np-skip" />
-              <button class="np-play" onClick={toggle} aria-label={playing.value ? 'Pause' : 'Lecture'}>
-                <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={50} />
+              <button class="np-play" onClick={toggle} aria-label={busy() ? 'Interrompre' : playing.value ? 'Pause' : 'Lecture'}>
+                {busy() ? <div class="spinner" /> : <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={50} />}
               </button>
-              <IconBtn icon="skip-forward-fill" size={38} label="Suivant" tip={nxTip()} onClick={() => next()} class={'np-skip' + nxCls()} badge={nxBadge()} />
+              <IconBtn icon="skip-forward-fill" size={38} label="Suivant" onClick={() => next()} class="np-skip" />
               <IconBtn icon={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={20} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} class="np-side" />
             </div>
             {!mobile && <div class="np-vol"><Volume /></div>}
             <div class="np-bottom">
               <IconBtn icon={pnl === 'lyrics' ? 'quotes-fill' : 'quotes'} size={22} label="Paroles" active={pnl === 'lyrics'} onClick={() => (panel.value = pnl === 'lyrics' ? null : 'lyrics')} />
-              <NextAdPill />
               <SleepBtn />
               <IconBtn icon={pnl === 'queue' ? 'queue-fill' : 'queue'} size={22} label="File d’attente" active={pnl === 'queue'} onClick={() => (panel.value = pnl === 'queue' ? null : 'queue')} />
             </div>

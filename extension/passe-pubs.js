@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.6
+// Boum · passe-pubs 1.7
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.6'
+  const VER = '1.7'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -21,12 +21,21 @@
   if (document.documentElement?.hasAttribute('data-boum-pubs')) return
   document.documentElement?.setAttribute('data-boum-pubs', VER)
 
+  function requestPlayback() {
+    try {
+      if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'
+    } catch {}
+  }
+  requestPlayback()
+  document.addEventListener('playing', requestPlayback, true)
+  window.addEventListener('pageshow', requestPlayback)
+
   const say = (type, extra) => {
     try { window.parent.postMessage({ source: 'boum-pubs', v: 2, type, ...extra }, boum) } catch {}
   }
 
   // Le système peut donner les commandes multimédias à l'iframe qui émet le son.
-  // Seul le lecteur actif les renvoie à Boum. Un relais ne doit jamais les capter.
+  // Seul le lecteur actif les renvoie à Boum.
   const mobile = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   let active = false
@@ -59,7 +68,7 @@
     unlock = active && !!d.unlock
     updateSoundButton()
     updatePip()
-    try { if (navigator.audioSession) navigator.audioSession.type = active ? 'playback' : 'auto' } catch {}
+    if (active) requestPlayback()
     const session = navigator.mediaSession
     if (!session) return
     try {
@@ -165,7 +174,7 @@
 
   // L'iframe peut décider de se mettre en pause quand l'onglet passe en
   // arrière-plan. Ne traiter que le morceau audible, jamais la page Boum,
-  // les relais ou une pause demandée. Le navigateur garde la main sur le média.
+  // ni une pause demandée. Le navigateur garde la main sur le média.
   if (mobile) document.addEventListener('visibilitychange', (event) => {
     if (active && document.hidden && !inAd && watched && !watched.paused && !watched.muted) {
       event.stopImmediatePropagation()
@@ -184,6 +193,7 @@
     watched = v
     updateSoundButton()
     updatePip()
+    if (mobile) v.playsInline = true
     if (mobile) v.addEventListener('progress', () => {
       if (watched === v && inAd && Date.now() - lastJump >= 90) tick()
     })

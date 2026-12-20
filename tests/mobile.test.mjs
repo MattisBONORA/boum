@@ -50,12 +50,13 @@ async function setup(t) {
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url())
     if (url.origin === origin) {
-      if (url.pathname === '/test') return route.fulfill({ contentType: 'text/html', body: '<button>Lecture</button>' })
+      if (url.pathname === '/test') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><button>Lecture</button>' })
       return route.continue()
     }
     if (url.host === 'www.youtube.com') return route.fulfill({ contentType: 'text/html', body: embed })
     return route.abort()
   })
+  await page.addInitScript(() => Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } }))
   await page.goto(origin + '/test')
   await page.evaluate(async () => {
     window.store = await import('/src/lib/store.js')
@@ -63,10 +64,8 @@ async function setup(t) {
     window.yt = await import('/src/lib/youtube.js')
     store.settings.value = { ...store.settings.value, ytKey: 'fixture', autoplay: false, skipIntros: false }
     window.events = []
-    window.peak = 0
-    yt.ytReady.subscribe((r) => {
-      peak = Math.max(peak, Object.values(r).filter((state) => ['loading', 'ad'].includes(state)).length)
-    })
+    window.previews = 0
+    __boum.audio.addEventListener('play', () => { if (__boum.audio.src === preview) previews++ })
     window.YT = { Player: class {
       constructor(id, opts) {
         this.events = opts.events
@@ -108,57 +107,115 @@ async function setup(t) {
   return page
 }
 
-test('Cinq suivants, deux chargements, quatre sauts sans nouvelle vidéo ni extrait', async (t) => {
+test('Lecture à la demande sans extrait ni vidéo visible, même après quatre sauts rapides', async (t) => {
   const page = await setup(t)
-  assert.equal(await page.evaluate(() => p.prepCount()), 5)
-  await page.evaluate(() => {
-    window.prepared = {}
-    document.querySelector('button').addEventListener('click', () => { window.began = performance.now() }, true)
-    yt.ytReady.subscribe((states) => {
-      for (const [id, state] of Object.entries(states)) {
-        if (state === 'ready') prepared[id] ??= Math.round(performance.now() - began)
-      }
-    })
-  })
   await page.click('button')
-  await page.waitForFunction(() => p.readyAhead.value === 5)
-  assert.deepEqual(await page.evaluate(() => [peak, events.length, __boumYt.slots.length]), [2, 6, 6])
-  t.diagnostic('Depuis le clic (ms, lecteur simulé) ' + JSON.stringify(await page.evaluate(() => prepared)))
-  const skips = []
-  for (let i = 1; i <= 4; i++) {
-    const result = await page.evaluate(async () => {
-      await p.next()
-      return [active().id, active().muted, __boum.cover(), p.waiting.value, events.length]
-    })
-    assert.deepEqual(result, ['video' + i, false, false, false, 6])
-    skips.push(await page.evaluate(() => Math.round(p.lastStart.value.full)))
-  }
-  t.diagnostic('Bascule vers les lecteurs déjà prêts (ms) ' + skips.join(', '))
-  await page.evaluate(() => p.setPrepCount(0))
-  await page.waitForFunction(() => Object.keys(yt.ytReady.value).length === 0)
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  t.diagnostic('Premier titre simulé en ' + Math.round(await page.evaluate(() => p.lastStart.value.full)) + ' ms')
+  assert.deepEqual(await page.evaluate(() => [events, __boumYt.slots.length, navigator.audioSession.type]), [['video0'], 1, 'playback'])
+  await page.evaluate(() => {
+    window.flash = false
+    const host = document.getElementById('yt-host')
+    new MutationObserver(() => {
+      if (host.matches('.tap, .docked')) flash = true
+    }).observe(host, { attributes: true })
+    for (let i = 0; i < 4; i++) p.next()
+  })
+  await page.waitForFunction(() => p.playing.value && active().id === 'video4')
+  assert.deepEqual(await page.evaluate(() => [events, previews, flash, active().muted]), [['video0', 'video4'], 0, false, false])
 })
 
-test('Pub de 40 s, extrait immédiat, retour au titre puis pause depuis l’iframe', async (t) => {
+test('À suivre défile jusqu’au dernier titre sans recouvrir les commandes', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { mountPlayer } = await import('/tests/ui-fixture.jsx')
+    p.queue.value = Array.from({ length: 30 }, (_, i) => ({ ...list[0], id: 'dz:' + i, title: 'Un très long titre de chanson avec beaucoup de mots ' + i }))
+    p.qi.value = 0
+    p.nowOpen.value = true
+    mountPlayer()
+  })
+  await page.getByRole('button', { name: 'File d’attente' }).click()
+  await page.waitForSelector('.np-panel .qrow')
+  if (engine === 'chromium') {
+    // Un geste tactile doit défiler dans la liste sans abaisser le grand lecteur.
+    const session = await page.context().newCDPSession(page)
+    const panel = page.locator('.np-panel')
+    await panel.waitFor({ state: 'visible' })
+    await page.waitForFunction(() => document.querySelector('.np').getBoundingClientRect().top < 1)
+    const box = await panel.boundingBox()
+    const touch = (type, fraction) => session.send('Input.dispatchTouchEvent', {
+      type, touchPoints: fraction ? [{ x: box.x + box.width / 2, y: box.y + box.height * fraction }] : []
+    })
+    await touch('touchStart', 0.85)
+    for (const fraction of [0.7, 0.55, 0.4, 0.25]) await touch('touchMove', fraction)
+    await touch('touchEnd')
+    await page.waitForFunction(() => document.querySelector('.np-panel').scrollTop > 30)
+    assert.equal(await page.evaluate(() => p.nowOpen.value), true)
+    await session.detach()
+  }
+  for (const [width, height] of [[390, 844], [320, 568], [844, 390]]) {
+    await page.setViewportSize({ width, height })
+    const result = await page.evaluate(() => {
+      const panel = document.querySelector('.np-panel')
+      const blocks = ['.np-mini-head', '.np-panel', '.np-scrub', '.np-controls', '.np-bottom']
+        .map((selector) => document.querySelector(selector).getBoundingClientRect()).filter((r) => r.height)
+      panel.scrollTop = panel.scrollHeight
+      const end = document.querySelector('.qrow:last-child').getBoundingClientRect()
+      const box = panel.getBoundingClientRect()
+      const reachable = panel.scrollTop > 0 && end.bottom <= box.bottom + 1 && end.top >= box.top - 1
+      panel.scrollTop = 0
+      return [getComputedStyle(panel).overflowY, reachable, panel.scrollTop,
+        blocks.every((b, i) => b.right <= innerWidth && (!i || blocks[i - 1].bottom <= b.top + 1)),
+        panel.scrollWidth <= panel.clientWidth]
+    })
+    assert.deepEqual(result, ['auto', true, 0, true, true], width + '×' + height)
+  }
+})
+
+test('Clip activé, la pochette revient pendant le changement et la file reste accessible', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { mountPlayer } = await import('/tests/ui-fixture.jsx')
+    store.settings.value = { ...store.settings.value, ytVideo: true }
+    p.nowOpen.value = true
+    mountPlayer()
+    p.playList(list)
+  })
+  await page.waitForSelector('#yt-host.docked')
+  await page.evaluate(() => { window.__boumAdHold = true; p.next() })
+  await page.waitForSelector('.np .np-art')
+  assert.equal(await page.evaluate(() => !!document.querySelector('#yt-host.ghost') && active().muted), true)
+  await page.evaluate(() => { window.__boumAdHold = false })
+  await page.waitForSelector('#yt-host.docked')
+  await page.getByRole('button', { name: 'File d’attente' }).click()
+  await page.waitForSelector('.np-panel .qrow')
+  await page.waitForSelector('#yt-host.ghost', { state: 'attached' })
+  assert.equal(await page.evaluate(() => previews), 0)
+})
+
+test('Pub de 40 s, attente silencieuse, passage au titre puis pause depuis l’iframe', async (t) => {
   const page = await setup(t)
   await page.evaluate(() => {
-    p.setPrepCount(0)
     store.settings.value = { ...store.settings.value, ytVideo: true }
     window.__boumAdHold = true
   })
   await page.click('button')
-  await page.waitForFunction(() => yt.ytExtVer.value && __boum.cover() && !__boum.audio.paused && active()?.id)
+  await page.waitForFunction(() => yt.ytExtVer.value && active()?.id)
   const frame = page.frames().find((f) => f.url().includes('/embed/'))
   await frame.evaluate(() => v.parentElement.classList.add('ad-showing'))
   await frame.waitForFunction(() => v.currentTime > 39, null, { timeout: 5000 })
   await page.waitForFunction(() => yt.ytAd.value)
-  assert.equal(await frame.evaluate(() => v.playbackRate), 12)
+  assert.deepEqual(await frame.evaluate(() => [v.playbackRate, navigator.audioSession.type, v.playsInline]), [12, 'playback', true])
+  assert.deepEqual(await page.evaluate(() => [
+    __boum.audio.paused, previews, yt.ytContent.value, p.loading.value, document.querySelector('#yt-host').classList.contains('ghost')
+  ]), [true, 0, false, true, true])
   await frame.evaluate(() => v.parentElement.classList.remove('ad-showing'))
   await page.evaluate(() => { window.__boumAdHold = false })
-  await page.waitForFunction(() => !__boum.cover() && !active().muted && __boum.audio.paused)
+  await page.waitForFunction(() => yt.ytContent.value && !active().muted && __boum.audio.paused)
   assert.equal(await frame.evaluate(() => v.playbackRate), 1)
-  const { preview, full } = await page.evaluate(() => p.lastStart.value)
-  t.diagnostic(`Extrait WAV local en ${Math.round(preview)} ms, morceau simulé en ${Math.round(full)} ms`)
-  assert.ok(preview != null && preview < full && full < 5000)
+  const { full } = await page.evaluate(() => p.lastStart.value)
+  t.diagnostic('Morceau simulé après pub en ' + Math.round(full) + ' ms')
+  assert.ok(full > 0 && full < 5000)
   await frame.evaluate(() => document.querySelector('button').click())
   assert.equal(await frame.evaluate(() => window.pip), true)
   await frame.evaluate(() => actions.pause({}))
@@ -192,17 +249,16 @@ test('Un extrait Deezer reçu après un changement de titre ne reprend pas la ma
     })
   })
   await page.evaluate(() => {
-    p.setPrepCount(0)
-    window.__boumAdHold = true
+    list[0].yt = '-'
     list[0].preview = ''
   })
   await page.click('button')
   await requested
   await page.evaluate(() => p.next())
-  await page.waitForFunction(() => active()?.id === 'video1' && !__boum.audio.paused)
+  await page.waitForFunction(() => active()?.id === 'video1' && p.playing.value)
   await respond()
   await page.waitForFunction(() => !document.querySelector('script[src*="api.deezer.com"]'))
-  assert.equal(await page.evaluate(() => __boum.audio.src === preview && p.current.value.id === 'dz:1'), true)
+  assert.equal(await page.evaluate(() => __boum.audio.paused && p.current.value.id === 'dz:1' && !previews), true)
 })
 
 test('Un site étranger ne peut pas activer le script', async (t) => {
@@ -238,9 +294,9 @@ test('Le lien familial remplace un échec local, sans clé ni crédit, y compris
     sync.famVideos.value = { ...sync.famVideos.value, 'dz:1': 'parMonPere1' }
   })
   assert.equal(await page.evaluate(() => yt.searchesOut()), true)
-  await page.waitForFunction(() => p.readyAhead.value === 1)
   await page.evaluate(() => p.next())
-  assert.deepEqual(await page.evaluate(() => [active().id, __boum.cover(), active().muted]), ['parMonPere1', false, false])
+  await page.waitForFunction(() => p.playing.value && active()?.id === 'parMonPere1')
+  assert.deepEqual(await page.evaluate(() => [previews, active().muted]), [0, false])
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.mode.value === 'preview' && __boum.audio.currentTime > 0)
   assert.deepEqual(requests, [])
@@ -250,22 +306,22 @@ test('Le lien familial remplace un échec local, sans clé ni crédit, y compris
   }), null)
 })
 
-test('Un refus de réactivation du son garde l’extrait et propose un geste de reprise', async (t) => {
+test('Un refus de réactivation du son propose un geste de reprise', async (t) => {
   const page = await setup(t)
   await page.evaluate(async () => {
     const { mountControls } = await import('/tests/ui-fixture.jsx')
     mountControls()
-    p.setPrepCount(0)
     window.allowSound = false
     YT.Player.prototype.isMuted = function () { return this.muted }
     YT.Player.prototype.unMute = function () { if (allowSound) this.muted = false }
   })
   await page.click('button')
-  await page.waitForFunction(() => yt.ytNeedsTap.value && __boum.audio.currentTime > 0)
+  await page.waitForFunction(() => yt.ytNeedsTap.value && __boum.audio.paused)
+  assert.equal(await page.evaluate(() => document.querySelector('#yt-host').classList.contains('ghost')), true)
   assert.deepEqual(await page.evaluate(() => [active().muted, __boum.audio.muted, __boum.audio.volume, p.lastStart.value]), [true, false, 1, null])
   await page.evaluate(() => { window.allowSound = true })
   await page.getByText('Activer le son').click()
-  await page.waitForFunction(() => !active().muted && !__boum.cover() && !yt.ytNeedsTap.value)
+  await page.waitForFunction(() => !active().muted && !yt.ytNeedsTap.value)
   assert.equal(await page.evaluate(() => __boum.audio.paused), true)
 })
 
@@ -404,7 +460,6 @@ test('Arrière-plan retrouve le lien familial et bascule sur le flux Audius choi
   await page.evaluate(async () => {
     const sync = await import('/src/lib/sync.js')
     sync.famVideos.value = { 'dz:0': 'Famille1234' }
-    p.setPrepCount(0)
   })
   await page.click('button')
   await page.waitForFunction(() => active()?.id === 'Famille1234' && !active().muted)

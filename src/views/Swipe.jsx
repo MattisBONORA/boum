@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from '../components/ui.jsx'
 import { openTrackMenu } from '../components/menus.jsx'
 import { toast } from '../components/toast.js'
-import { playNow, prepareHint, pause, playing, nowOpen, volume } from '../lib/player.js'
+import { playNow, pause, playing, nowOpen, volume } from '../lib/player.js'
 import { likes, toggleLike } from '../lib/store.js'
 import { pickSeeds, feedback, nudge, disliked } from '../lib/taste.js'
 import * as deezer from '../lib/sources/deezer.js'
@@ -14,8 +14,6 @@ import { shuffleArr, debounce } from '../lib/util.js'
     récents) et les tendances du moment.
   - L'extrait joue sur un lecteur à part : la musique en cours se met en pause quand il démarre,
     et l'extrait s'arrête si tu relances la musique.
-  - Si tu restes quelques secondes sur un titre, Boum prépare sa version complète en coulisses :
-    « Écouter en entier » démarre alors sans pub.
   - iPhone : il faut toucher l'écran une fois pour avoir le son (règle d'Apple), ensuite ça s'enchaîne.
   - Ordinateur : un cran de molette (ou un geste du pavé tactile) = un titre ; on peut aussi
     glisser à la souris, utiliser les flèches ↑ ↓ ou les boutons à droite.
@@ -29,7 +27,6 @@ audio.preload = 'auto'
 audio.loop = true
 
 const FRESH = 10 * 60e3 // les liens d'extraits Deezer expirent : au-delà, on en redemande un
-const DWELL = 8000 // temps passé sur un titre avant de préparer sa version complète
 
 // Un fil = un mélange : proche de tes goûts (radio d'un artiste que tu aimes), pépites de niche
 // (artistes voisins peu connus, moins de 150 000 fans) et un peu de tendances pour explorer.
@@ -119,7 +116,6 @@ export function Swipe() {
   const box = useRef()
   const seen = useRef(new Set())
   const round = useRef(0)
-  const dwell = useRef(0)
   const busyRef = useRef(false)
   const acted = useRef(new Set()) // titres aimés ou lancés en entier (déjà comptés)
   const shownAt = useRef({ i: 0, at: Date.now() })
@@ -205,13 +201,11 @@ export function Swipe() {
       unsub()
       unsubVol()
       removeEventListener('keydown', key)
-      clearTimeout(dwell.current)
       audio.pause()
       audio.removeAttribute('src')
     }
   }, [])
 
-  // Nouvelle carte à l'écran : son extrait, puis (si tu restes) préparation du titre complet.
   useEffect(() => {
     // La carte qu'on quitte : le temps passé dessus apprend tes goûts (zappée vite = moins de cet artiste).
     const prev = shownAt.current
@@ -222,8 +216,6 @@ export function Swipe() {
     if (!t) return
     setProg(0)
     if (!nowOpen.value) playAt(cur)
-    clearTimeout(dwell.current)
-    dwell.current = setTimeout(() => prepareHint(t), DWELL)
     if (items.length - cur < 6) more()
   }, [cur, items.length > 0])
 

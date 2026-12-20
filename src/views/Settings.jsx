@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks'
-import { testSound, setPrepCount, prepCount, PREP_CHOICES, prepLabel, lastStart } from '../lib/player.js'
-import { PageTitle, Icon, Btn, BackBar, Segmented } from '../components/ui.jsx'
+import { testSound, lastStart } from '../lib/player.js'
+import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
 import { downloadFile, isIOS, isHandheld, isStandalone, plural } from '../lib/util.js'
-import { ytKey, ytExtVer, ytQuota, searchesOut, lastAdMs, lastPrepMs } from '../lib/youtube.js'
+import { ytKey, ytExtVer, ytQuota, searchesOut, lastAdMs } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -145,13 +145,12 @@ function ExtRow() {
     return (
       <>
         <Row icon="puzzle-piece" color="#30d158" title="Passe-pubs mobile"
-          hint={on ? `Script ${ytExtVer.value} détecté. ${ytExtVer.value === '1.5' ? 'Ouvre le guide pour installer la version 1.6.' : ''}` : `Dans ${browser}, le script essaie d’avancer les pubs YouTube pendant l’extrait Deezer.`}>
+          hint={on ? `Script ${ytExtVer.value} détecté. ${['1.5', '1.6'].includes(ytExtVer.value) ? 'Ouvre le guide pour installer la version 1.7.' : ''}` : `Dans ${browser}, le script essaie d’avancer les pubs YouTube pendant le chargement du titre.`}>
           <button class="btn btn-tinted btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Guide'}</button>
         </Row>
         {delay && <div class="set-text">
-          Dernière lecture YouTube · {delay.preview != null && <>extrait en {seconds(delay.preview)}, </>}morceau complet en {seconds(delay.full)}.
+          Dernière lecture YouTube · morceau complet en {seconds(delay.full)}.
           {lastAdMs.value != null && <div>Dernière coupure publicitaire détectée · {seconds(lastAdMs.value)}.</div>}
-          {lastPrepMs.value != null && <div>Dernier titre préparé en {seconds(lastPrepMs.value)} après identification de la vidéo.</div>}
         </div>}
         {open && <div class="set-text ext-steps">
           <ol>
@@ -217,7 +216,7 @@ export function Settings() {
           <Row icon="speaker-high-fill" color="#30b0c7" title="Tester le son" hint="Deux notes locales, sans connexion ni crédit. Si tu ne les entends pas, vérifie le volume multimédia et la sortie Bluetooth.">
             <Btn class="btn-sm" kind="tinted" onClick={testSound}>Tester</Btn>
           </Row>
-          <Row icon="play-circle-fill" color="#ff3b30" title="Lecture intégrale" hint={hasKey ? 'Boum cherche le titre complet sur YouTube. L’extrait Deezer démarre en attendant et reste en lecture si la vidéo est indisponible.' : 'Les liens trouvés par la famille sont lisibles sans clé. Ajoute une clé pour chercher de nouvelles vidéos.'}>
+          <Row icon="play-circle-fill" color="#ff3b30" title="Lecture intégrale" hint={hasKey ? 'Boum cherche le titre complet sur YouTube. L’extrait Deezer sert uniquement si la version complète est indisponible.' : 'Les liens trouvés par la famille sont lisibles sans clé. Ajoute une clé pour chercher de nouvelles vidéos.'}>
             <Switch checked={s.fullPlayback !== false} onChange={(v) => setSetting('fullPlayback', v)} label="Lecture intégrale" />
           </Row>
           <div class="set-text">
@@ -243,11 +242,6 @@ export function Settings() {
               <button class="btn btn-gray" type="submit">OK</button>
             </form>
           </div>
-          <Row icon="youtube-logo" color="#ff3b30" title="Chercher à l’avance" hint="Par défaut, Boum prépare les vidéos déjà trouvées par la famille. Active cette option pour dépenser aussi des recherches sur les prochains titres inconnus.">
-            <Switch checked={!!s.prepSearch} onChange={(v) => setSetting('prepSearch', v)} label="Chercher à l’avance" />
-          </Row>
-          <Row icon="lightning" color="#ff9f0a" title="Titres préparés à l’avance" hint={`Jusqu’à cinq titres suivants, deux chargements à la fois. Réduis le nombre pour économiser les données et la batterie. Réglage actuel · ${prepLabel(prepCount())}.`} />
-          <div class="set-text"><Segmented value={prepCount()} options={PREP_CHOICES.map((n) => ({ value: n, label: n ? String(n) : 'Coupée' }))} onChange={(n) => setPrepCount(n)} /></div>
           <Row icon="clock-clockwise" color="#64d2ff" title="Sauter les intros parlées des clips" hint="D’après SponsorBlock (base collaborative) : le morceau démarre sur la musique et les paroles restent calées.">
             <Switch checked={s.skipIntros !== false} onChange={(v) => setSetting('skipIntros', v)} label="Sauter les intros parlées des clips" />
           </Row>
