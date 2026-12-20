@@ -2,7 +2,7 @@ name: Mise en ligne (GitHub Pages)
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/mobile-audio]
   workflow_dispatch:
 
 permissions:
@@ -19,12 +19,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run build
+      # Version test (branche codex/mobile-audio), publiée à côté sur /boum/test/
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/mobile-audio
+          path: test-src
+      - run: npm ci && npm run build && cp -r dist ../dist/test
+        working-directory: test-src
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
