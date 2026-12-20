@@ -1,11 +1,11 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { testSound, lastStart } from '../lib/player.js'
 import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
 import { downloadFile, isIOS, isHandheld, isStandalone, plural } from '../lib/util.js'
-import { ytKey, ytExtVer, ytQuota, searchesOut, lastAdMs } from '../lib/youtube.js'
+import { ytKey, ytExtVer, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastAdMs } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -129,7 +129,18 @@ function Family() {
 }
 
 // Le script mobile et le ZIP sont générés depuis la même extension.
-function ExtRow() {
+export function ExtRow() {
+  useEffect(() => {
+    if (!isHandheld()) return
+    const verify = () => { if (!document.hidden) checkExtension() }
+    verify()
+    document.addEventListener('visibilitychange', verify)
+    const timer = setInterval(verify, 15000)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', verify)
+    }
+  }, [])
   const [open, setOpen] = useState(false)
   const on = !!ytExtVer.value
   const delay = lastStart.value
@@ -145,9 +156,14 @@ function ExtRow() {
     return (
       <>
         <Row icon="puzzle-piece" color="#30d158" title="Passe-pubs mobile"
-          hint={on ? `Script ${ytExtVer.value} détecté. ${['1.5', '1.6'].includes(ytExtVer.value) ? 'Ouvre le guide pour installer la version 1.7.' : ''}` : `Dans ${browser}, le script essaie d’avancer les pubs YouTube pendant le chargement du titre.`}>
-          <button class="btn btn-tinted btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Guide'}</button>
+          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${['1.5', '1.6'].includes(ytExtVer.value) ? 'Mets-le à jour avec le guide.' : ''}` : 'Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
+          <button class={`btn btn-sm ${on ? 'ext-active' : 'btn-tinted'}`} aria-expanded={open}
+            aria-label={on ? 'Actif · Passe-pubs mobile' : 'Guide du passe-pubs mobile'}
+            onClick={() => { checkExtension(); setOpen(!open) }}>
+            {on ? <><Icon name="check-bold" size={15} />Actif</> : ytChecking.value ? 'Vérification…' : open ? 'Fermer' : 'Guide'}
+          </button>
         </Row>
+        {ytFailure.value && <div class="set-text" role="status">{ytFailure.value}</div>}
         {delay && <div class="set-text">
           Dernière lecture YouTube · morceau complet en {seconds(delay.full)}.
           {lastAdMs.value != null && <div>Dernière coupure publicitaire détectée · {seconds(lastAdMs.value)}.</div>}
@@ -228,7 +244,7 @@ export function Settings() {
               <div class="dim2" style={{ fontSize: 12.5, marginTop: 8 }}>
                 {ytQuota.value && searchesOut()
                   ? 'Recherches épuisées pour cette clé. Les titres trouvés par la famille restent disponibles. Tu peux aussi coller un lien via « Changer de version ».'
-                  : `Recherches de vidéos aujourd’hui sur cet appareil : ${ytQuota.value.s || 0} sur 100 environ. Seuls les titres jamais écoutés en demandent une : ceux déjà trouvés sont gardés dans ton compte.`}
+                  : `Recherches de vidéos aujourd’hui sur cet appareil : ${ytQuota.value.s || 0} sur 100 environ. Un lien déjà identifié est réutilisé. Si YouTube refuse cette vidéo, Boum peut chercher une autre version.`}
               </div>
             )}
           </div>

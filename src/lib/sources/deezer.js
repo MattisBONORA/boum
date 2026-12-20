@@ -147,11 +147,11 @@ export async function playlist(id) {
 }
 
 export const track = (id) => dz(`/track/${raw(id)}`, {}, 60e3).then((t) => mapTrack(t))
-// Une préparation et un appui sur Suivant peuvent demander le même extrait.
+// Un lien signé expiré doit être renouvelé sans reprendre la réponse en cache.
 const previews = new Map()
-export function freshPreview(id) {
+export function freshPreview(id, refresh = false) {
   if (!previews.has(id)) {
-    const request = dz(`/track/${raw(id)}`, {}, 5 * 60e3).then((t) => t.preview).finally(() => previews.delete(id))
+    const request = dz(`/track/${raw(id)}`, {}, refresh ? 0 : 5 * 60e3).then((t) => t.preview).finally(() => previews.delete(id))
     previews.set(id, request)
   }
   return previews.get(id)

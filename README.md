@@ -34,9 +34,11 @@ Dans **Réglages → Lecture → Passe-pubs mobile → Guide**, ouvre `boum.user
 
 - Sur iPhone ou iPad, active [Userscripts](https://apps.apple.com/app/id1463298887) dans Safari. Ouvre le script puis confirme son installation dans le menu Userscripts. Si Safari télécharge le fichier, place-le dans le dossier indiqué par Userscripts.
 - Sur Android, installe [Tampermonkey pour Firefox](https://addons.mozilla.org/android/addon/tampermonkey/) puis ouvre le script dans Firefox. Chrome Android ne charge pas l’extension de bureau.
-- Autorise le gestionnaire sur Boum et les lecteurs intégrés de `www.youtube.com` et `www.youtube-nocookie.com`. Recharge la page et lance un titre YouTube. Reviens dans Réglages pour vérifier la détection dans cette session. Utilise le navigateur, car l’app installée sur l’écran d’accueil peut ne pas exécuter les extensions.
+- Autorise le gestionnaire sur Boum et les lecteurs intégrés de `www.youtube.com` et `www.youtube-nocookie.com`. Recharge la page et lance un titre YouTube. Dans Réglages → Lecture, le bouton vert **Actif** confirme que le script a répondu depuis le lecteur intégré. Touche-le pour ouvrir le guide et vérifier à nouveau la connexion. Utilise le navigateur, car l’app installée sur l’écran d’accueil peut ne pas exécuter les extensions.
 
 Boum privilégie les fichiers disponibles sur l’appareil. Pour les titres du catalogue, un seul lecteur YouTube démarre à la demande. La pochette reste visible et la lecture attend en silence pendant une éventuelle publicité. L’extrait Deezer de 30 secondes sert de secours si le morceau complet est indisponible. Le script essaie d’avancer dans la partie déjà chargée de la publicité puis rétablit la vitesse normale. Le délai dépend de YouTube, du réseau et des restrictions de lecture automatique.
+
+**En cas d’erreur.** Les crédits servent à rechercher une vidéo. Si le lecteur refuse une vidéo du catalogue, Boum essaie une autre version déjà connue, puis peut demander une recherche si aucune alternative n’est enregistrée. Un choix manuel reste prioritaire. Les erreurs de lecture et les extraits expirés ne doivent pas faire défiler la file. Le dernier problème est indiqué dans Réglages → Lecture sur mobile.
 
 **Données et batterie.** Aucun autre lecteur ne charge les prochains morceaux. Les recherches YouTube ne partent plus au survol ni en parcourant les titres dans Swipe.
 

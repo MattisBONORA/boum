@@ -15,6 +15,37 @@ export const ytAd = signal(false) // une pub est en cours (masquée)
 export const ytSkip = signal(false) // pub longue : on montre le bouton « Ignorer » de YouTube
 // Détection de la session en cours, jamais déduite d'une visite précédente.
 export const ytExtVer = signal('')
+export const ytChecking = signal(false)
+export const ytFailure = signal('')
+let probeTimer
+
+function disconnectScript(sl) {
+  clearTimeout(probeTimer)
+  ytChecking.value = false
+  ytExtVer.value = ''
+  sl.extOrigin = sl.version = null
+  sl.extAd = false
+  sl.extEndAt = 0
+}
+
+// Le script 1.7 répond déjà à une lecture de sa configuration. Une requête
+// vide ne modifie aucun réglage et fonctionne sans réinstaller le script.
+export function checkExtension() {
+  const sl = A()
+  const frame = sl.frame?.querySelector('iframe')
+  if (!frame?.isConnected || !frame.contentWindow) { disconnectScript(sl); return }
+  if (ytChecking.value) return
+  ytChecking.value = true
+  const origin = new URL(frame.src, location.href).origin
+  if (!isEmbedOrigin(origin)) { disconnectScript(sl); return }
+  probeTimer = setTimeout(() => {
+    ytChecking.value = false
+    ytExtVer.value = ''
+  }, 2500)
+  frame.contentWindow.postMessage({ source: 'boum', type: 'cfg', cfg: {} }, origin)
+}
+
+const isEmbedOrigin = (origin) => /^https:\/\/www\.youtube(-nocookie)?\.com$/.test(origin)
 export const lastAdMs = signal(null)
 let extLast = ''
 let mediaTrack = null
@@ -32,12 +63,22 @@ function sendSession(sl) {
 addEventListener('message', (e) => {
   const d = e.data
   if (!d || typeof d !== 'object' || d.source !== 'boum-pubs') return
-  if (!/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin)) return
+  if (!isEmbedOrigin(e.origin)) return
   const sl = slots.find((s) => e.source && s.frame?.querySelector('iframe')?.contentWindow === e.source)
   if (!sl) return
   if (d.type === 'hello') {
     sl.extOrigin = e.origin
-    ytExtVer.value = String(d.ver || '1.0')
+    sl.version = String(d.ver || '1.0')
+    sendSession(sl)
+    checkExtension()
+    return
+  }
+  if (d.type === 'cfg' && ytChecking.value && d.cfg && typeof d.cfg === 'object') {
+    if (sl.extOrigin && sl.extOrigin !== e.origin) return
+    clearTimeout(probeTimer)
+    sl.extOrigin = e.origin
+    ytChecking.value = false
+    ytExtVer.value = sl.version || 'détecté'
     sendSession(sl)
     return
   }
@@ -72,15 +113,31 @@ export const ytEnabled = () => !!ytKey() && settings.value.fullPlayback !== fals
 export const fullPlayback = () => settings.value.fullPlayback !== false
 export const ytShowVideo = () => !!settings.value.ytVideo
 
+let cancelApi
 function loadApi() {
   if (apiP) return apiP
   apiP = new Promise((resolve, reject) => {
     if (window.YT?.Player) return resolve(window.YT)
     const prev = window.onYouTubeIframeAPIReady
-    window.onYouTubeIframeAPIReady = () => { prev?.(); resolve(window.YT) }
     const s = document.createElement('script')
+    function finish() {
+      cancelApi = null
+      window.onYouTubeIframeAPIReady = prev
+      s.onerror = null
+    }
+    window.onYouTubeIframeAPIReady = () => {
+      if (!window.YT?.Player) return
+      finish()
+      resolve(window.YT)
+      prev?.()
+    }
     s.src = 'https://www.youtube.com/iframe_api'
-    s.onerror = () => { apiP = null; s.remove(); reject(new Error('YouTube indisponible')) }
+    cancelApi = s.onerror = () => {
+      finish()
+      s.remove()
+      apiP = null
+      reject(new Error('api'))
+    }
     document.head.appendChild(s)
   })
   return apiP
@@ -97,23 +154,37 @@ function ensureHost() {
   return host
 }
 
-function ensurePlayer(sl = A()) {
+function resetPlayer(sl) {
+  const old = sl.player
+  sl.readyP = sl.player = null
+  disconnectScript(sl)
+  try { old?.destroy?.() } catch {}
+  sl.frame.innerHTML = `<div id="yt-player-${sl.i}"></div>`
+}
+
+function ensurePlayer(sl, videoId) {
   if (sl.readyP) return sl.readyP
   ensureHost()
+  // Safari peut différer le chargement d’une iframe sans surface.
+  host.classList.add('on', 'ghost')
   let timeout
   const loaded = loadApi().then((YT) => new Promise((resolve, reject) => {
     if (sl.readyP !== request) return reject(new Error('Lecture remplacée'))
     sl.player = new YT.Player('yt-player-' + sl.i, {
+      videoId,
       width: '100%',
       height: '100%',
       playerVars: { playsinline: 1, rel: 0, controls: mobile ? 1 : 0, disablekb: 1, iv_load_policy: 3, fs: 0, cc_load_policy: 0, origin: location.origin },
       events: {
-        onReady: () => resolve(sl.player),
+        onReady: () => {
+          if (sl.readyP !== request) return
+          resolve(sl.player)
+        },
         onAutoplayBlocked: () => {
-          if (sl === A() && expected && !userPaused && !ytAd.value) ytNeedsTap.value = true
+          if (sl.readyP === request && expected && !userPaused && !ytAd.value) ytNeedsTap.value = true
         },
         onStateChange: (e) => {
-          if (!expected || userPaused) return
+          if (sl.readyP !== request || !expected || userPaused) return
           if (e.data === 1 && expected) {
             ensureMonitor()
             if (confirmed && !ytAd.value) checkSound()
@@ -122,8 +193,14 @@ function ensurePlayer(sl = A()) {
           handlers.state?.(e.data)
         },
         onError: (e) => {
-          if (!expected || userPaused) return
-          handlers.error?.(e.data)
+          if (sl.readyP !== request) return
+          if (!expected) { reject(new Error(String(e.data))); return }
+          if (userPaused) return
+          const id = loadId
+          // Une erreur de l’ancien titre peut arriver pendant un saut rapide.
+          queueMicrotask(() => {
+            if (id === loadId && sl.readyP === request && !userPaused) handlers.error?.(Number(e.data))
+          })
         }
       }
     })
@@ -131,10 +208,10 @@ function ensurePlayer(sl = A()) {
   const request = Promise.race([loaded, new Promise((_, reject) => {
     timeout = setTimeout(() => reject(new Error('YouTube ne répond pas')), 12000)
   })]).catch((e) => {
-    sl.player?.destroy?.()
-    sl.readyP = sl.player = sl.extOrigin = null
-    sl.extAd = false
-    sl.frame.innerHTML = `<div id="yt-player-${sl.i}"></div>`
+    if (sl.readyP === request) {
+      cancelApi?.()
+      resetPlayer(sl)
+    }
     throw e
   }).finally(() => clearTimeout(timeout))
   sl.readyP = request
@@ -400,12 +477,13 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
   ytContent.value = false
   ytManual.value = false
   let p
-  try { p = await ensurePlayer(A()) } catch {
-    if (request === loadId) handlers.error?.()
+  try { p = await ensurePlayer(A(), videoId) } catch (e) {
+    if (request === loadId) handlers.error?.(Number(e.message) || (e.message === 'api' ? 'api' : 'timeout'))
     return
   }
   if (request !== loadId) return
   expected = videoId
+  if (mobile) checkExtension()
   sendSession(A())
   expectedDur = trackDuration || 0
   startAt = start
@@ -420,7 +498,8 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
   // Muet au départ : si une pub passe avant qu'on la repère, on ne l'entend pas.
   try { p.mute() } catch {}
   startMonitor()
-  p.loadVideoById({ videoId, startSeconds: start })
+  try { p.loadVideoById({ videoId, startSeconds: start }) }
+  catch { if (request === loadId) handlers.error?.(5); return }
   checkTap(p, videoId)
 }
 
@@ -439,7 +518,7 @@ export function ytVolume(v) {
   vol = Math.round(v * 100)
   if (!ytAd.value && confirmed) P()?.setVolume?.(vol)
 }
-export function ytStop() {
+export function ytStop(rebuild = false) {
   ++loadId
   clearTimeout(soundTimer)
   clearInterval(monitorTimer)
@@ -458,6 +537,7 @@ export function ytStop() {
   A().extEndAt = 0
   sendSession(A())
   try { P()?.mute?.(); P()?.stopVideo?.() } catch {}
+  if (rebuild && A().frame) resetPlayer(A())
 }
 
 // ---------- Placement ----------
@@ -566,14 +646,17 @@ function markOut() {
 
 async function api(path, params) {
   if (path === 'search' && searchesOut()) throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)')
-  spend(path)
+  const key = ytKey()
   const u = new URL('https://www.googleapis.com/youtube/v3/' + path)
-  Object.entries({ ...params, key: ytKey() }).forEach(([k, v]) => u.searchParams.set(k, v))
+  Object.entries({ ...params, key }).forEach(([k, v]) => u.searchParams.set(k, v))
   const r = await fetch(u)
-  if (r.ok) return r.json()
+  if (r.ok) {
+    if (key === ytKey()) spend(path)
+    return r.json()
+  }
   const err = await r.json().catch(() => ({}))
   const quota = err?.error?.errors?.[0]?.reason === 'quotaExceeded' || /quota exceeded/i.test(err?.error?.message || '')
-  if (quota) { markOut(); throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)') }
+  if (quota) { if (key === ytKey()) markOut(); throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)') }
   // Clé refusée : on dit pourquoi, pour pouvoir la réparer.
   const reason = err?.error?.errors?.[0]?.reason || ''
   const msg = err?.error?.message || ''
@@ -585,14 +668,14 @@ async function api(path, params) {
 
 // Durée, contenu sous licence et pays bloqués de quelques vidéos (1 unité de quota).
 async function details(ids) {
-  const r = await api('videos', { part: 'snippet,contentDetails', id: ids.join(',') })
+  const r = await api('videos', { part: 'snippet,contentDetails,status', id: ids.join(',') })
   const out = {}
   for (const v of r.items || []) {
     const rr = v.contentDetails?.regionRestriction
     out[v.id] = {
       id: v.id, title: v.snippet?.title || '', channel: v.snippet?.channelTitle || '',
       dur: isoSec(v.contentDetails?.duration), licensed: !!v.contentDetails?.licensedContent,
-      blocked: !!(rr && (rr.blocked?.includes('FR') || (rr.allowed && !rr.allowed.includes('FR'))))
+      blocked: v.status?.embeddable === false || v.status?.privacyStatus === 'private' || !!(rr && (rr.blocked?.includes('FR') || (rr.allowed && !rr.allowed.includes('FR'))))
     }
   }
   return out
@@ -662,10 +745,34 @@ export function knownVideo(t) {
   if (s.ytPick && valid(s.yt)) return s.yt
   if (t.ytPick && valid(t.yt)) return t.yt
   const fam = famVideos.value[t.id]
+  const replacement = replacements.get(t.id)
+  if (replacement && replacement.old === (valid(fam) ? fam : own) && valid(replacement.id)) return replacement.id
   if (valid(fam)) return fam
   // Les anciens liens et ceux des playlists partagées sont utilisables
   // même sans clé. Une entrée négative locale ne doit jamais les masquer.
   return own
+}
+
+// Un refus d’intégration peut dépendre de l’appareil. Ne pas supprimer
+// un choix manuel ou un lien familial à cause d’une erreur de lecture.
+const replacements = new Map()
+const failedLookups = new Map()
+export async function replacementVideo(t, failedId) {
+  const saved = tracks.value[t.id] || t
+  if (t.src !== 'deezer' || pickedVideo(t) || saved.ytPick || t.ytPick) return null
+  const exclude = new Set([failedId, ...String(saved.ytBad || '').split(',')])
+  const choices = [saved.yt, t.yt, famVideos.value[t.id], ...String(saved.ytAlt || t.ytAlt || '').split(',')]
+  const cached = choices.find((v) => v && v !== '-' && !exclude.has(v))
+  if (cached) return cached
+  const key = missKey(t)
+  if (!ytKey() || searchesOut() || failedLookups.get(key) > Date.now()) return null
+  failedLookups.set(key, Date.now() + 30 * 60e3)
+  const list = await searchVideos(t)
+  return list.find((v) => usable(v) && !exclude.has(v.id))?.id || null
+}
+
+export function rememberReplacement(t, old, id) {
+  replacements.set(t.id, { old, id })
 }
 
 // Choix fait à la main (menu « Changer de version ») : on ne le remet plus jamais en cause.
@@ -675,6 +782,11 @@ export function pickVideo(t, id) {
   shareVideo(t.id, { yt: id, ytAlt: '' })
 }
 
+// Les anciens « - » synchronisés n'ont pas de date et ne prouvent rien
+// sur la disponibilité actuelle. Limiter seulement les échecs récents.
+const misses = new Map()
+const missKey = (t) => quotaKey() + ':' + t.id
+export const recentMiss = (t) => (misses.get(missKey(t)) || 0) > Date.now()
 const searches = new Map()
 export function findVideo(t) {
   if (pickedVideo(t)) return Promise.resolve(pickedVideo(t))
@@ -692,16 +804,20 @@ async function lookupVideo(t) {
   // encore arrivé, si une recherche a échoué hier ou si le quota est épuisé.
   const sh = await sharedFind(t)
   if (sh) return sh
-  if (!ytKey() || searchesOut() || (saved.yt || t.yt) === '-') return null
+  if (!ytKey() || searchesOut() || recentMiss(t)) return null
   // On garde aussi les bonnes versions suivantes : « Mauvaise version » passe à la suivante sans
   // nouvelle recherche. Les versions signalées ne sont plus jamais reprises.
   const bad = new Set(String(saved.ytBad || t.ytBad || '').split(',').filter(Boolean))
   const list = (await searchVideos(t)).filter((c) => usable(c) && !bad.has(c.id))
   const best = list[0]
   const alt = list.slice(1, 5).map((c) => c.id).join(',') || undefined
-  remember(t, { yt: best ? best.id : '-', ytv: MATCH_V, ytAlt: alt })
-  if (best) shareVideo(t.id, { yt: best.id, ytAlt: alt || '' })
-  return best ? best.id : null
+  if (!best) {
+    misses.set(missKey(t), Date.now() + 30 * 60e3)
+    return null
+  }
+  remember(t, { yt: best.id, ytv: MATCH_V, ytAlt: alt })
+  shareVideo(t.id, { yt: best.id, ytAlt: alt || '' })
+  return best.id
 }
 
 // La vidéo trouvée par un autre membre de la famille (sans rien dépenser), ou null.

@@ -20,3 +20,8 @@ export function openBackground() {
 export function mountPlayer() {
   render(<NowPlaying />, document.body.appendChild(document.createElement('div')))
 }
+
+export async function mountExtension() {
+  const { ExtRow } = await import('../src/views/Settings.jsx')
+  render(<ExtRow />, document.body.appendChild(document.createElement('div')))
+}

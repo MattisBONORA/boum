@@ -487,3 +487,127 @@ test('Le diagnostic sonore produit deux notes audibles et une amorce finie', asy
   })
   assert.deepEqual(result, [1, true, true, true, true])
 })
+
+test('Crédits disponibles, un ancien échec est réessayé et le résultat est réutilisé', async (t) => {
+  const page = await setup(t)
+  const paths = []
+  await page.route('https://www.googleapis.com/youtube/v3/**', (route) => {
+    const path = new URL(route.request().url()).pathname.split('/').pop()
+    paths.push(path)
+    return route.fulfill({ json: { items: ['Refus111111', 'Chanson1234'].map((id, i) => ({
+      id: path === 'search' ? { videoId: id } : id,
+      snippet: { title: 'Titre 0', channelTitle: 'Boum - Topic' },
+      status: { embeddable: i === 1 }, contentDetails: { duration: 'PT3M20S' }
+    })) } })
+  })
+  await page.evaluate(() => {
+    list[0].yt = '-'
+    store.upsertTrack(list[0])
+    p.playList(list)
+  })
+  await page.waitForFunction(() => p.playing.value && active()?.id === 'Chanson1234')
+  assert.deepEqual(await page.evaluate(async () => [previews, p.excerptOnly(list[0]), await yt.findVideo(list[0])]), [0, false, 'Chanson1234'])
+  assert.deepEqual(paths, ['search', 'videos'])
+})
+
+test('Un fichier illisible bascule sur le titre YouTube connu sans changer de piste', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    await store.saveBlob(list[0].id, new Blob(['invalide'], { type: 'audio/wav' }))
+    store.settings.value = { ...store.settings.value, autoplay: true }
+    p.playList(list)
+  })
+  await page.waitForFunction(() => p.playing.value && active()?.id === 'video0')
+  assert.deepEqual(await page.evaluate(() => [p.qi.value, events, previews, yt.ytQuota.value.s]), [0, ['video0'], 0, 0])
+})
+
+test('Extrait expiré, renouvellement Deezer et aucune avance automatique', async (t) => {
+  const page = await setup(t)
+  let calls = 0
+  await page.route('https://api.deezer.com/track/**', (route) => {
+    calls++
+    const cb = new URL(route.request().url()).searchParams.get('callback')
+    return route.fulfill({ contentType: 'application/javascript', body: cb + '({preview: window.preview})' })
+  })
+  await page.evaluate(() => {
+    store.settings.value = { ...store.settings.value, ytKey: '', autoplay: true }
+    list[0].yt = '-'
+    list[0].preview = 'https://example.invalid/expire.mp3'
+    p.playList(list)
+  })
+  await page.waitForFunction(() => __boum.audio.currentTime > 0.1 && p.playing.value)
+  assert.deepEqual(await page.evaluate(() => [p.qi.value, __boum.audio.src === preview, events]), [0, true, []])
+  assert.equal(calls, 1)
+})
+
+test('Une version refusée utilise une alternative déjà connue sans crédit ni modification familiale', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    window.sync = await import('/src/lib/sync.js')
+    sync.famVideos.value = { 'dz:0': 'video0' }
+    list[0].ytAlt = 'Alternative'
+    p.playList(list)
+  })
+  await page.waitForFunction(() => active()?.id === 'video0')
+  await page.evaluate(() => active().events.onError({ data: 101 }))
+  await page.waitForFunction(() => active()?.id === 'Alternative' && p.playing.value)
+  assert.deepEqual(await page.evaluate(() => [yt.knownVideo(list[0]), sync.famVideos.value['dz:0'], yt.ytQuota.value.s, previews]),
+    ['Alternative', 'video0', 0, 0])
+})
+
+test('Après une erreur du lecteur, une seule relance et un diagnostic sans dépense de crédit', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(() => p.playList(list))
+  await page.waitForFunction(() => active()?.id === 'video0')
+  await page.evaluate(() => active().events.onError({ data: 153 }))
+  await page.waitForFunction(() => events.length === 2 && active()?.id === 'video0')
+  await page.evaluate(() => active().events.onError({ data: 153 }))
+  await page.waitForFunction(() => p.mode.value === 'preview' && p.playing.value)
+  assert.deepEqual(await page.evaluate(() => [events, yt.ytQuota.value.s, yt.ytFailure.value.includes('153')]),
+    [['video0', 'video0'], 0, true])
+})
+
+test('Le bouton Actif exige la réponse du script dans la bonne iframe et disparaît à la déconnexion', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => (await import('/tests/ui-fixture.jsx')).mountExtension())
+  const activeBtn = page.getByRole('button', { name: 'Actif · Passe-pubs mobile' })
+  assert.equal(await activeBtn.count(), 0)
+  await page.evaluate(() => p.playList(list))
+  await activeBtn.waitFor()
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.7')
+  await page.route('https://www.youtube.com/embed/empty', (route) => route.fulfill({ contentType: 'text/html', body: '<body></body>' }))
+  await page.evaluate(() => new Promise(resolve => {
+    const frame = active().frame
+    frame.onload = () => resolve()
+    frame.src = 'https://www.youtube.com/embed/empty'
+  }))
+  await activeBtn.click()
+  await page.waitForFunction(() => !yt.ytChecking.value && !yt.ytExtVer.value)
+  assert.equal(await activeBtn.count(), 0)
+})
+
+test('Une clé refusée conserve son diagnostic quand l’extrait échoue, sans sauter la file', async (t) => {
+  const page = await setup(t)
+  await page.route('https://www.googleapis.com/youtube/v3/**', (route) => route.fulfill({
+    status: 403, json: { error: { errors: [{ reason: 'ipRefererBlocked' }] } }
+  }))
+  await page.evaluate(() => {
+    list[0].yt = '-'
+    list[0].preview = 'https://example.invalid/expire.mp3'
+    store.settings.value = { ...store.settings.value, autoplay: true }
+    p.playList(list)
+  })
+  await page.waitForFunction(() => !p.loading.value && yt.ytFailure.value.includes('Extrait Deezer indisponible'))
+  assert.deepEqual(await page.evaluate(() => [yt.ytFailure.value.includes('Clé YouTube refusée'), yt.searchesOut(), yt.ytQuota.value.s, p.qi.value]), [true, false, 0, 0])
+})
+
+test('Un échec enregistré dans une vieille file ne remplace pas un lien du compte', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    store.upsertTrack({ ...list[0], yt: 'recupere123' })
+    list[0].yt = '-'
+    p.playList(list)
+  })
+  await page.waitForFunction(() => p.playing.value && active()?.id === 'recupere123')
+  assert.deepEqual(await page.evaluate(() => [yt.ytQuota.value.s, previews, store.tracks.value['dz:0'].yt]), [0, 0, 'recupere123'])
+})

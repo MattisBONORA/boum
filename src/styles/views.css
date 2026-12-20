@@ -125,6 +125,7 @@
 .set-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 14px; row-gap: 4px; min-height: 52px; padding: 11px 16px; border-bottom: .5px solid var(--sep); font-size: 15px; }
 .set-row.no-ic { grid-template-columns: minmax(0, 1fr) auto; }
 .set-row:last-child { border-bottom: 0; }
+.set-row .ext-active, .set-row .ext-active:hover { background: #30d158; color: #072911; gap: 5px; }
 .set-row .set-title { font-weight: 500; }
 .set-row .hint { grid-column: 2 / -1; font-size: 13px; color: var(--text-2); line-height: 1.4; }
 .set-row.no-ic .hint { grid-column: 1 / -1; }

@@ -96,7 +96,10 @@ let listenedTrack = null
 function stopAudio() {
   audioNeedsTap.value = false
   audio.pause()
-  audio.removeAttribute('src')
+  if (audio.hasAttribute('src')) {
+    audio.removeAttribute('src')
+    audio.load()
+  }
   if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null }
 }
 
@@ -150,32 +153,46 @@ function streamSource(t) {
 }
 const fileSource = (blob) => ({ kind: 'audio', url: URL.createObjectURL(blob), mode: 'file', blob: true })
 
-async function resolve(t) {
-  const id = localId(t)
+async function resolve(t, token, bypassAudio) {
+  const id = !bypassAudio && localId(t)
   if (id) {
     const b = await getBlob(id)
     if (b) return fileSource(b)
   }
   if (t.src === 'local') throw new Error('Ce fichier est sur un autre appareil')
   if (!navigator.onLine) throw new Error('Hors connexion : ce titre n’est pas téléchargé')
-  const stream = streamSource(t)
+  const stream = !bypassAudio && streamSource(t)
   if (stream) return stream
   if (t.src === 'youtube') return { kind: 'yt', id: t.yt, mode: 'yt' }
   if (yt.fullPlayback()) {
     try {
       const id = yt.knownVideo(t) || await yt.findVideo(t)
       if (id) return { kind: 'yt', id, mode: 'yt' }
-    } catch (e) { toast(e.message + ' · extrait à la place') }
+      if (token !== loadToken) return null
+      yt.ytFailure.value = !yt.ytKey() ? 'Aucune clé YouTube pour ce nouveau titre' :
+        yt.searchesOut() ? 'Recherches YouTube épuisées' : 'Aucune version complète trouvée'
+    } catch (e) {
+      if (token !== loadToken) return null
+      yt.ytFailure.value = e instanceof TypeError ? 'Recherche YouTube inaccessible sur ce réseau' : e.message
+      toast(yt.ytFailure.value + ' · essai de l’extrait')
+    }
   }
   let url = t.preview
   if (t.src === 'deezer' && !url) url = await deezer.freshPreview(t.id).catch(() => null)
-  if (!url) throw new Error('Aucune source disponible pour ce titre')
+  if (!url) throw new Error(yt.ytFailure.value || 'Aucune source disponible pour ce titre')
   return { kind: 'audio', url, mode: 'preview' }
 }
 
-async function load(start = 0) {
+let retriedVideo = false
+let replacedVideo = null
+let retriedPreview = false
+let audioAttempt = 0
+async function load(start = 0, bypassAudio = false) {
   const t = current.value
   const token = ++loadToken
+  retriedVideo = retriedPreview = false
+  replacedVideo = null
+  yt.ytFailure.value = ''
   timing = { at: performance.now() }
   endingFor = null
   stale = true
@@ -185,58 +202,69 @@ async function load(start = 0) {
   curGaps.value = []
   curVideo.value = null
   if (!t) { stale = false; return }
-  upsertTrack(t)
+  // Une ancienne file restaurée ne doit pas écraser une vidéo entre-temps trouvée.
+  const saved = tracks.value[t.id]
+  if (saved?.yt && saved.yt !== '-' && t.yt === '-') upsertTrack(t, { yt: saved.yt })
+  else upsertTrack(t)
   loading.value = true
   pos.value = start
   dur.value = t.duration || 0
   requestPlayback()
   testPlayer?.pause()
   audio.muted = false
-  const local = localId(t)
-  const known = !local && goesToYt(t) && yt.knownVideo(t)
+  const local = !bypassAudio && localId(t)
+  const known = !local && (bypassAudio || goesToYt(t)) && yt.knownVideo(t)
   if (local || (!known && t.src === 'deezer' && !audioMatch(t))) primeAudio()
   updateMediaSession(t)
   let src
   try {
     if (known) src = { kind: 'yt', id: known, mode: 'yt' }
-    else src = (!local && streamSource(t)) || await resolve(t)
+    else src = (!local && !bypassAudio && streamSource(t)) || await resolve(t, token, bypassAudio)
   } catch (e) {
     if (token !== loadToken) return
-    stale = false
     stopAll()
-    loading.value = false
-    toast(e.message)
-    if (queue.value.length > 1 && qi.value < queue.value.length - 1) setTimeout(() => { if (token === loadToken) next(true) }, 600)
-    else playing.value = false
+    toast(e.message, { ms: 5000 })
     return
   }
-  if (token !== loadToken) { if (src.blob) URL.revokeObjectURL(src.url); return }
+  if (token !== loadToken) { if (src?.blob) URL.revokeObjectURL(src.url); return }
   stale = false
   mode.value = src.mode
   lastT = start
   if (src.kind === 'yt') {
-    curVideo.value = src.id
-    const g = knownGaps(src.id)
-    if (g) curGaps.value = g
-    else gaps(src.id).then((x) => { if (curVideo.value === src.id) curGaps.value = x })
-    // Intro parlée du clip : on démarre directement sur la musique.
-    if (!start && g && skipIntros()) start = introEnd(g)
-    if (isPrimer()) stopAudio()
-    engine = 'yt'
-    yt.ytLoad(src.id, start, t.duration, { track: t })
+    startVideo(t, src.id, start)
   } else {
     engine = 'audio'
     objectUrl = src.blob ? src.url : null
-    audio.volume = volume.value
-    audio.src = src.url
-    if (start) audio.currentTime = start
-    try { await audio.play() } catch (e) {
-      if (token !== loadToken) return
-      if (e.name === 'NotAllowedError') { playing.value = false; loading.value = false; audioNeedsTap.value = true }
-      else if (e.name !== 'AbortError') { loading.value = false; toast('Lecture impossible'); }
-    }
+    playAudio(src.url, start)
   }
   persist()
+}
+
+function startVideo(t, id, start = 0) {
+  curVideo.value = id
+  const g = knownGaps(id)
+  curGaps.value = g || []
+  if (!g) gaps(id).then((x) => { if (curVideo.value === id) curGaps.value = x })
+  if (!start && g && skipIntros()) start = introEnd(g)
+  if (isPrimer()) stopAudio()
+  engine = 'yt'
+  yt.ytLoad(id, start, t.duration, { track: t })
+}
+
+function playAudio(url, start = 0) {
+  const attempt = ++audioAttempt
+  const token = loadToken
+  loading.value = true
+  audio.volume = volume.value
+  audio.src = url
+  if (start) audio.currentTime = start
+  audio.play().catch((e) => {
+    if (token !== loadToken || attempt !== audioAttempt || e.name === 'AbortError') return
+    if (e.name === 'NotAllowedError') {
+      playing.value = loading.value = false
+      audioNeedsTap.value = true
+    } else audioFailed()
+  })
 }
 
 function stopAll() {
@@ -267,22 +295,62 @@ audio.addEventListener('timeupdate', () => {
 audio.addEventListener('durationchange', () => { if (!isPrimer() && engine === 'audio' && isFinite(audio.duration)) dur.value = audio.duration })
 audio.addEventListener('ended', () => { if (!isPrimer() && audio.ended && engine === 'audio') trackEnded() })
 audio.addEventListener('error', () => {
-  if (isPrimer() || engine !== 'audio' || !audio.getAttribute('src')) return
-  loading.value = false
-  if (audioMatch(current.value) && mode.value === 'stream') {
-    playing.value = false
-    toast('Flux Audius indisponible. Retire cette version dans « Arrière-plan ».')
+  // Safari peut livrer l’erreur de la source retirée après le changement.
+  if (!audio.error || audio.error.code === 1) return
+  audioFailed()
+})
+
+async function audioFailed() {
+  if (stale || isPrimer() || engine !== 'audio' || !audio.getAttribute('src')) return
+  const token = loadToken
+  const t = current.value
+  const src = audio.src
+  const code = audio.error?.code
+  ++audioAttempt
+  stopAudio()
+  playing.value = false
+  if (t?.src === 'deezer' && mode.value === 'preview' && !retriedPreview && navigator.onLine) {
+    retriedPreview = true
+    loading.value = true
+    const fresh = await deezer.freshPreview(t.id, true).catch(() => null)
+    if (token !== loadToken) return
+    if (fresh && fresh !== src) {
+      t.preview = fresh
+      playAudio(fresh)
+      return
+    }
+  }
+  if (mode.value !== 'preview' && t?.src === 'deezer' && !audioOnly.value && navigator.onLine && yt.fullPlayback()) {
+    load(0, true)
     return
   }
-  toast('Impossible de lire ce titre')
-  const token = loadToken
-  if (qi.value < queue.value.length - 1) setTimeout(() => { if (token === loadToken) next(true) }, 800)
-})
+  loading.value = false
+  stale = true
+  const reason = mode.value === 'preview' ? [yt.ytFailure.value, 'Extrait Deezer indisponible'].filter(Boolean).join(' · ')
+    : mode.value === 'file' ? 'Fichier illisible sur cet appareil' : 'Flux audio inaccessible'
+  const failure = reason + (code ? ' (audio ' + code + ')' : '')
+  yt.ytFailure.value = failure
+  toast(failure, { ms: 5500 })
+}
+
+function videoFailure(code) {
+  if (code === 'api') return 'Chargement du lecteur YouTube bloqué'
+  if (code === 'timeout') return 'Le lecteur YouTube ne répond pas'
+  if (code === 153) return 'YouTube ne reconnaît pas le site (153)'
+  if (code === 101 || code === 150) return 'Lecture intégrée interdite par la chaîne (' + code + ')'
+  if (code === 100) return 'Vidéo privée ou supprimée (100)'
+  return 'Erreur du lecteur YouTube (' + code + ')'
+}
 
 yt.on({
   started(id) {
     if (stale || engine !== 'yt' || !id || curVideo.value !== id) return
     requestPlayback()
+    if (replacedVideo) {
+      yt.rememberReplacement(current.value, replacedVideo, id)
+      replacedVideo = null
+    }
+    yt.ytFailure.value = ''
     if (timing) lastStart.value = { full: performance.now() - timing.at }
     timing = null
     loading.value = false
@@ -319,26 +387,41 @@ yt.on({
   ad(on) {
     if (engine === 'yt' && on) { loading.value = true; playing.value = false }
   },
-  async error() {
+  async error(code) {
     if (engine !== 'yt' || stale) return
     const token = loadToken
     const t = current.value
+    const id = curVideo.value
+    const transient = [5, 153, 'api', 'timeout'].includes(code)
+    const retry = !retriedVideo && (transient || [2, 100, 101, 150].includes(code))
+    retriedVideo = true
+    engine = 'audio'
+    playing.value = false
+    loading.value = true
+    yt.ytStop(transient)
+    yt.ytFailure.value = videoFailure(code)
+    if (retry) {
+      let alternative
+      if (transient) alternative = id
+      else {
+        try { alternative = await yt.replacementVideo(t, id) }
+        catch (e) { if (token === loadToken) yt.ytFailure.value += ' · ' + e.message }
+      }
+      if (token !== loadToken) return
+      if (alternative) {
+        if (alternative !== id) replacedVideo = id
+        startVideo(t, alternative)
+        return
+      }
+    }
     curGaps.value = []
     curVideo.value = null
-    engine = 'audio'
-    yt.ytStop()
-    const url = t?.src === 'deezer' ? await deezer.freshPreview(t.id).catch(() => t.preview) : t?.preview
+    const url = t?.preview || (t?.src === 'deezer' && await deezer.freshPreview(t.id).catch(() => null))
     if (token !== loadToken) return
-    loading.value = false
-    if (!url) { playing.value = false; toast('Vidéo indisponible'); next(true); return }
-    toast('Vidéo indisponible · extrait à la place')
+    toast(yt.ytFailure.value + (url ? ' · extrait à la place' : ''), { ms: 5000 })
+    if (!url) { loading.value = false; stale = true; mode.value = null; return }
     mode.value = 'preview'
-    audio.src = url
-    audio.play().catch((e) => {
-      if (token !== loadToken) return
-      playing.value = false
-      audioNeedsTap.value = e.name === 'NotAllowedError'
-    })
+    playAudio(url)
   }
 })
 // Passages sans musique du clip (d'après SponsorBlock) : on les saute. Fin sans musique : titre suivant.
@@ -377,7 +460,7 @@ function following(n) {
   }
   return indices
 }
-export const videoOf = (t) => yt.knownVideo(t) || ((tracks.value[t.id]?.yt || t.yt) === '-' ? '-' : null)
+export const videoOf = (t) => yt.knownVideo(t) || (yt.recentMiss(t) ? '-' : null)
 // Ce titre jouera-t-il en extrait de 30 s ? (pas de bonne vidéo, ou plus de recherche aujourd'hui)
 export function excerptOnly(t) {
   if (!t || !navigator.onLine || DIRECT.includes(t.src) || localId(t) || audioMatch(t)) return false
