@@ -825,7 +825,7 @@ test('Survol dans la file, une seconde synchronise anneau et pastille sans rempl
     const get = YT.Player.prototype.getVideoData
     window.pub = true
     YT.Player.prototype.getVideoData = function () {
-      return pub && ['video1', 'video3', 'video8'].includes(this.id) ? { video_id: 'coupure' } : get.call(this)
+      return pub && (pub === 'history' ? this.id === 'video8' : ['video1', 'video3'].includes(this.id)) ? { video_id: 'coupure' } : get.call(this)
     }
     p.playList(list.slice(0, 7))
     p.heardNow.value = [{ t: list[8], ts: Date.now() }]
@@ -856,7 +856,8 @@ test('Survol dans la file, une seconde synchronise anneau et pastille sans rempl
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.playing.value && active().id === 'video1')
   assert.equal(await page.evaluate(() => events.filter(x => x === 'video1').length), 1)
-  await page.evaluate(() => { window.pub = true })
+  // La coupure suivante concerne le titre de l’historique uniquement.
+  await page.evaluate(() => { window.pub = 'history' })
   const prev = page.locator('.qprev[data-prep-id="dz:8"]')
   await prev.hover()
   await prev.locator('.prep-pill.wait').waitFor()
@@ -977,4 +978,61 @@ test('Une vidéo déjà chargée par le lecteur démarre sans relancer sa prépa
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.playing.value && active().id === 'video1')
   assert.deepEqual(await page.evaluate(() => [events, previews, active().muted]), [[], 0, false])
+})
+
+test('Retour au titre précédent, la vidéo en pause est réutilisée sans nouveau chargement', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => p.playList(list.slice(0, 2)))
+  await page.waitForFunction(() => p.nextReady.value)
+  await page.evaluate(() => p.next())
+  await page.waitForFunction(() => p.playing.value && active().id === 'video1')
+  await page.evaluate(() => p.playNow(list[0]))
+  await page.waitForFunction(() => p.playing.value && active().id === 'video0' && yt.ytContent.value)
+  assert.deepEqual(await page.evaluate(() => [events, active().muted, previews]), [['video0', 'video1'], false, 0])
+  t.diagnostic('Retour simulé en ' + Math.round(await page.evaluate(() => p.lastStart.value.full)) + ' ms')
+})
+
+test('Un clic suspend la préparation concurrente puis la reprend sans recharger', async t => {
+  const page = await setup(t, true)
+  await page.evaluate(() => {
+    const read = YT.Player.prototype.getVideoData
+    window.blocked = new Set(['video1', 'video4'])
+    YT.Player.prototype.getVideoData = function () {
+      return blocked.has(this.id) ? { video_id: 'coupure' } : read.call(this)
+    }
+    window.stateOf = id => __boumYt.slots.find(s => s.player?.id === id)?.player.st
+    p.playList(list)
+  })
+  await page.waitForFunction(() => stateOf('video1') === 1)
+  await page.evaluate(() => p.playNow(list[4]))
+  await page.waitForFunction(() => stateOf('video4') === 1)
+  assert.deepEqual(await page.evaluate(() => [active().id, stateOf('video1'), active().muted]), ['video0', 2, false])
+  await page.evaluate(() => blocked.delete('video4'))
+  await page.waitForFunction(() => active().id === 'video4' && p.playing.value && stateOf('video1') === 1)
+  await page.evaluate(() => blocked.delete('video1'))
+  await page.waitForFunction(() => p.nextReady.value)
+  assert.deepEqual(await page.evaluate(() => events), ['video0', 'video1', 'video4'])
+})
+
+test('Réouverture avec un titre connu, le script seul démarre avant le clic sans crédit', async t => {
+  const page = await setup(t)
+  let scripts = 0
+  await page.route('https://www.youtube.com/iframe_api', route => {
+    scripts++
+    return route.fulfill({ contentType: 'application/javascript', body: 'window.YT = window.savedYT; window.onYouTubeIframeAPIReady()' })
+  })
+  await page.evaluate(async () => {
+    const { db } = await import('/src/lib/db.js')
+    window.savedYT = window.YT
+    delete window.YT
+    store.upsertTrack(list[0])
+    await db.kvSet('player', { queue: [{ ...list[0], yt: undefined }], qi: 0 })
+    await p.initPlayer()
+  })
+  await page.waitForFunction(() => window.YT?.Player != null)
+  assert.deepEqual(await page.evaluate(() => [events, document.querySelectorAll('iframe').length]), [[], 0])
+  await page.evaluate(() => p.play())
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  assert.equal(scripts, 1)
+  assert.deepEqual(await page.evaluate(() => [events, yt.ytQuota.value.s || 0]), [['video0'], 0])
 })

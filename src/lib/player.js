@@ -239,6 +239,7 @@ async function load(start = 0, bypassAudio = false, requestedAt = performance.no
   listenedTrack = t
   // Titre suivant déjà prêt dans le lecteur relais : on ne coupe pas l'ancien, le relais prend la main en fondu.
   const pre = t && !bypassAudio && !localId(t) && goesToYt(t) && yt.knownVideo(t)
+  if (pre) yt.prioritizeVideo(pre)
   nativeBackup = false
   clearTimeout(nativeTimer)
   const local = t && !bypassAudio && localId(t)
@@ -252,7 +253,7 @@ async function load(start = 0, bypassAudio = false, requestedAt = performance.no
   if (!t) { stale = false; return }
   // Une ancienne file restaurée ne doit pas écraser une vidéo entre-temps trouvée.
   const saved = tracks.value[t.id]
-  if (saved?.yt && saved.yt !== '-' && t.yt === '-') upsertTrack(t, { yt: saved.yt })
+  if (saved?.yt && saved.yt !== '-' && (!t.yt || t.yt === '-')) upsertTrack(t, { yt: saved.yt })
   else upsertTrack(t)
   loading.value = true
   pos.value = start
@@ -452,8 +453,9 @@ function completeStart(id) {
   yt.ytFailure.value = ''
   if (timing) lastStart.value = { full: performance.now() - timing.at }
   timing = null
-  loading.value = false
+  // Éviter un état transitoire « en pause » qui détruirait les relais suspendus.
   playing.value = true
+  loading.value = false
 }
 
 yt.on({
@@ -599,6 +601,7 @@ function deferUntilReady(t, run) {
   if (!goesToYt(t) || localId(t)) return false
   const known = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   if (known === '-' || (known && (directAudio(known) || yt.warmState(known) === 'ready'))) return false
+  cancelHoverRequest()
   const token = { t, at: performance.now() }
   deferId = token
   pendingTrack.value = t
@@ -612,6 +615,7 @@ function deferUntilReady(t, run) {
   const go = (id) => {
     if (deferId !== token) return
     if (!id || id === '-') { finish(); return }
+    yt.prioritizeVideo(id)
     const g = knownGaps(id)
     yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover')
     const transfer = () => {
@@ -1004,7 +1008,7 @@ document.addEventListener('visibilitychange', () => {
     savePosition()
     cancelHoverRequest()
     if (!deferId) yt.releaseWarm()
-  } else scheduleNext()
+  } else { resumePreparations(); scheduleNext() }
   lastPS = 0
   positionState()
 })
@@ -1021,6 +1025,7 @@ export async function initPlayer() {
     repeat.value = s.repeat || 'off'
     dur.value = current.value?.duration || 0
     if (current.value) updateMediaSession(current.value)
+    if (!audioOnly.value && yt.fullPlayback() && goesToYt(current.value) && yt.knownVideo(current.value)) yt.prepareApi()
     stale = true // rien n'est chargé : « Lecture » chargera le titre
   }
   addEventListener('pagehide', () => flushListen())
@@ -1043,7 +1048,7 @@ function cancelHoverRequest() {
 }
 export async function hoverPrep(t) {
   cancelHoverRequest()
-  if (isHandheld() || document.hidden || !t?.src || t.id === current.value?.id ||
+  if (loading.value || isHandheld() || document.hidden || !t?.src || t.id === current.value?.id ||
       !goesToYt(t) || !yt.fullPlayback() || deferId) return
   let id = yt.knownVideo(t)
   if (!id) {
@@ -1064,6 +1069,14 @@ export async function hoverPrep(t) {
   const g = knownGaps(id)
   yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, role)
 }
+
+// Attendre la fin de la bascule avant de rendre la priorité aux relais.
+function resumePreparations() {
+  if (!deferId && playing.value && !loading.value && !document.hidden) yt.prioritizeVideo(null)
+}
+effect(() => {
+  if (!pendingTrack.value && !loading.value && playing.value) queueMicrotask(resumePreparations)
+})
 
 // Réagir à la file et au début de la lecture plutôt que réveiller le téléphone
 // toutes les 700 ms. L’action de l’utilisateur prime sur la préparation automatique.

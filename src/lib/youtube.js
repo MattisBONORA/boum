@@ -171,7 +171,7 @@ function relayFor(role) {
   if (rs.length === 1) return rs[0]
   // Sur ordinateur, même si les deux lecteurs sont occupés, le survol
   // ne réutilise jamais le lecteur réservé au prochain morceau.
-  return rs.find(s => s.warm?.role === role) || rs.find(s => !s.warm) ||
+  return rs.find(s => s.warm?.role === role) || rs.find(s => !s.warm && !s.previous) || rs.find(s => !s.warm) ||
     rs.find(s => s.warm.role !== 'next') || null
 }
 function markFrames() { slots.forEach((s) => s.frame?.classList.toggle('relay', s !== A())) }
@@ -212,6 +212,14 @@ function loadApi() {
     document.head.appendChild(s)
   })
   return apiP
+}
+
+// À la réouverture, amorcer uniquement le script commun aux vidéos.
+// Aucune iframe, recherche ni lecture avant le choix de l’utilisateur.
+export function prepareApi() {
+  if (apiP || document.hidden || !navigator.onLine || navigator.connection?.saveData ||
+      /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
+  loadApi().catch(() => {}) // Le clic pourra réessayer si le réseau revient.
 }
 
 function ensureHost() {
@@ -478,8 +486,10 @@ function sampleStartup(sl, request) {
     } catch {}
   }
   queueMicrotask(read)
-  setTimeout(read, 100)
-  setTimeout(read, 220)
+  setTimeout(read, 75)
+  setTimeout(read, 150)
+  // Si les premières mesures ont précédé les données de l’iframe.
+  setTimeout(read, 270)
 }
 
 function monitor() {
@@ -595,12 +605,43 @@ function finishWarm(sl, w, direct = false) {
 }
 
 export function releaseWarm(all = false) {
-  for (const sl of relays()) if (all || sl.warm?.state === 'loading') stopWarm(sl)
+  for (const sl of relays()) {
+    if (all && sl.previous) {
+      sl.previous = null
+      try { sl.player?.stopVideo() } catch {}
+    }
+    if (all || sl.warm?.state === 'loading') stopWarm(sl)
+  }
 }
 
 export function warmState(id) {
   return warmOf(id)?.warm?.state || null
 }
+// Pendant un choix explicite, suspendre uniquement les autres préparations.
+// Conserver le lecteur, la position et les titres déjà prêts.
+export function prioritizeVideo(id) {
+  for (const sl of relays()) {
+    const w = sl.warm
+    if (!w || w.state !== 'loading') continue
+    if (id && w.id !== id) {
+      if (w.held) continue
+      w.held = Date.now()
+      clearTimeout(w.timer)
+      if (w.started) try { sl.player.pauseVideo() } catch {}
+    } else if (w.held) {
+      w.since += Date.now() - w.held
+      w.held = 0
+      w.lastMove = Date.now()
+      w.prev = null
+      w.ok = 0
+      if (w.started) {
+        try { sl.player.mute(); sl.player.playVideo() } catch { failWarm(sl, w); continue }
+        w.burst()
+      } else w.begin?.()
+    }
+  }
+}
+
 export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
   if (!id || id === expected || document.hidden || directAudio(id)) return
   const has = warmOf(id)
@@ -616,9 +657,11 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
     }
     return
   }
-  const sl = relayFor(role)
+  const sl = relays().find(s => !s.warm && s.previous === id) || relayFor(role)
   if (!sl) return
   if (fading && sl.player === fading.oldP) finishFade()
+  const reuse = sl.previous === id && !sl.extAd
+  sl.previous = null
   stopWarm(sl)
   const w = sl.warm = { id, start, dur, role, state: 'loading', ok: 0, prev: null, since: Date.now(), lastMove: Date.now(), hadAd: false }
   logEvent('prépare ' + id + (role === 'hover' ? ' (survol)' : ''))
@@ -629,7 +672,7 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
 
   // Les deux premières mesures confirment la progression du bon titre.
   // Une fois la pub détectée, le script réveille directement ce contrôle.
-  const alive = () => sl.warm === w && sl !== A() && w.state === 'loading'
+  const alive = () => !w.held && sl.warm === w && sl !== A() && w.state === 'loading'
   const schedule = (ms) => {
     clearTimeout(w.timer)
     if (alive()) w.timer = setTimeout(read, ms)
@@ -658,14 +701,25 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
     // Après une coupure longue sans signal de fin, confirmer rapidement
     // le retour du morceau sans accélérer les contrôles pendant la pub.
     const verifying = !x.sig.length && x.st === 1 && x.vid === id && x.d && (x.moved || changed)
-    schedule(sl.extAd ? 600 : verifying || now - w.began < 900 ? 115 : 360)
+    schedule(sl.extAd ? 600 : verifying || now - w.began < 300 ? 75 : now - w.began < 900 ? 115 : 360)
   }
   w.burst = () => { w.began = Date.now(); schedule(0) }
-  w.started = true
-  try { startMutedVideo(p, id, start) }
-  catch { failWarm(sl, w); return }
-  askForAudio(sl)
-  w.burst()
+  w.begin = () => {
+    if (!alive() || w.started) return
+    w.started = true
+    try {
+      // Un retour au morceau précédent ne nécessite pas une nouvelle
+      // vidéo si le lecteur contient toujours le bon titre en pause.
+      if (reuse && !sl.extAd && p.getPlayerState() === 2 && p.getVideoData?.()?.video_id === id) {
+        p.mute()
+        p.seekTo(start, true)
+        p.playVideo()
+      } else startMutedVideo(p, id, start)
+    } catch { failWarm(sl, w); return }
+    askForAudio(sl)
+    w.burst()
+  }
+  w.begin()
 }
 function stopWarm(sl) {
   const w = sl.warm
@@ -685,11 +739,12 @@ function finishFade() {
   const { timer, oldP, newP } = fading
   fading = null
   clearInterval(timer)
-  try { oldP.mute(); oldP.stopVideo(); oldP.setVolume(vol) } catch {}
+  try { oldP.mute(); oldP.pauseVideo(); oldP.setVolume(vol) } catch {}
   try { newP.setVolume(vol) } catch {}
 }
-function crossfade(oldP, newP, ms = 360) {
-  const steps = 12
+const FADE_MS = 150
+function crossfade(oldP, newP, ms = FADE_MS) {
+  const steps = 6
   let i = 0
   try { newP.setVolume(0); newP.unMute(); newP.playVideo() } catch {}
   const timer = setInterval(() => {
@@ -741,7 +796,8 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     ++loadId
     const old = A()
     const oldP = old.player
-    const fade = !mobile && !!opts.fade && confirmed && !ytAd.value && !userPaused
+    old.previous = confirmed && !ytAd.value && !old.extAd ? expected : null
+    const fade = !mobile && !!opts.fade && old.previous && !userPaused
     clearTimeout(rl.warm.timer)
     const w = rl.warm
     rl.warm = null
@@ -770,12 +826,12 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     try { if (Math.abs(start - startAt) > 0.5) p.seekTo(start, true) } catch {}
     if (fade && oldP) crossfade(oldP, p)
     else {
-      try { oldP?.mute(); oldP?.stopVideo() } catch {}
+      try { oldP?.mute(); old.previous ? oldP?.pauseVideo() : oldP?.stopVideo() } catch {}
       try { p.setVolume(vol); p.unMute(); p.playVideo() } catch {}
     }
     // Pendant le fondu le volume part de 0 : on vérifie le son une fois le fondu fini.
     const request = loadId
-    setTimeout(() => { if (request === loadId) checkSound() }, fade ? 410 : 0)
+    setTimeout(() => { if (request === loadId) checkSound() }, fade ? FADE_MS + 40 : 0)
     return
   }
   if (rl.warm?.id === videoId && rl.warm.state === 'loading' && rl.player) {
