@@ -513,7 +513,8 @@ function deferUntilReady(t, run) {
   const poll = () => {
     deferTm = setTimeout(() => {
       if (deferId !== id) return
-      if (yt.warmState(id) === 'loading' && playing.value && Date.now() - since < 60000) { poll(); return }
+      if (yt.warmState(id) === 'loading' && playing.value && Date.now() - since < 60000 && !yt.warmStalled(id)) { poll(); return }
+      if (yt.warmStalled(id)) yt.logEvent('relais bloqué : chargement normal de ' + id)
       deferId = null
       run()
     }, 200)

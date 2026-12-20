@@ -468,6 +468,11 @@ if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => cur, st: () => ({
 // Le relais charge la vidéo sans le son, laisse passer sa pub (le passe-pubs l'avance s'il est là),
 // puis s'arrête au début du morceau : « prêt ». Au changement de titre, il prend la main en fondu.
 const WARM_MAX = 90000
+// Le relais ne bouge plus depuis 4 s (pub ou vidéo bloquée, par exemple une vidéo cachée que Safari refuse de lire).
+export function warmStalled(id) {
+  const w = R().warm
+  return !!w && w.id === id && w.state === 'loading' && Date.now() - w.lastMove > 4000
+}
 export function warmState(id) {
   const w = R().warm
   return w && w.id === id ? w.state : null
@@ -476,7 +481,7 @@ export async function ytWarm(id, start = 0, dur = 0) {
   const sl = R()
   if (!id || id === expected || (sl.warm && sl.warm.id === id && sl.warm.state !== 'failed')) return
   stopWarm(sl)
-  const w = sl.warm = { id, start, dur, state: 'loading', ok: 0, prev: null, since: Date.now(), hadAd: false }
+  const w = sl.warm = { id, start, dur, state: 'loading', ok: 0, prev: null, since: Date.now(), lastMove: Date.now(), hadAd: false }
   logEvent('prépare ' + id)
   setWarmSig(w)
   let p
@@ -489,6 +494,7 @@ export async function ytWarm(id, start = 0, dur = 0) {
     let x
     try { x = sample(p, id, dur, w.prev) } catch { return }
     w.prev = x
+    if (x.moved) w.lastMove = Date.now()
     logDiag(x, 'R')
     if (x.sig.length || sl.extAd) { w.ok = 0; w.hadAd = true; try { if (x.st === 2 || x.st === 5 || x.st === -1) p.playVideo() } catch {} return }
     if (x.st === 1 && x.vid === id && x.moved && Date.now() - (sl.extEndAt || 0) > 1500) w.ok++
