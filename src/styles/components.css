@@ -236,3 +236,5 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 .av-pick.on { box-shadow: 0 0 0 2px var(--accent); }
 .av-pick.letter { font-size: 14px; font-weight: 700; color: var(--text-2); }
 .home-av-emoji { font-size: 20px; line-height: 1; }
+.prof-av { position: relative; }
+.prof-edit { position: absolute; right: -2px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text); border: 2px solid var(--bg-elev, #1c1c1e); font-style: normal; }

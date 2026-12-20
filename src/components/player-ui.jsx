@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { render } from 'preact'
 import { signal } from '@preact/signals'
 import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
 import { openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
-  toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
+  toggle, playNow, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
   waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly, sleepAt, setSleep, prepOn, setPrepAds, prepCount, setPrepCount, PREP_CHOICES, prepLabel } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
-import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
+import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
 import { ytSlot, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile } from '../lib/util.js'
@@ -444,34 +444,59 @@ function useQueueDrag(base, n) {
   return { grip, cls, style }
 }
 
+// Historique (comme Apple Music) : tout ce qui a été écouté, au-dessus de la file. Le panneau s'ouvre
+// sur la file ; on fait défiler vers le haut pour remonter dans l'historique.
+function QueueHistory() {
+  const cur = current.value
+  const seen = new Set()
+  const out = []
+  const p = plays.value
+  for (let i = p.length - 1; i >= 0 && out.length < 150; i--) {
+    const t = tracks.value[p[i].t]
+    if (t && !seen.has(t.id) && t.id !== cur?.id) { seen.add(t.id); out.push(t) }
+  }
+  if (!out.length) return null
+  out.reverse()
+  return (
+    <div class="queue-history">
+      <div class="queue-head"><span>Historique</span></div>
+      {out.map((t) => (
+        <div class="qrow qprev" onClick={() => playNow(t)} onContextMenu={(e) => openTrackMenu(e, t)}>
+          <Artwork src={t.artwork} size={40} />
+          <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+          <button class="trow-more" aria-label="Plus d’options" onClick={(e) => { e.stopPropagation(); openTrackMenu(e, t) }}><Icon name="dots-three-bold" size={18} /></button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function Queue() {
   const list = upNext.value
   const base = qi.value + 1
   const dg = useQueueDrag(base, list.length)
+  // À l'ouverture : la file en haut du panneau, l'historique juste au-dessus (on remonte pour le voir).
+  const main = useRef(null)
+  const [minH, setMinH] = useState(0)
+  useLayoutEffect(() => {
+    const sc = main.current?.closest('.np-panel, .side-panel-body')
+    if (sc) setMinH(sc.clientHeight)
+  }, [])
+  useLayoutEffect(() => {
+    const el = main.current
+    const sc = el?.closest('.np-panel, .side-panel-body')
+    if (sc && minH) sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top
+  }, [minH])
   return (
     <div class="queue">
+      <QueueHistory />
+      <div class="queue-main" ref={main} style={minH ? { minHeight: minH + 'px' } : undefined}>
       <div class="queue-tools">
         <button class={`chip ${shuffleOn.value ? 'on' : ''}`} onClick={toggleShuffle}><Icon name="shuffle-bold" size={16} />Aléatoire</button>
         <button class={`chip ${repeat.value !== 'off' ? 'on' : ''}`} onClick={cycleRepeat}><Icon name={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={16} />{repeat.value === 'one' ? 'Répéter 1' : 'Répéter'}</button>
         <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => { const v = !settings.value.autoplay; setSetting('autoplay', v); toast(v ? 'Lecture auto activée' : 'Lecture auto coupée : pause à la fin du titre') }} title="Activée : le titre suivant démarre tout seul, et des titres du même style s’ajoutent quand la file se termine. Coupée : la musique se met en pause à la fin de chaque titre (ou recommence avec Répéter)."><Icon name="infinity" size={16} />Lecture auto</button>
       </div>
       <QuotaNote />
-      {qi.value > 0 && (
-        <>
-          <div class="queue-head"><span>Précédemment</span></div>
-          {queue.value.slice(Math.max(0, qi.value - 2), qi.value).map((t, k, arr) => {
-            const idx = qi.value - arr.length + k
-            return (
-              <div class="qrow qprev" onClick={() => jumpTo(idx)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: idx })}>
-                <Artwork src={t.artwork} size={40} />
-                <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
-                <QDot t={t} />
-                <button class="trow-more" aria-label="Plus d’options" onClick={(e) => { e.stopPropagation(); openTrackMenu(e, t, { queue: true, index: idx }) }}><Icon name="dots-three-bold" size={18} /></button>
-              </div>
-            )
-          })}
-        </>
-      )}
       <div class="queue-head"><span>À suivre</span>{list.length > 0 && <button class="btn-plain btn btn-sm" onClick={clearUpNext}>Effacer</button>}</div>
       {!list.length && <p class="dim queue-empty">{settings.value.autoplay ? 'La lecture automatique enchaînera avec des titres similaires.' : 'Rien à suivre.'}</p>}
       {list.map((t, i) => (
@@ -483,6 +508,7 @@ function Queue() {
           <span class="qgrip" aria-label="Déplacer" title="Glisser pour changer l’ordre" {...dg.grip(i)}><Icon name="dots-six-vertical" size={18} /></span>
         </div>
       ))}
+      </div>
     </div>
   )
 }
