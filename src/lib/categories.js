@@ -1,61 +1,70 @@
-// Catégories en plus des genres Deezer : ambiances, époques, styles du monde, occasions.
-// Chaque catégorie ouvre une page avec des playlists et des titres trouvés sur Deezer.
-const C = (id, label, q, c1, c2) => ({ id, label, q, c: [c1, c2] })
+// Catégories : chacune s'appuie sur des playlists choisies à la main (surtout celles des éditeurs
+// de Deezer), pas sur une recherche de mots qui ramenait des titres qui contiennent juste « chill ».
+// La première playlist donne les titres de la page ; les autres sont proposées en dessous.
+const C = (id, label, c1, c2, pl, q = label) => ({ id, label, q, pl, c: [c1, c2] })
 export const CATEGORY_GROUPS = [
   { title: 'Ambiances', items: [
-    C('chill', 'Chill', 'chill', '#5ee7ff', '#1d5d9b'),
-    C('soiree', 'Soirée', 'soirée hits', '#ff4fa3', '#6a1b9a'),
-    C('sport', 'Sport', 'workout motivation', '#ff6b3d', '#c81d4e'),
-    C('love', 'Amour', 'chansons d amour', '#ff7ac6', '#a3245f'),
-    C('roadtrip', 'Road trip', 'road trip', '#ffb340', '#a4560c'),
-    C('focus', 'Concentration', 'focus study', '#9b87ff', '#3a2a9e'),
-    C('sommeil', 'Sommeil', 'sleep relax', '#4b5bd6', '#141a52'),
-    C('triste', 'Mélancolie', 'chansons tristes', '#7d8ca3', '#2c3446'),
-    C('feelgood', 'Bonne humeur', 'feel good', '#ffd24d', '#d77b00'),
-    C('karaoke', 'À chanter fort', 'karaoké hits', '#30d39b', '#126b52'),
-    C('noel', 'Noël', 'chansons de noël', '#e23b3b', '#1d6b35'),
-    C('enfants', 'Enfants', 'chansons enfants', '#8be04e', '#2f8f2f')
-  ] },
-  { title: 'Époques', items: [
-    C('60s', 'Années 60', 'années 60', '#d4a373', '#6b4226'),
-    C('70s', 'Années 70', 'années 70 disco', '#ff8a5c', '#9c3d1e'),
-    C('80s', 'Années 80', 'années 80', '#ff4fa3', '#6a1b9a'),
-    C('90s', 'Années 90', 'années 90', '#9b87ff', '#3a2a9e'),
-    C('2000s', 'Années 2000', 'années 2000', '#3d9bff', '#14457f'),
-    C('2010s', 'Années 2010', 'années 2010', '#30d39b', '#126b52'),
-    C('2020s', 'Années 2020', 'hits 2020s', '#c084fc', '#5b21b6'),
-    C('classiques-fr', 'Chanson française', 'chanson française classiques', '#ff8a5c', '#7a2b16')
+    C('soiree', 'Soirée', '#ff4fa3', '#6a1b9a', [1061059991, 2097558104, 740966875, 1977689462, 715215865, 13693477641]),
+    C('chill', 'Chill', '#5ee7ff', '#1d5d9b', [1925105902, 1976454162, 1290316405, 7437750224, 1914526462, 1595665625]),
+    C('sport', 'Sport', '#ff6b3d', '#c81d4e', [2153050122, 1719648481, 2532117644, 1459249921, 1358731495, 2055454184]),
+    C('feelgood', 'Bonne humeur', '#ffd24d', '#d77b00', [1964085082, 2268939442, 7456464544, 4485213484, 8873744282, 3830120162]),
+    C('love', 'Amour', '#ff7ac6', '#a3245f', [3440376962, 8663763702, 1311397405, 2276366266, 14828102663, 1477723445]),
+    C('roadtrip', 'En voiture', '#ffb340', '#a4560c', [9340615062, 2251726662, 3126664682, 4884747864, 8873759502]),
+    C('karaoke', 'À chanter fort', '#30d39b', '#126b52', [1099042391, 7280809544, 4864900964, 8847611602]),
+    C('focus', 'Concentration', '#9b87ff', '#3a2a9e', [8749343942, 4590807924, 8749345882, 1673880511, 9372936102]),
+    C('triste', 'Mélancolie', '#7d8ca3', '#2c3446', [8616373542, 1910358422, 1399597065, 7735117842]),
+    C('sommeil', 'Sommeil', '#4b5bd6', '#141a52', [733113466, 1673882381, 7730128522, 8763295642, 1257031321]),
+    C('noel', 'Noël', '#e23b3b', '#1d6b35', [2478939344, 3773404202, 9658452842, 5135745864, 14512840803, 3850750822]),
+    C('enfants', 'Enfants', '#8be04e', '#2f8f2f', [2134531422, 7399742904, 2533321144, 8322129702, 613860315])
   ] },
   { title: 'Styles', items: [
-    C('rapfr', 'Rap FR', 'rap français', '#ffb340', '#a4560c'),
-    C('rapus', 'Rap US', 'hip hop us', '#5b7cff', '#1e2f8f'),
-    C('drill', 'Drill', 'drill', '#6c757d', '#1f2326'),
-    C('rnb', 'R&B', 'rnb', '#c084fc', '#5b21b6'),
-    C('afro', 'Afro', 'afrobeats', '#ffcc33', '#b35c00'),
-    C('amapiano', 'Amapiano', 'amapiano', '#ff9f43', '#8a3b00'),
-    C('rai', 'Raï', 'raï', '#e8a33d', '#7b3f00'),
-    C('zouk', 'Zouk & Kompa', 'zouk kompa', '#2ec4b6', '#0b6e66'),
-    C('reggaeton', 'Reggaeton', 'reggaeton', '#ff5e5b', '#8a1f3d'),
-    C('latino', 'Latino', 'latino hits', '#ff8a5c', '#a3245f'),
-    C('kpop', 'K-pop', 'k-pop', '#ff7ac6', '#6a1b9a'),
-    C('reggae', 'Reggae', 'reggae', '#3bb273', '#c9a227'),
-    C('rock', 'Rock', 'rock classics', '#8e8e93', '#2c2c2e'),
-    C('rockfr', 'Rock français', 'rock français', '#a0a0a8', '#3a2a2a'),
-    C('metal', 'Métal', 'metal', '#585858', '#111111'),
-    C('electro', 'Électro', 'electro', '#5ee7ff', '#1d5d9b'),
-    C('house', 'House', 'house music', '#7b5cff', '#2a1a6e'),
-    C('techno', 'Techno', 'techno', '#4a4a6a', '#0d0d1a'),
-    C('lofi', 'Lo-fi', 'lofi', '#b39ddb', '#4a3f6b'),
-    C('jazz', 'Jazz', 'jazz', '#c8a165', '#4b3621'),
-    C('soul', 'Soul & Funk', 'soul funk', '#e07a5f', '#6d2e1f'),
-    C('classique', 'Classique', 'musique classique', '#cfc6b8', '#5a5146'),
-    C('country', 'Country', 'country', '#d9a05b', '#6b4423'),
-    C('gospel', 'Gospel', 'gospel', '#f6d365', '#8c6d1f'),
-    C('bo', 'Musiques de films', 'bande originale film', '#4dd0c4', '#0f4c5c'),
-    C('disney', 'Disney', 'disney', '#5b8cff', '#2a3f8f'),
-    C('jeux', 'Jeux vidéo', 'video game music', '#8be04e', '#2a5a12'),
-    C('acoustique', 'Acoustique', 'acoustic covers', '#d4b483', '#6b5030')
+    C('rapfr', 'Rap FR', '#ffb340', '#a4560c', [1071669561, 15856105481, 3272614282, 5175061384, 1182010551, 1351827495]),
+    C('rnb', 'R&B', '#c084fc', '#5b21b6', [1384018035, 1999466402, 15856108561, 2021626162, 5014738124, 4160013622]),
+    C('afro', 'Afro', '#ffcc33', '#b35c00', [1440933255, 1440614715, 3153080842, 12546279743, 1257036831, 10759580842]),
+    C('variete', 'Variété française', '#ff8a5c', '#7a2b16', [1420459465, 700895155, 1189520191, 957995855, 788022051]),
+    C('pop', 'Pop', '#ff7ac6', '#6a1b9a', [13650203641, 8282573142, 1964085082, 8512471762, 9341070582]),
+    C('electro', 'Électro', '#5ee7ff', '#1d5d9b', [1902101402, 10153594502, 6423436964, 2143562442, 962293895]),
+    C('house', 'House', '#7b5cff', '#2a1a6e', [2265794682, 9590427822, 1371651955, 12673058961, 10738860742]),
+    C('drill', 'Drill', '#6c757d', '#1f2326', [14073975061, 10581717182, 9388057262, 10361171462]),
+    C('rapus', 'Rap US', '#5b7cff', '#1e2f8f', [1996494362, 1677006641, 12547421383, 7662551722, 4676818664, 1724212365]),
+    C('zouk', 'Zouk & Kompa', '#2ec4b6', '#0b6e66', [10349775862, 9826050722, 15856109281, 11556358124, 14828102663]),
+    C('rai', 'Raï', '#e8a33d', '#7b3f00', [11979308921, 14019656741, 8733840562]),
+    C('reggaeton', 'Reggaeton', '#ff5e5b', '#8a1f3d', [1273315391, 789123393, 1042888117, 11120289724, 3803398766]),
+    C('latino', 'Latino', '#ff8a5c', '#a3245f', [178699142, 13288040963, 3279798822, 2045665684, 1429144975]),
+    C('amapiano', 'Amapiano', '#ff9f43', '#8a3b00', [5964916564, 14489327943, 12845743941, 12673058961]),
+    C('reggae', 'Reggae', '#3bb273', '#c9a227', [2448918882, 1384051925, 1295485847, 1503415633, 2042023484]),
+    C('kpop', 'K-pop', '#ff7ac6', '#6a1b9a', [4096400722, 873660353, 12244134951, 11012274682, 7483261404]),
+    C('rock', 'Rock', '#8e8e93', '#2c2c2e', [1306931615, 752286631, 1306978785, 1728093421, 761604441]),
+    C('rockfr', 'Rock français', '#a0a0a8', '#3a2a2a', [847814561, 9128596442, 9932190302]),
+    C('metal', 'Métal', '#585858', '#111111', [2655390504, 1050179021, 1367442165, 1294679255]),
+    C('techno', 'Techno', '#4a4a6a', '#0d0d1a', [10578670022, 2021502402, 1275756721, 13577698981]),
+    C('lofi', 'Lo-fi', '#b39ddb', '#4a3f6b', [3338949242, 8749345882, 1306085715, 10783752422, 3884439882]),
+    C('jazz', 'Jazz', '#c8a165', '#4b3621', [1615514485, 1914526462, 1311336155, 1675392701, 5314690902]),
+    C('soul', 'Soul & Funk', '#e07a5f', '#6d2e1f', [1257789321, 1950386602, 11031322722, 1840772682, 4485213484]),
+    C('classique', 'Classique', '#cfc6b8', '#5a5146', [747148961, 7058646664, 1618355015, 4590825924, 1767122962]),
+    C('country', 'Country', '#d9a05b', '#6b4423', [1294431447, 1130102843, 1132251583, 1290569037]),
+    C('gospel', 'Gospel', '#f6d365', '#8c6d1f', [1372403665, 2532050928, 2293317046, 13254796383]),
+    C('acoustique', 'Acoustique', '#d4b483', '#6b5030', [9346933942, 1581126725, 7639777802, 9111402082, 3181211662]),
+    C('bo', 'Musiques de films', '#4dd0c4', '#0f4c5c', [754776991, 1033974391, 6223140704, 11207146624, 6595233144]),
+    C('disney', 'Disney', '#5b8cff', '#2a3f8f', [613860315, 14511914743, 15277760923, 1962379246]),
+    C('jeux', 'Jeux vidéo', '#8be04e', '#2a5a12', [2298075882, 1050403591, 550136883, 15089587063])
+  ] },
+  { title: 'Époques', items: [
+    C('60s', 'Années 60', '#d4a373', '#6b4226', [620264073, 9002635962, 8462280522, 8893297562]),
+    C('70s', 'Années 70', '#ff8a5c', '#9c3d1e', [1470022445, 821019291, 9180883602, 8877326262, 1405240385]),
+    C('80s', 'Années 80', '#ff4fa3', '#6a1b9a', [867825522, 791349661, 1913763402, 8512471762, 8403360702]),
+    C('90s', 'Années 90', '#9b87ff', '#3a2a9e', [878989033, 1051470831, 2322259622, 1251129741, 5014738124, 1182010551]),
+    C('2000s', 'Années 2000', '#3d9bff', '#14457f', [11837091441, 1977689462, 2021626162, 8074584322, 4676818664]),
+    C('2010s', 'Années 2010', '#30d39b', '#126b52', [8282573142, 1162725851, 715215865, 5175061384, 12546279743]),
+    C('2020s', 'Années 2020', '#c084fc', '#5b21b6', [13650084141, 1139670951, 13650203641, 12547421383, 13651021241])
   ] }
 ]
 export const ALL_CATEGORIES = CATEGORY_GROUPS.flatMap((g) => g.items)
 export const categoryById = (id) => ALL_CATEGORIES.find((c) => c.id === id)
+// Sélection de la page Rechercher (comme « Parcourir » d'Apple Music) ; Noël en tête en décembre.
+const TOP = ['rapfr', 'soiree', 'chill', 'sport', 'variete', 'rnb', 'afro', 'love', '80s', '2000s', 'electro', 'pop', 'feelgood', 'focus', 'rock', 'enfants']
+export function topCategories() {
+  const ids = new Date().getMonth() === 11 ? ['noel', ...TOP.slice(0, -1)] : TOP
+  return ids.map(categoryById).filter(Boolean)
+}
+

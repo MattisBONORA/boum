@@ -3,7 +3,7 @@ import { PageTitle, Section, Shelf, Card, ArtistCard, TrackGrid, TrackList, useA
 import { route, href } from '../lib/router.js'
 import { playNow, playList } from '../lib/player.js'
 import { Btn } from '../components/ui.jsx'
-import { CATEGORY_GROUPS, categoryById } from '../lib/categories.js'
+import { CATEGORY_GROUPS, categoryById, topCategories } from '../lib/categories.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 
@@ -19,19 +19,26 @@ function GenreTiles() {
   )
 }
 
-// ---------- Catégories : ambiances, époques, styles ----------
+// ---------- Catégories : ambiances, styles, époques ----------
+const Tile = ({ c }) => (
+  <a class="cat-tile" href={href('cat/' + c.id)} style={{ background: `linear-gradient(140deg, ${c.c[0]}, ${c.c[1]})` }}>
+    <span>{c.label}</span>
+  </a>
+)
 export function CategoryTiles({ groups = CATEGORY_GROUPS }) {
   return groups.map((g) => (
     <Section title={g.title}>
-      <div class="cat-grid">
-        {g.items.map((c) => (
-          <a class="cat-tile" href={href('cat/' + c.id)} style={{ background: `linear-gradient(140deg, ${c.c[0]}, ${c.c[1]})` }}>
-            <span>{c.label}</span>
-          </a>
-        ))}
-      </div>
+      <div class="cat-grid">{g.items.map((c) => <Tile c={c} />)}</div>
     </Section>
   ))
+}
+// Page Rechercher : une seule grille courte, le reste dans Explorer.
+export function BrowseTiles() {
+  return (
+    <Section title="Parcourir" right={<a class="see-all" href={href('explore')}>Tout voir</a>}>
+      <div class="cat-grid">{topCategories().map((c) => <Tile c={c} />)}</div>
+    </Section>
+  )
 }
 
 // Radios à thème de Deezer (des dizaines d'ambiances, avec leur image)
@@ -51,9 +58,25 @@ export function RadioTiles({ max = 24 }) {
 
 // Page d'une catégorie
 export function Category() {
-  const c = categoryById(route.value.params[0]) || { label: 'Catégorie', q: route.value.params[0] || '' }
-  const pl = useAsync(() => deezer.searchPlaylists(c.q, 16), [c.q])
-  const tr = useAsync(() => deezer.searchTracks(c.q, 50), [c.q])
+  const c = categoryById(route.value.params[0]) || { label: 'Catégorie', q: route.value.params[0] || '', pl: [] }
+  // Les titres : ceux des deux premières playlists de la catégorie, en alternance, sans doublon.
+  const tr = useAsync(async () => {
+    if (!c.pl?.length) return deezer.searchTracks(c.q, 50)
+    const lists = await Promise.all(c.pl.slice(0, 2).map((id) => deezer.playlist(id).then((p) => p.tracks).catch(() => [])))
+    const seen = new Set()
+    const out = []
+    for (let i = 0; out.length < 100 && i < Math.max(...lists.map((l) => l.length)); i++) {
+      for (const l of lists) {
+        const t = l[i]
+        const key = t && (t.title + '|' + t.artist).toLowerCase()
+        if (t && !seen.has(key)) { seen.add(key); out.push(t) }
+      }
+    }
+    return out
+  }, [c.id])
+  const pl = useAsync(() => c.pl?.length
+    ? Promise.all(c.pl.map((id) => deezer.playlistInfo(id).catch(() => null))).then((a) => a.filter(Boolean))
+    : deezer.searchPlaylists(c.q, 16), [c.id])
   const list = (tr.data || []).filter((t) => t.preview || t.duration)
   return (
     <div class="view">
@@ -62,10 +85,11 @@ export function Category() {
         <h1>{c.label}</h1>
         {list.length > 0 && <div class="row"><Btn icon="play-fill" kind="white" onClick={() => playList(list, 0)}>Lire</Btn><Btn icon="shuffle" kind="gray" onClick={() => playList(list, 0, { shuffle: true, random: true })}>Aléatoire</Btn></div>}
       </div>
-      {pl.data?.length > 0 && <Section title="Playlists"><Shelf>{pl.data.map((p) => <Card item={p} kind="playlist" to={href('playlist/' + p.id)} sub={p.by} />)}</Shelf></Section>}
       {tr.error && <ErrorBox error={tr.error} retry={tr.reload} />}
       {tr.loading && !tr.data && <Loading />}
-      {list.length > 0 && <Section title="Titres"><div class="artist-top"><TrackList tracks={list} /></div></Section>}
+      {list.length > 0 && <Section title="Titres"><div class="artist-top"><TrackList tracks={list.slice(0, 12)} /></div></Section>}
+      {pl.data?.length > 0 && <Section title="Playlists"><Shelf>{pl.data.map((p) => <Card item={p} kind="playlist" to={href('playlist/' + p.id)} sub={p.by} />)}</Shelf></Section>}
+      {list.length > 12 && <Section title="Et aussi"><div class="artist-top"><TrackList tracks={list.slice(12)} /></div></Section>}
     </div>
   )
 }
@@ -112,6 +136,7 @@ export function Explore() {
   return (
     <div class="view">
       <PageTitle>Explorer</PageTitle>
+      <CategoryTiles groups={CATEGORY_GROUPS.slice(0, 1)} />
       {rel.error && <ErrorBox error={rel.error} retry={rel.reload} />}
       {rel.data && (
         <Section title="Dernières sorties">
@@ -123,7 +148,7 @@ export function Explore() {
           <Shelf>{chart.data.playlists.map((p) => <Card item={p} kind="playlist" to={href('playlist/' + p.id)} sub={p.by} />)}</Shelf>
         </Section>
       )}
-      <CategoryTiles />
+      <CategoryTiles groups={CATEGORY_GROUPS.slice(1)} />
       <GenreTiles />
       <RadioTiles />
       <AudiusExplore />

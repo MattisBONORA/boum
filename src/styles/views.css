@@ -336,3 +336,4 @@
   .app.swipe-on::after { height: calc(var(--tabbar-h) + 12px); }
   .app.swipe-on .sw-main { padding-bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); }
 }
+.see-all { color: var(--accent); font-weight: 600; font-size: 15px; }

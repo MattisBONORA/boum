@@ -198,7 +198,9 @@ async function load(start = 0, bypassAudio = false) {
   stale = true
   flushListen()
   listenedTrack = t
-  stopAll()
+  // Titre suivant déjà prêt dans le lecteur relais : on ne coupe pas l'ancien, le relais prend la main en fondu.
+  const pre = t && !bypassAudio && !localId(t) && goesToYt(t) && yt.knownVideo(t)
+  stopAll(!!pre && yt.warmState(pre) === 'ready')
   curGaps.value = []
   curVideo.value = null
   if (!t) { stale = false; return }
@@ -248,7 +250,7 @@ function startVideo(t, id, start = 0) {
   if (!start && g && skipIntros()) start = introEnd(g)
   if (isPrimer()) stopAudio()
   engine = 'yt'
-  yt.ytLoad(id, start, t.duration, { track: t })
+  yt.ytLoad(id, start, t.duration, { track: t, fade: true })
 }
 
 function playAudio(url, start = 0) {
@@ -267,9 +269,9 @@ function playAudio(url, start = 0) {
   })
 }
 
-function stopAll() {
+function stopAll(keepYt = false) {
   stopAudio()
-  yt.ytStop()
+  if (!keepYt) yt.ytStop()
   loading.value = false
   playing.value = false
   mode.value = null
@@ -475,9 +477,33 @@ function goesToYt(t) {
   return t.src === 'youtube' ? !!t.yt : yt.fullPlayback()
 }
 
-function startTrack(i, auto = false, from = current.value) {
+// « Suivant » alors que le titre suivant prépare encore sa pub : on ne change pas tout de suite.
+// Le titre en cours continue, et le suivant démarre dès qu'il est prêt (20 s au plus).
+let waitFor = null
+let waitTm = null
+function pollWait() {
+  clearTimeout(waitTm)
+  waitTm = setTimeout(() => {
+    const w = waitFor
+    if (!w) return
+    if (yt.warmState(w.id) === 'loading' && Date.now() - w.since < 20000 && playing.value) { pollWait(); return }
+    waitFor = null
+    startTrack(w.i, false, current.value, true)
+  }, 250)
+}
+
+function startTrack(i, auto = false, from = current.value, force = false) {
   const t = queue.value[i]
   if (!t) return
+  waitFor = null
+  clearTimeout(waitTm)
+  const wid = !force && !auto && playing.value && !loading.value && goesToYt(t) && !localId(t) && yt.knownVideo(t)
+  if (wid && wid !== '-' && yt.warmState(wid) === 'loading') {
+    waitFor = { i, id: wid, since: Date.now() }
+    toast('Le titre suivant prépare sa pub : il démarre dès qu’il est prêt', { ms: 2500 })
+    pollWait()
+    return
+  }
   if (!hasDirectAudio(t)) audioOnly.value = false
   qi.value = i
   if (!auto && playing.value && from?.id === t.id) { persist(); return }
@@ -788,4 +814,32 @@ export async function initPlayer() {
 }
 
 // En développement seulement : état lisible depuis la console pour les tests.
-if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, audio }
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next }
+
+// ---------- Préparation du titre suivant ----------
+// Pendant qu'un titre joue, le suivant charge sa vidéo dans un lecteur caché : sa pub passe en
+// coulisses et il démarrera tout de suite, en fondu. Pas d'extrait d'attente.
+const searchedNext = new Set()
+let moreFor = null
+setInterval(() => {
+  if (!playing.value || loading.value || !yt.fullPlayback() || !navigator.onLine) return
+  const [ni] = following(1)
+  // Lecture auto : les titres similaires arrivent dans la file dès le début, pour préparer le suivant.
+  if (ni == null && !audioOnly.value && settings.value.autoplay && repeat.value === 'off' && current.value && moreFor !== current.value.id) {
+    const c = current.value
+    moreFor = c.id
+    similarTo(c).then((more) => { if (current.value === c && more.length && !following(1).length) { queue.value = [...queue.value, ...more]; persist() } }).catch(() => {})
+    return
+  }
+  const t = ni != null ? queue.value[ni] : null
+  if (!t || !goesToYt(t) || localId(t)) return
+  let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+  if (!id && !searchedNext.has(t.id) && yt.ytKey() && yt.searchesLeft() > 50) {
+    searchedNext.add(t.id)
+    yt.findVideo(t).catch(() => {})
+    return
+  }
+  if (!id || id === '-') return
+  const g = knownGaps(id)
+  yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
+}, 700)

@@ -178,6 +178,9 @@ export async function albumGenre(albumId) {
   } catch { return undefined }
 }
 
+// Fiche d'une playlist sans ses titres (pour les cartes)
+export const playlistInfo = (id) => dz(`/playlist/${raw(id)}`, { limit: 1 }).then(mapPlaylist)
+
 export async function searchPlaylists(q, limit = 10) {
   const r = await dz('/search/playlist', { q, limit })
   return r.data.map(mapPlaylist)

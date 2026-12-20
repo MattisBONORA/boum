@@ -102,8 +102,13 @@ let handlers = {}
 let vol = 100
 
 const mobile = isHandheld()
-const slots = [{ i: 0, player: null, readyP: null, frame: null }]
-const A = () => slots[0]
+// Deux lecteurs : celui qu'on entend (A) et un relais caché qui prépare le titre suivant
+// (sa pub passe en coulisses, sans le son). Au changement, ils échangent leurs rôles.
+const slots = [0, 1].map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
+let cur = 0
+const A = () => slots[cur]
+const R = () => slots[1 - cur]
+function markFrames() { slots.forEach((s) => s.frame?.classList.toggle('relay', s !== A())) }
 const P = () => A().player
 
 // Ta propre clé si tu en as mis une (tes 100 recherches à toi), sinon celle de la famille.
@@ -150,6 +155,7 @@ function ensureHost() {
   host.className = 'yt-host ghost'
   host.innerHTML = slots.map((s) => `<div class="yt-frame"><div id="yt-player-${s.i}"></div></div>`).join('') + '<div class="yt-cap">Touche pour lancer la lecture intégrale</div>'
   slots.forEach((sl, i) => { sl.frame = host.children[i] })
+  markFrames()
   document.body.appendChild(host)
   return host
 }
@@ -181,10 +187,11 @@ function ensurePlayer(sl, videoId) {
           resolve(sl.player)
         },
         onAutoplayBlocked: () => {
+          if (sl !== A()) return
           if (sl.readyP === request && expected && !userPaused && !ytAd.value) ytNeedsTap.value = true
         },
         onStateChange: (e) => {
-          if (sl.readyP !== request || !expected || userPaused) return
+          if (sl !== A() || sl.readyP !== request || !expected || userPaused) return
           if (e.data === 1 && expected) {
             ensureMonitor()
             if (confirmed && !ytAd.value) checkSound()
@@ -193,6 +200,7 @@ function ensurePlayer(sl, videoId) {
           handlers.state?.(e.data)
         },
         onError: (e) => {
+          if (sl !== A()) { if (sl.warm) sl.warm.state = 'failed'; return }
           if (sl.readyP !== request) return
           if (!expected) { reject(new Error(String(e.data))); return }
           if (userPaused) return
@@ -281,7 +289,6 @@ function sample(player, want, wantDur, prev) {
 const diag = []
 let diagSaved = 0
 function logDiag(x, who) {
-  if (mobile && !import.meta.env.DEV) return
   diag.push([Date.now(), who, x.st, +x.t.toFixed(1), x.raw == null ? null : +x.raw.toFixed(1), x.ref == null ? null : +x.ref.toFixed(1), +x.d.toFixed(0), x.vid === expected ? 1 : x.vid || 0, x.sig.join(','), ytAd.value ? 1 : 0, confirmed ? 1 : 0, x.opts, '', extLast])
   extLast = ''
   if (diag.length > 400) diag.splice(0, diag.length - 400)
@@ -444,7 +451,67 @@ function monitor() {
 
 // En développement seulement : window.__boumAd(true/false) simule une pub pour tester le masquage.
 if (import.meta.env.DEV) window.__boumAd = setAd
-if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => 0 }
+if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => cur, st: () => ({ loadId, expected, confirmed, userPaused, vol }) }
+
+// ---------- Préparation du titre suivant ----------
+// Le relais charge la vidéo sans le son, laisse passer sa pub (le passe-pubs l'avance s'il est là),
+// puis s'arrête au début du morceau : « prêt ». Au changement de titre, il prend la main en fondu.
+const WARM_MAX = 90000
+export function warmState(id) {
+  const w = R().warm
+  return w && w.id === id ? w.state : null
+}
+export async function ytWarm(id, start = 0, dur = 0) {
+  const sl = R()
+  if (!id || id === expected || (sl.warm && sl.warm.id === id && sl.warm.state !== 'failed')) return
+  stopWarm(sl)
+  const w = sl.warm = { id, start, dur, state: 'loading', ok: 0, prev: null, since: Date.now(), hadAd: false }
+  let p
+  try { p = await ensurePlayer(sl, id) } catch { if (sl.warm === w) w.state = 'failed'; return }
+  if (sl.warm !== w || sl === A()) return
+  try { p.mute(); p.loadVideoById({ videoId: id, startSeconds: start }) } catch { w.state = 'failed'; return }
+  w.timer = setInterval(() => {
+    if (sl.warm !== w || sl === A()) { clearInterval(w.timer); return }
+    if (Date.now() - w.since > WARM_MAX) { w.state = 'failed'; clearInterval(w.timer); try { p.stopVideo() } catch {} return }
+    let x
+    try { x = sample(p, id, dur, w.prev) } catch { return }
+    w.prev = x
+    logDiag(x, 'R')
+    if (x.sig.length || sl.extAd) { w.ok = 0; w.hadAd = true; try { if (x.st === 2 || x.st === 5 || x.st === -1) p.playVideo() } catch {} return }
+    if (x.st === 1 && x.vid === id && x.moved) w.ok++
+    else if (x.st !== 1) { try { p.playVideo() } catch {} }
+    if (w.ok >= 2) {
+      clearInterval(w.timer)
+      try { p.pauseVideo(); p.seekTo(start, true) } catch {}
+      w.state = 'ready'
+    }
+  }, 450)
+}
+function stopWarm(sl) {
+  const w = sl.warm
+  if (!w) return
+  clearInterval(w.timer)
+  sl.warm = null
+  try { sl.player?.mute?.(); sl.player?.stopVideo?.() } catch {}
+}
+// Fondu enchaîné : l'ancien baisse pendant que le nouveau monte.
+let fadeTm = null
+function crossfade(oldP, newP, ms = 900) {
+  clearInterval(fadeTm)
+  const steps = 12
+  let i = 0
+  try { newP.setVolume(0); newP.unMute(); newP.playVideo() } catch {}
+  fadeTm = setInterval(() => {
+    i++
+    const k = i / steps
+    try { oldP?.setVolume(Math.round(vol * (1 - k))) } catch {}
+    try { newP.setVolume(Math.round(vol * k)) } catch {}
+    if (i >= steps) {
+      clearInterval(fadeTm)
+      try { oldP?.mute(); oldP?.stopVideo(); oldP?.setVolume(vol) } catch {}
+    }
+  }, ms / steps)
+}
 
 let loadedAt = 0
 function ensureMonitor() {
@@ -472,6 +539,45 @@ function checkTap(p, videoId, delay = 3000, retried = false) {
 
 let loadId = 0
 export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
+  const rl = R()
+  if (rl.warm?.id === videoId && rl.warm.state === 'ready' && rl.player) {
+    // Le relais est prêt (pub passée) : il prend la main tout de suite, en fondu.
+    ++loadId
+    const old = A()
+    const oldP = old.player
+    const fade = !!opts.fade && confirmed && !ytAd.value && !userPaused
+    clearInterval(rl.warm.timer)
+    const w = rl.warm
+    rl.warm = null
+    cur = rl.i
+    markFrames()
+    mediaTrack = opts.track
+    expected = videoId
+    expectedDur = trackDuration || 0
+    startAt = w.start || 0
+    userPaused = false
+    rerolls = 0
+    ytSkip.value = false
+    ytAd.value = false
+    adSince = 0
+    ytNeedsTap.value = false
+    ytManual.value = false
+    ytVisible.value = true
+    confirmed = true
+    sendSession(old)
+    sendSession(A())
+    startMonitor()
+    const p = A().player
+    try { if (Math.abs(start - startAt) > 0.5) p.seekTo(start, true) } catch {}
+    if (fade && oldP) crossfade(oldP, p)
+    else {
+      try { oldP?.mute(); oldP?.stopVideo() } catch {}
+      try { p.setVolume(vol); p.unMute(); p.playVideo() } catch {}
+    }
+    // Pendant le fondu le volume part de 0 : on vérifie le son une fois le fondu fini.
+    setTimeout(checkSound, fade ? 1100 : 0)
+    return
+  }
   const request = ++loadId
   mediaTrack = opts.track
   ytContent.value = false
