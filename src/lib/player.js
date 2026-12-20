@@ -739,7 +739,21 @@ export function moveInQueue(from, to) {
   qi.value = q.indexOf(cur)
   persist()
 }
-export function jumpTo(index) { startTrack(index) }
+// Un titre plus loin dans « À suivre » : il passe juste après le titre en cours, les autres restent
+// à suivre. Ainsi « Précédent » ramène au titre qu'on écoutait, et rien n'est sauté.
+export function jumpTo(index) {
+  const q = queue.value
+  const i = qi.value
+  if (index > i + 1 && q[index]) {
+    const nq = q.slice()
+    const [t] = nq.splice(index, 1)
+    nq.splice(i + 1, 0, t)
+    queue.value = nq
+    startTrack(i + 1)
+    return
+  }
+  startTrack(index)
+}
 export function clearUpNext() { queue.value = queue.value.slice(0, qi.value + 1); persist() }
 
 export function toggleShuffle() {
@@ -846,7 +860,7 @@ export async function initPlayer() {
 }
 
 // En développement seulement : état lisible depuis la console pour les tests.
-if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow }
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow, jumpTo }
 
 // ---------- Préparation du titre suivant ----------
 // Pendant qu'un titre joue, le suivant charge sa vidéo dans un lecteur caché : sa pub passe en
