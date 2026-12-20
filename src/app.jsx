@@ -153,7 +153,7 @@ export function App() {
   const r = route.value
   const View = VIEWS[r.name] || Home
   return (
-    <div class="app">
+    <div class={`app ${r.name === 'swipe' ? 'swipe-on' : ''}`}>
       <Sidebar />
       <div class="main">
         <TopBar />

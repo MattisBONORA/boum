@@ -329,3 +329,10 @@
 .transfer-status:not(:empty) { margin: 12px 0; overflow-wrap: anywhere; font-size: 15px; }
 .transfer-status strong { display: block; font-size: 25px; letter-spacing: .14em; color: var(--accent); }
 .transfer-box summary { font-size: 14px; cursor: pointer; margin-top: 14px; color: var(--accent); font-weight: 600; }
+
+/* Swipe sur téléphone : pas de mini-lecteur, les cartes descendent jusqu'à la barre d'onglets */
+@media (max-width: 899px) {
+  .app.swipe-on .mini { display: none; }
+  .app.swipe-on::after { height: calc(var(--tabbar-h) + 12px); }
+  .app.swipe-on .sw-main { padding-bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); }
+}

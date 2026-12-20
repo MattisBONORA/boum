@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.7
+// Boum · passe-pubs 1.8
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.7'
+  const VER = '1.8'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -84,6 +84,8 @@
   // Safari exige un toucher dans la fenêtre qui possède la vidéo pour le mode PiP.
   let pip
   function updatePip() {
+    // Mini-lecteur (image dans l'image) retiré pour YouTube : il sert à écouter hors de l'app.
+    pip?.remove(); return
     const v = watched
     const standard = document.pictureInPictureEnabled && v?.requestPictureInPicture
     let safari = false
@@ -172,14 +174,8 @@
   let movedAt = 0
   let stuckSaid = false
 
-  // L'iframe peut décider de se mettre en pause quand l'onglet passe en
-  // arrière-plan. Ne traiter que le morceau audible, jamais la page Boum,
-  // ni une pause demandée. Le navigateur garde la main sur le média.
-  if (mobile) document.addEventListener('visibilitychange', (event) => {
-    if (active && document.hidden && !inAd && watched && !watched.paused && !watched.muted) {
-      event.stopImmediatePropagation()
-    }
-  }, true)
+  // Pas de lecture YouTube en arrière-plan : le règlement de YouTube l'interdit. Le script ne
+  // retient donc pas la pause que le lecteur décide quand la page passe en arrière-plan.
 
   function normalSpeed(v) {
     if (originalRate == null) return

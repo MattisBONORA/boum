@@ -129,6 +129,20 @@ function Family() {
 }
 
 // Le script mobile et le ZIP sont générés depuis la même extension.
+// Journal de lecture (dernières minutes) à coller dans la conversation pour comprendre un blocage.
+function copyDiag() {
+  const rows = (window.boumDiag?.() || []).slice(-80)
+  const text = [
+    'Boum ' + (typeof __BUILD__ !== 'undefined' ? __BUILD__ : ''),
+    navigator.userAgent,
+    'script : ' + (ytExtVer.value || 'non détecté') + ' · erreur : ' + (ytFailure.value || 'aucune'),
+    ...rows.map((r) => JSON.stringify(r))
+  ].join('\n')
+  const done = () => toast('Journal copié : colle-le dans la conversation')
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => prompt('Copie ce texte :', text))
+  else prompt('Copie ce texte :', text)
+}
+
 export function ExtRow() {
   useEffect(() => {
     if (!isHandheld()) return
@@ -156,7 +170,7 @@ export function ExtRow() {
     return (
       <>
         <Row icon="puzzle-piece" color="#30d158" title="Passe-pubs mobile"
-          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${['1.5', '1.6'].includes(ytExtVer.value) ? 'Mets-le à jour avec le guide.' : ''}` : 'Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
+          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${['1.5', '1.6', '1.7'].includes(ytExtVer.value) ? 'Mets-le à jour avec le guide.' : ''}` : 'Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
           <button class={`btn btn-sm ${on ? 'ext-active' : 'btn-tinted'}`} aria-expanded={open}
             aria-label={on ? 'Actif · Passe-pubs mobile' : 'Guide du passe-pubs mobile'}
             onClick={() => { checkExtension(); setOpen(!open) }}>
@@ -164,6 +178,7 @@ export function ExtRow() {
           </button>
         </Row>
         {ytFailure.value && <div class="set-text" role="status">{ytFailure.value}</div>}
+        <div class="set-text"><button class="btn btn-gray btn-sm" onClick={copyDiag}>Copier le journal de lecture</button></div>
         {delay && <div class="set-text">
           Dernière lecture YouTube · morceau complet en {seconds(delay.full)}.
           {lastAdMs.value != null && <div>Dernière coupure publicitaire détectée · {seconds(lastAdMs.value)}.</div>}
@@ -179,7 +194,7 @@ export function ExtRow() {
           <div class="dim2">Reviens ici après la première lecture pour vérifier la détection.{!ios && ' Chrome sur Android ne prend pas en charge ce script.'}</div>
         </div>}
         <Row icon="picture-in-picture" color="#0a84ff" title="Écoute en arrière-plan"
-          hint="Dans la file, touche « Audio seul » pour enchaîner les fichiers et les flux audio directs écran verrouillé. Pour YouTube, active « Afficher le clip » et touche « Mini-lecteur » sur la vidéo si le script le propose. Le navigateur peut suspendre la vidéo au verrouillage." />
+          hint="Dans la file, touche « Audio seul » pour enchaîner tes fichiers et la musique libre écran verrouillé. Les titres YouTube ne jouent pas en arrière-plan (règlement de YouTube)." />
       </>
     )
   }
