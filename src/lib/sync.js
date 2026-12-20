@@ -144,7 +144,7 @@ async function checkFamily(u) {
     const list = s.docs.map((d) => ({ code: d.id, ...d.data() })).filter((r) => r.status !== 'end' && Date.now() - r.created < ROOM_TTL).sort((a, b) => b.created - a.created)
     if (!firstRooms) for (const ch of s.docChanges()) {
       const r = ch.doc.data()
-      if (ch.type === 'added' && r.host !== me.uid) toast(`${r.hostName || 'Quelqu’un'} lance un blind test en famille · Blind test → Rejoindre`, { icon: 'lightning', ms: 7000 })
+      if (ch.type === 'added' && r.host !== me.uid) toast(`${r.hostName || 'Quelqu’un'} lance un blind test en famille`, { icon: 'lightning', ms: 12000, action: { label: 'Rejoindre', run: () => { location.hash = '#/blindtest?join=' + encodeURIComponent(ch.doc.id) } } })
     }
     firstRooms = false
     openRooms.value = list

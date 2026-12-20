@@ -281,6 +281,9 @@ export function BlindTest() {
 
   let body
   const join = (code) => { clip.current.unlock(); pause(); setRoom(code); setStep('family') }
+  // Arrivé depuis la notification « … lance un blind test » : on entre directement dans la partie.
+  const joinCode = route.value.query.join
+  useEffect(() => { if (joinCode) join(joinCode) }, [joinCode])
   if (step === 'home') body = <Home preset={preset} onPick={pickMode} onJoin={join} clearPreset={() => { setPreset(null); go('blindtest') }} />
   else if (step === 'family' && room) body = <FamilyGame key={room} code={room} clip={clip.current} onQuit={() => { setRoom(null); toHome() }} />
   else if (step === 'setup') body = <PartySetup players={players} setPlayers={setPlayers} onBack={toHome} onNext={() => (preset ? start(preset, 'party') : setStep('theme'))} />
