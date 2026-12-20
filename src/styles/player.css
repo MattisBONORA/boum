@@ -244,3 +244,10 @@
 .prep-pill { flex: none; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
 .prep-pill.ok { color: #30d158; background: rgba(48,209,88,.15); }
 .prep-pill.wait { color: #ff9f0a; background: rgba(255,159,10,.15); }
+
+/* « À suivre » : glisser la poignée pour changer l'ordre */
+.qgrip { display: flex; align-items: center; padding: 8px 4px; margin: -8px -4px -8px 0; color: rgba(255,255,255,.45); cursor: grab; touch-action: none; user-select: none; }
+.qgrip:hover { color: #fff; }
+.qrow.shifting { transition: transform .15s ease; }
+.qrow.dragging { position: relative; z-index: 3; background: rgba(60,60,64,.96); box-shadow: 0 8px 24px rgba(0,0,0,.45); cursor: grabbing; }
+@media (hover: hover) { .qrow:hover .trow-more { opacity: 1; } }

@@ -36,14 +36,17 @@ export const volume = signal(1)
 export const nowOpen = signal(false)
 export const upNext = computed(() => queue.value.slice(qi.value + 1))
 // Où en est la préparation d'un titre : 'ready' (démarrera sans pub), 'loading' (sa pub passe), sinon null.
+// direct : fichier complet sans YouTube (Audius, Jamendo, fichier), il démarre tout de suite sans pub.
 export function prepState(t) {
+  if (t && (DIRECT.includes(t.src) || localId(t) || audioMatch(t))) return 'direct'
   const w = yt.warmSig.value
   if (!t || !w || w.state === 'failed') return null
   return yt.knownVideo(t) === w.id ? w.state : null
 }
 export const nextReady = computed(() => {
   const [ni] = following(1)
-  return ni != null && prepState(queue.value[ni]) === 'ready'
+  const st = ni != null && prepState(queue.value[ni])
+  return st === 'ready' || st === 'direct'
 })
 
 const audio = new Audio()
@@ -901,7 +904,8 @@ const searchedNext = new Set()
 let moreFor = null
 setInterval(() => {
   if (deferId) return // un titre choisi prépare déjà sa pub dans le relais
-  if (!playing.value || loading.value || !yt.ytContent.value || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
+  // Le suivant se prépare aussi quand le titre en cours n'est pas YouTube (Audius, fichier, Jamendo…).
+  if (!playing.value || loading.value || (engine === 'yt' && !yt.ytContent.value) || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
   const [ni] = following(1)
   // Lecture auto : les titres similaires arrivent dans la file dès le début, pour préparer le suivant.
   if (ni == null && !audioOnly.value && settings.value.autoplay && repeat.value === 'off' && current.value && moreFor !== current.value.id) {
@@ -913,7 +917,7 @@ setInterval(() => {
   const t = ni != null ? queue.value[ni] : null
   if (!t || !goesToYt(t) || localId(t)) return
   let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
-  if (!id && !searchedNext.has(t.id) && yt.ytKey() && yt.searchesLeft() > 50) {
+  if (!id && !searchedNext.has(t.id) && yt.ytKey() && yt.searchesLeft() > 10) {
     searchedNext.add(t.id)
     yt.findVideo(t).catch(() => {})
     return

@@ -5,7 +5,7 @@ import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
 import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, nextReady,
-  toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
+  toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
@@ -369,9 +369,55 @@ function QuotaNote() {
   )
 }
 
+// Glisser la poignée pour changer l'ordre de « À suivre » (souris ou doigt).
+function useQueueDrag(base, n) {
+  const [d, setD] = useState(null)
+  const ref = useRef(null)
+  ref.current = d
+  const end = (apply) => {
+    const s = ref.current
+    ref.current = null
+    setD(null)
+    if (apply && s && s.to !== s.from) moveInQueue(base + s.from, base + s.to)
+  }
+  const grip = (i) => ({
+    onClick: (e) => e.stopPropagation(),
+    onPointerDown: (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const row = e.currentTarget.closest('.qrow')
+      try { e.currentTarget.setPointerCapture(e.pointerId) } catch {}
+      const s = { from: i, to: i, dy: 0, y0: e.clientY, h: row.offsetHeight || 54 }
+      ref.current = s
+      setD(s)
+    },
+    onPointerMove: (e) => {
+      const s = ref.current
+      if (!s) return
+      const dy = e.clientY - s.y0
+      const to = Math.max(0, Math.min(n - 1, s.from + Math.round(dy / s.h)))
+      const ns = { ...s, dy, to }
+      ref.current = ns
+      setD(ns)
+    },
+    onPointerUp: () => end(true),
+    onPointerCancel: () => end(false)
+  })
+  const cls = (i) => (d ? (i === d.from ? ' dragging' : ' shifting') : '')
+  const style = (i) => {
+    if (!d) return undefined
+    if (i === d.from) return { transform: `translateY(${d.dy}px)` }
+    if (d.from < d.to && i > d.from && i <= d.to) return { transform: `translateY(${-d.h}px)` }
+    if (d.from > d.to && i >= d.to && i < d.from) return { transform: `translateY(${d.h}px)` }
+    return undefined
+  }
+  return { grip, cls, style }
+}
+
 function Queue() {
   const list = upNext.value
   const base = qi.value + 1
+  const dg = useQueueDrag(base, list.length)
   return (
     <div class="queue">
       <div class="queue-tools">
@@ -391,6 +437,7 @@ function Queue() {
               <div class="qrow qprev" onClick={() => jumpTo(idx)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: idx })}>
                 <Artwork src={t.artwork} size={40} />
                 <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+                <button class="trow-more" aria-label="Plus d’options" onClick={(e) => { e.stopPropagation(); openTrackMenu(e, t, { queue: true, index: idx }) }}><Icon name="dots-three-bold" size={18} /></button>
               </div>
             )
           })}
@@ -399,12 +446,14 @@ function Queue() {
       <div class="queue-head"><span>À suivre</span>{list.length > 0 && <button class="btn-plain btn btn-sm" onClick={clearUpNext}>Effacer</button>}</div>
       {!list.length && <p class="dim queue-empty">{settings.value.autoplay && !audioOnly.value ? 'La lecture automatique enchaînera avec des titres similaires.' : 'Rien à suivre.'}</p>}
       {list.map((t, i) => (
-        <div class={audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow"} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
+        <div class={(audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow") + dg.cls(i)} style={dg.style(i)} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
           {prepState(t) === 'ready' && <span class="prep-pill ok" title="Sa pub est déjà passée : il démarrera tout de suite">Prêt · sans pub</span>}
+          {prepState(t) === 'direct' && i === 0 && <span class="prep-pill ok" title="Fichier complet sans YouTube : il démarre tout de suite">Prêt · direct</span>}
           {prepState(t) === 'loading' && <span class="prep-pill wait" title="Sa pub passe en coulisses, sans le son">Pub en cours</span>}
-          <button class="trow-more" aria-label="Retirer" onClick={(e) => { e.stopPropagation(); removeFromQueue(base + i) }}><Icon name="x" size={16} /></button>
+          <button class="trow-more" aria-label="Plus d’options" onClick={(e) => { e.stopPropagation(); openTrackMenu(e, t, { queue: true, index: base + i }) }}><Icon name="dots-three-bold" size={18} /></button>
+          <span class="qgrip" aria-label="Déplacer" title="Glisser pour changer l’ordre" {...dg.grip(i)}><Icon name="dots-six-vertical" size={18} /></span>
         </div>
       ))}
     </div>
