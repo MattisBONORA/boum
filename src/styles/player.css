@@ -249,3 +249,10 @@
 .nx-wrap { display: contents; cursor: pointer; }
 .nx-pill.nx-off { background: rgba(255, 255, 255, .08); color: var(--text-2); cursor: pointer; border: 0; font: inherit; }
 .nx-pill.nx-off i { background: #8e8e93 !important; }
+
+/* « À suivre » : glisser la poignée pour changer l'ordre */
+.qgrip { display: flex; align-items: center; padding: 8px 4px; margin: -8px -4px -8px 0; color: rgba(255,255,255,.45); cursor: grab; touch-action: none; user-select: none; }
+.qgrip:hover { color: #fff; }
+.qrow.shifting { transition: transform .15s ease; }
+.qrow.dragging { position: relative; z-index: 3; background: rgba(60,60,64,.96); box-shadow: 0 8px 24px rgba(0,0,0,.45); cursor: grabbing; }
+@media (hover: hover) { .qrow:hover .trow-more { opacity: 1; } }
