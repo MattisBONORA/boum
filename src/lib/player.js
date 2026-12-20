@@ -743,7 +743,21 @@ export function moveInQueue(from, to) {
   persist()
   schedulePrep()
 }
-export function jumpTo(index) { startTrack(index) }
+// Un titre plus loin dans « À suivre » : il passe juste après le titre en cours, les autres restent
+// à suivre. Ainsi « Précédent » ramène au titre qu'on écoutait, et rien n'est sauté.
+export function jumpTo(index) {
+  const q = queue.value
+  const i = qi.value
+  if (index > i + 1 && q[index]) {
+    const nq = q.slice()
+    const [t] = nq.splice(index, 1)
+    nq.splice(i + 1, 0, t)
+    queue.value = nq
+    startTrack(i + 1)
+    return
+  }
+  startTrack(index)
+}
 export function clearUpNext() { queue.value = queue.value.slice(0, qi.value + 1); persist(); schedulePrep() }
 
 export function toggleShuffle() {
