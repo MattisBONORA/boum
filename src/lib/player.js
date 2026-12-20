@@ -527,11 +527,26 @@ function deferUntilReady(t, run) {
   return true
 }
 
+// Historique d'écoute de la session : « Précédent » ramène aux titres vraiment entendus, dans l'ordre,
+// quelle que soit la façon dont le titre suivant a été lancé (file, recherche, album…).
+let history = []
+let backTo = null
+let startedAt = 0 // le titre peut démarrer après son intro : on compte le temps écouté, pas la position
+function noteHistory(t, heard) {
+  startedAt = Date.now()
+  const back = backTo === t.id
+  backTo = null
+  if (back || !heard || heard.id === t.id || history[history.length - 1]?.id === heard.id) return
+  history.push(heard)
+  if (history.length > 100) history = history.slice(-100)
+}
+
 function startTrack(i, auto = false, from = current.value, force = false) {
   const t = queue.value[i]
   if (!t) return
   if (!force && !auto && t.id !== current.value?.id && deferUntilReady(t, () => { const j = queue.value.indexOf(t); if (j > -1) startTrack(j, false, current.value, true) })) return
   cancelDefer()
+  noteHistory(t, from)
   if (!hasDirectAudio(t)) audioOnly.value = false
   qi.value = i
   if (!auto && playing.value && from?.id === t.id) { persist(); return }
@@ -683,8 +698,25 @@ export async function next(auto = false) {
 // Relance le titre en cours depuis le début (après un changement de version).
 export function replay() { if (current.value) load() }
 
+// Revenir au dernier titre entendu : il reprend sa place juste avant le titre en cours.
+function goBack() {
+  const h = history.pop()
+  if (!h) return false
+  backTo = h.id
+  const q = queue.value
+  const i = qi.value
+  if (q[i - 1]?.id === h.id) { startTrack(i - 1); return true }
+  const nq = q.slice()
+  nq.splice(i, 0, h)
+  queue.value = nq
+  startTrack(i)
+  return true
+}
+
 export function prev() {
-  if ((pos.value > 4 || qi.value <= 0)) { seek(0); return }
+  if (pos.value > 4 && Date.now() - startedAt > 5000) { seek(0); return }
+  if (goBack()) return
+  if (qi.value <= 0) { seek(0); return }
   if (qi.value <= 0) return
   let i = qi.value - 1
   while (audioOnly.value && i >= 0 && !hasDirectAudio(queue.value[i])) i--
@@ -860,7 +892,7 @@ export async function initPlayer() {
 }
 
 // En développement seulement : état lisible depuis la console pour les tests.
-if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow, jumpTo }
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow, jumpTo, prev }
 
 // ---------- Préparation du titre suivant ----------
 // Pendant qu'un titre joue, le suivant charge sa vidéo dans un lecteur caché : sa pub passe en
