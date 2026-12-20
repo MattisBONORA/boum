@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from './ui.jsx'
-import { toasts, toast } from './toast.js'
+import { toasts, toast, closeToast } from './toast.js'
 import { go, href } from '../lib/router.js'
 import { playNext, addToQueue, playList, removeFromQueue, current, replay } from '../lib/player.js'
 import { ytEnabled, searchVideos, pickVideo, pickedVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
@@ -325,7 +325,9 @@ function Toasts() {
   return (
     <div class="toasts" aria-live="polite">
       {toasts.value.map((t) => (
-        <div class="toast" key={t.id}>{t.icon && <Icon name={t.icon} size={18} />}<span>{t.msg}</span></div>
+        t.action
+          ? <button class="toast toast-action" key={t.id} onClick={() => { closeToast(t.id); t.action.run() }}>{t.icon && <Icon name={t.icon} size={18} />}<span>{t.msg}</span><b class="toast-btn">{t.action.label}</b></button>
+          : <div class="toast" key={t.id}>{t.icon && <Icon name={t.icon} size={18} />}<span>{t.msg}</span></div>
       ))}
     </div>
   )
