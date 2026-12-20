@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.5
+// Boum · passe-pubs 1.6
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.5'
+  const VER = '1.6'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -31,9 +31,33 @@
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   let active = false
   let clip = false
+  let unlock = false
+  let soundButton
+  // Safari peut exiger un geste DANS l'iframe d'origine de la vidéo.
+  function updateSoundButton() {
+    if (!active || !unlock || inAd || !watched) { soundButton?.remove(); return }
+    if (!soundButton) {
+      soundButton = document.createElement('button')
+      soundButton.textContent = 'Activer le son ici'
+      soundButton.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483647;padding:12px 16px;border:0;border-radius:22px;background:#ff5c39;color:white;font:600 15px system-ui;white-space:nowrap'
+      soundButton.onclick = async () => {
+        if (!active || !unlock || inAd || inAdNow(playerEl()) || !watched) return
+        const video = watched
+        try {
+          video.muted = false
+          if (!video.volume) video.volume = 1
+          await video.play()
+          if (watched === video && !video.muted && active && !inAd) say('sound-on')
+        } catch { soundButton.textContent = 'Réessayer le son' }
+      }
+    }
+    if (!soundButton.isConnected) document.body.append(soundButton)
+  }
   function mediaSession(d) {
     active = !!d.active
     clip = active && !!d.clip
+    unlock = active && !!d.unlock
+    updateSoundButton()
     updatePip()
     try { if (navigator.audioSession) navigator.audioSession.type = active ? 'playback' : 'auto' } catch {}
     const session = navigator.mediaSession
@@ -76,7 +100,7 @@
   // far : pub très longue → on saute d'un coup jusqu'à « far » secondes de la fin (0 = jamais).
   // rate : vitesse pendant la pub (0 = on n'y touche pas). jump : avancer la pub.
   // skip : cliquer « Ignorer » (sans effet aujourd'hui, gardé pour les tests). diag : journal détaillé.
-  const cfg = { margin: 0.25, far: 20, rate: mobile ? 8 : 0, jump: true, skip: false, diag: false }
+  const cfg = { margin: 0.25, far: 20, rate: mobile ? 12 : 0, jump: true, skip: false, diag: false }
 
   addEventListener('message', (e) => {
     const d = e.data
@@ -158,7 +182,11 @@
     if (watched === v) return
     normalSpeed(watched)
     watched = v
+    updateSoundButton()
     updatePip()
+    if (mobile) v.addEventListener('progress', () => {
+      if (watched === v && inAd && Date.now() - lastJump >= 90) tick()
+    })
     for (const n of ['waiting', 'stalled', 'ended', 'seeking', 'seeked', 'emptied', 'loadedmetadata', 'playing', 'pause']) {
       v.addEventListener(n, () => {
         // Nouvelle source sans pub = le morceau : vitesse normale tout de suite.
@@ -182,6 +210,7 @@
         timer = null
         adKey = ''
         normalSpeed(watched)
+        updateSoundButton()
         updatePip()
         say('end', { ms: now - adStart, jumps })
       }
@@ -191,9 +220,10 @@
       inAd = true
       adStart = now
       jumps = 0
+      updateSoundButton()
       updatePip()
       say('start')
-      timer = setInterval(tick, 160)
+      timer = setInterval(tick, mobile ? 110 : 160)
     }
 
     // Plusieurs pubs peuvent se suivre : chacune a sa durée.
@@ -227,7 +257,13 @@
     // (il voit qu'il n'a plus rien d'avance) ; on recommence jusqu'à la fin.
     if (cfg.rate && v.playbackRate !== cfg.rate) {
       if (originalRate == null) originalRate = v.playbackRate
-      try { v.playbackRate = cfg.rate } catch {} // certains navigateurs plafonnent la vitesse
+      try { v.playbackRate = cfg.rate } catch {
+        // Certains navigateurs refusent les vitesses élevées.
+        if (mobile) {
+          cfg.rate = cfg.rate > 8 ? 8 : cfg.rate > 4 ? 4 : 0
+          if (cfg.rate) try { v.playbackRate = cfg.rate } catch {}
+        }
+      }
     }
     const end = Math.min(v.duration, loadedEnd(v))
     // Pub très longue (certaines durent 20 min) : un seul grand saut près de la fin, puis petits sauts.
@@ -240,7 +276,7 @@
       return
     }
     const target = end - cfg.margin
-    if (cfg.jump && target > v.currentTime + 0.5 && now - lastJump > 150) {
+    if (cfg.jump && target > v.currentTime + 0.5 && now - lastJump > (mobile ? 85 : 150)) {
       lastJump = now
       jumps++
       try { v.currentTime = target } catch { return }

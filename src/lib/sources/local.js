@@ -1,4 +1,4 @@
-import { upsertTrack, saveBlob, tracks } from '../store.js'
+import { upsertTrack, saveBlob, tracks, offline } from '../store.js'
 import { hash, imageToDataURL } from '../util.js'
 
 // Import de tes propres fichiers audio : lecture intégrale, hors connexion, écran verrouillé.
@@ -21,6 +21,16 @@ function probeDuration(file) {
     setTimeout(() => done(0), 6000)
     a.src = url
   })
+}
+
+// Conserver l'identifiant du catalogue, même si les tags du fichier diffèrent.
+export async function attachFile(t, file) {
+  if (!file?.size || !(file.type.startsWith('audio/') || AUDIO_EXT.test(file.name)) || !(await probeDuration(file))) {
+    throw new Error('Choisis un fichier audio lisible par ce navigateur.')
+  }
+  if (offline.value.has(t.id)) throw new Error('Ce titre a déjà un fichier.')
+  await saveBlob(t.id, file)
+  upsertTrack(t, { added: tracks.value[t.id]?.added || Date.now() })
 }
 
 export async function importFiles(fileList, onProgress = () => {}) {

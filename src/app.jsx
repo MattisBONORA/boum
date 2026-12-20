@@ -27,7 +27,7 @@ class Safe extends Component {
 import { route, href, go, setScroller } from './lib/router.js'
 import { Icon, Artwork, Loading } from './components/ui.jsx'
 import { Overlays, registerSheet } from './components/menus.jsx'
-import { TopBar, MiniPlayer, NowPlaying, SidePanel, Karaoke } from './components/player-ui.jsx'
+import { SoundPrompt, TopBar, MiniPlayer, NowPlaying, SidePanel, Karaoke } from './components/player-ui.jsx'
 import { playlistList, playlistTracks, likedTracks, ready } from './lib/store.js'
 import { nowOpen } from './lib/player.js'
 import { APP_NAME } from './config.js'
@@ -167,6 +167,7 @@ export function App() {
       <MiniPlayer />
       <TabBar />
       <NowPlaying />
+      <SoundPrompt />
       <Karaoke />
       <Overlays />
     </div>

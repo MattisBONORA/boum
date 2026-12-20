@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks'
-import { setPrepCount, prepCount, PREP_CHOICES, prepLabel, lastStart } from '../lib/player.js'
+import { testSound, setPrepCount, prepCount, PREP_CHOICES, prepLabel, lastStart } from '../lib/player.js'
 import { PageTitle, Icon, Btn, BackBar, Segmented } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
 import { downloadFile, isIOS, isHandheld, isStandalone, plural } from '../lib/util.js'
-import { ytExtVer, ytQuota, searchesOut, lastPrepMs } from '../lib/youtube.js'
+import { ytKey, ytExtVer, ytQuota, searchesOut, lastAdMs, lastPrepMs } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -145,11 +145,12 @@ function ExtRow() {
     return (
       <>
         <Row icon="puzzle-piece" color="#30d158" title="Passe-pubs mobile"
-          hint={on ? `Script ${ytExtVer.value} détecté pendant cette session.` : `Dans ${browser}, le script essaie d’avancer les pubs YouTube pendant l’extrait Deezer.`}>
+          hint={on ? `Script ${ytExtVer.value} détecté. ${ytExtVer.value === '1.5' ? 'Ouvre le guide pour installer la version 1.6.' : ''}` : `Dans ${browser}, le script essaie d’avancer les pubs YouTube pendant l’extrait Deezer.`}>
           <button class="btn btn-tinted btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Guide'}</button>
         </Row>
         {delay && <div class="set-text">
           Dernière lecture YouTube · {delay.preview != null && <>extrait en {seconds(delay.preview)}, </>}morceau complet en {seconds(delay.full)}.
+          {lastAdMs.value != null && <div>Dernière coupure publicitaire détectée · {seconds(lastAdMs.value)}.</div>}
           {lastPrepMs.value != null && <div>Dernier titre préparé en {seconds(lastPrepMs.value)} après identification de la vidéo.</div>}
         </div>}
         {open && <div class="set-text ext-steps">
@@ -163,7 +164,7 @@ function ExtRow() {
           <div class="dim2">Reviens ici après la première lecture pour vérifier la détection.{!ios && ' Chrome sur Android ne prend pas en charge ce script.'}</div>
         </div>}
         <Row icon="picture-in-picture" color="#0a84ff" title="Écoute en arrière-plan"
-          hint="Les fichiers et flux audio directs peuvent continuer écran verrouillé. Pour YouTube, active « Afficher le clip » et touche « Mini-lecteur » sur la vidéo si le script le propose. Le navigateur peut suspendre la vidéo au verrouillage." />
+          hint="Dans la file, touche « Audio seul » pour enchaîner les fichiers et les flux audio directs écran verrouillé. Pour YouTube, active « Afficher le clip » et touche « Mini-lecteur » sur la vidéo si le script le propose. Le navigateur peut suspendre la vidéo au verrouillage." />
       </>
     )
   }
@@ -201,7 +202,7 @@ export function Settings() {
     }
     inp.click()
   }
-  const hasKey = !!(s.ytKey || YT_KEY)
+  const hasKey = !!ytKey()
   return (
     <div class="view settings">
       <BackBar />
@@ -213,7 +214,10 @@ export function Settings() {
       <div class="set-group">
         <h3>Lecture</h3>
         <div class="set-card">
-          <Row icon="play-circle-fill" color="#ff3b30" title="Lecture intégrale" hint={hasKey ? 'Boum cherche le titre complet sur YouTube. L’extrait Deezer démarre en attendant et reste en lecture si la vidéo est indisponible.' : 'Colle ta clé YouTube ci-dessous pour tout écouter en entier. Sans clé : extraits de 30 s.'}>
+          <Row icon="speaker-high-fill" color="#30b0c7" title="Tester le son" hint="Deux notes locales, sans connexion ni crédit. Si tu ne les entends pas, vérifie le volume multimédia et la sortie Bluetooth.">
+            <Btn class="btn-sm" kind="tinted" onClick={testSound}>Tester</Btn>
+          </Row>
+          <Row icon="play-circle-fill" color="#ff3b30" title="Lecture intégrale" hint={hasKey ? 'Boum cherche le titre complet sur YouTube. L’extrait Deezer démarre en attendant et reste en lecture si la vidéo est indisponible.' : 'Les liens trouvés par la famille sont lisibles sans clé. Ajoute une clé pour chercher de nouvelles vidéos.'}>
             <Switch checked={s.fullPlayback !== false} onChange={(v) => setSetting('fullPlayback', v)} label="Lecture intégrale" />
           </Row>
           <div class="set-text">
@@ -224,7 +228,7 @@ export function Settings() {
             {hasKey && (
               <div class="dim2" style={{ fontSize: 12.5, marginTop: 8 }}>
                 {ytQuota.value && searchesOut()
-                  ? 'Plus de recherches YouTube pour aujourd’hui : les titres jamais écoutés passent en extrait jusqu’à 9 h. Ceux déjà trouvés jouent en entier.'
+                  ? 'Recherches épuisées pour cette clé. Les titres trouvés par la famille restent disponibles. Tu peux aussi coller un lien via « Changer de version ».'
                   : `Recherches de vidéos aujourd’hui sur cet appareil : ${ytQuota.value.s || 0} sur 100 environ. Seuls les titres jamais écoutés en demandent une : ceux déjà trouvés sont gardés dans ton compte.`}
               </div>
             )}
@@ -239,6 +243,9 @@ export function Settings() {
               <button class="btn btn-gray" type="submit">OK</button>
             </form>
           </div>
+          <Row icon="youtube-logo" color="#ff3b30" title="Chercher à l’avance" hint="Par défaut, Boum prépare les vidéos déjà trouvées par la famille. Active cette option pour dépenser aussi des recherches sur les prochains titres inconnus.">
+            <Switch checked={!!s.prepSearch} onChange={(v) => setSetting('prepSearch', v)} label="Chercher à l’avance" />
+          </Row>
           <Row icon="lightning" color="#ff9f0a" title="Titres préparés à l’avance" hint={`Jusqu’à cinq titres suivants, deux chargements à la fois. Réduis le nombre pour économiser les données et la batterie. Réglage actuel · ${prepLabel(prepCount())}.`} />
           <div class="set-text"><Segmented value={prepCount()} options={PREP_CHOICES.map((n) => ({ value: n, label: n ? String(n) : 'Coupée' }))} onChange={(n) => setPrepCount(n)} /></div>
           <Row icon="clock-clockwise" color="#64d2ff" title="Sauter les intros parlées des clips" hint="D’après SponsorBlock (base collaborative) : le morceau démarre sur la musique et les paroles restent calées.">
@@ -266,7 +273,7 @@ export function Settings() {
         <h3>Ma musique</h3>
         <div class="set-card">
           <Row icon="upload-simple" color="#0a84ff" title="Importer des fichiers audio" hint="Lecture complète, hors connexion, écran verrouillé" onClick={pickFiles}><Icon name="caret-right" size={16} class="dim2" /></Row>
-          <a href={href('library/downloads')} class="set-row"><div class="set-ic" style={{ background: '#30d158' }}><Icon name="arrow-circle-down-fill" size={18} /></div><div class="set-title">Sur cet appareil</div><Icon name="caret-right" size={16} class="dim2" /><div class="hint">{plural(offline.value.size, 'titre disponible hors connexion', 'titres disponibles hors connexion')}</div></a>
+          <a href={href('library/downloads')} class="set-row"><div class="set-ic" style={{ background: '#30d158' }}><Icon name="arrow-circle-down-fill" size={18} /></div><div class="set-title">Sur cet appareil</div><Icon name="caret-right" size={16} class="dim2" /><div class="hint">{plural(offline.value.size, 'titre disponible hors connexion', 'titres disponibles hors connexion')} · Transférer mes sons</div></a>
           <Row icon="export" color="#8e8e93" title="Sauvegarder mes données" hint={`${plural(libraryTracks.value.length, 'titre', 'titres')}, ${plural(playlistList.value.length, 'playlist', 'playlists')}, ${plural(plays.value.length, 'écoute', 'écoutes')}`} onClick={() => downloadFile(`boum-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`, exportBackup(), 'application/json')}><Icon name="caret-right" size={16} class="dim2" /></Row>
           <Row icon="download-simple" color="#8e8e93" title="Restaurer une sauvegarde" onClick={restore}><Icon name="caret-right" size={16} class="dim2" /></Row>
         </div>
@@ -303,7 +310,7 @@ export function Settings() {
       <div class="set-group">
         <h3>À propos</h3>
         <div class="set-card"><div class="set-text">
-          {APP_NAME} est une app personnelle, gratuite et sans publicité. Catalogue et extraits : Deezer. Titres complets gratuits : Audius, Jamendo et Internet Archive (musique libre). Lecture intégrale : lecteur YouTube officiel. Paroles : LRCLIB. Intros des clips : SponsorBlock. Icônes : Phosphor. Tes fichiers restent sur ton appareil.
+          {APP_NAME} est une app personnelle, gratuite et sans publicité. Catalogue et extraits : Deezer. Titres complets gratuits : Audius, Jamendo et Internet Archive (musique libre). Lecture intégrale : lecteur YouTube officiel. Paroles : LRCLIB. Intros des clips : SponsorBlock. Icônes : Phosphor. Tu peux transférer tes fichiers entre tes appareils depuis « Sur cet appareil ».
           <div class="dim2" style={{ marginTop: 8 }}>Version du {__BUILD__}</div>
         </div></div>
       </div>

@@ -11,6 +11,7 @@ import { norm, plural } from '../lib/util.js'
 import { openSheet } from '../components/menus.jsx'
 import { toast } from '../components/toast.js'
 import * as deezer from '../lib/sources/deezer.js'
+import { TransferBox } from './TransferBox.jsx'
 import { parseLink } from '../lib/sources/links.js'
 
 // ---------- Import de fichiers (partagé) ----------
@@ -206,6 +207,7 @@ function Downloads() {
       <BackBar />
       <PageTitle>Sur cet appareil</PageTitle>
       <ImportBox />
+      <TransferBox key={user.value?.uid} />
       {est?.quota > 0 && (
         <div style={{ margin: '18px 2px 0' }}>
           <div class="dim small">{gb(est.used)} utilisés sur cet appareil · encore {gb(Math.max(0, est.quota - est.used))} possibles (place libre que le navigateur laisse à Boum ici, rien n’est réservé)</div>
@@ -215,8 +217,8 @@ function Downloads() {
       {list.length ? (
         <Section title={plural(list.length, 'titre hors connexion', 'titres hors connexion')}>
           <div class="lib-tools">
-            <Btn icon="play-fill" class="btn-sm" onClick={() => playList(list, 0)}>Lire</Btn>
-            <Btn icon="shuffle" kind="tinted" class="btn-sm" onClick={() => playList(list, 0, { shuffle: true, random: true })}>Aléatoire</Btn>
+            <Btn icon="play-fill" class="btn-sm" onClick={() => playList(list, 0, { audioOnly: true })}>Lire</Btn>
+            <Btn icon="shuffle" kind="tinted" class="btn-sm" onClick={() => playList(list, 0, { shuffle: true, random: true, audioOnly: true })}>Aléatoire</Btn>
           </div>
           <TrackList tracks={list} />
         </Section>

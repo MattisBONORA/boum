@@ -9,7 +9,7 @@ import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import * as jamendo from '../lib/sources/jamendo.js'
 import * as archive from '../lib/sources/archive.js'
-import { searchAll, ytEnabled, searchesLeft } from '../lib/youtube.js'
+import { searchAll, ytEnabled, searchesLeft, searchesOut } from '../lib/youtube.js'
 import { parseLink, oembed } from '../lib/sources/links.js'
 import { toast } from '../components/toast.js'
 
@@ -152,12 +152,14 @@ function YoutubeResults({ q }) {
     try { const list = await searchAll(q); ytCache.set(q, { list }); setState({ list }) }
     catch (e) { setState({ error: e }) }
   }
-  if (!ytEnabled()) return <Empty icon="youtube-logo" title="Clé YouTube manquante" text="Ajoute ta clé YouTube dans Réglages pour chercher dans toutes les vidéos." />
   if (!state) {
+    const available = ytEnabled() && !searchesOut()
     return (
       <div class="yt-search-cta">
-        <p class="dim">Cherche « {q} » dans toutes les vidéos YouTube (lives, remix, versions rares…). Ça utilise 1 des recherches du jour (il en reste environ {searchesLeft()}).</p>
-        <Btn icon="youtube-logo" onClick={run}>Chercher sur YouTube</Btn>
+        <p class="dim">Boum vérifie d’abord les résultats de la famille pour « {q} ». {available
+          ? `Si personne n’a déjà cherché ces mots, une recherche sera utilisée et les résultats seront partagés. Il en reste environ ${searchesLeft()}.`
+          : 'Tu peux retrouver une recherche partagée sans clé ni crédit.'}</p>
+        <Btn icon="youtube-logo" onClick={run}>{available ? 'Chercher sur YouTube' : 'Voir les résultats de la famille'}</Btn>
       </div>
     )
   }
@@ -253,7 +255,7 @@ export function Search() {
       {term && !link && tab === 'catalog' && <CatalogResults q={term} onYoutube={() => { setTab('youtube'); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
       {term && !link && tab === 'audius' && <AudiusResults q={term} />}
       {term && !link && tab === 'free' && <FreeResults q={term} />}
-      {term && !link && tab === 'youtube' && <YoutubeResults q={term} />}
+      {term && !link && tab === 'youtube' && <YoutubeResults key={term} q={term} />}
       {term && !link && tab === 'library' && <LibraryResults q={term} />}
     </div>
   )

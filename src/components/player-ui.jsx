@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { render } from 'preact'
 import { signal } from '@preact/signals'
 import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
-import { openTrackMenu, reportBad, menu } from './menus.jsx'
+import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
-  waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly, sleepAt, setSleep, prepOn, setPrepAds, prepCount, setPrepCount, PREP_CHOICES, prepLabel } from '../lib/player.js'
+  audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly, sleepAt, setSleep, prepOn, setPrepAds, prepCount, setPrepCount, PREP_CHOICES, prepLabel } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting } from '../lib/store.js'
 import { ytSlot, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
@@ -52,10 +52,17 @@ function Volume() {
   )
 }
 
+export function SoundPrompt() {
+  if (!audioNeedsTap.value && !ytNeedsTap.value) return null
+  return <button class="btn btn-fill sound-prompt" onClick={resumeSound}>
+    <Icon name="speaker-high-fill" size={20} />Activer le son
+  </button>
+}
+
 function ModePill() {
   if (waiting.value) return <span class="mode-pill wait" title="Sa pub éventuelle passe en coulisses ; la musique d’avant continue en attendant (8 s au plus).">Prêt dans un instant…</span>
   if (!mode.value) return null
-  if (mode.value === 'preview' && current.value && readiness(current.value) === 'noquota') {
+  if (mode.value === 'preview' && quotaOutNow() && current.value && readiness(current.value) === 'noquota') {
     return <span class="mode-pill quota" title={`Recherches YouTube épuisées pour aujourd’hui : ce titre jamais écouté joue en extrait. Il passera en entier après ${resetHour()}.`}>Extrait · en entier après {resetHour()}</span>
   }
   if (mode.value === 'preview') return <span class="mode-pill excerpt" title="Ce titre joue en extrait de 30 s (pas de version complète trouvée)">Extrait 30 s</span>
@@ -394,7 +401,7 @@ function QuotaNote() {
   return (
     <div class="quota-note">
       <Icon name="info" size={16} />
-      <span>Recherches YouTube épuisées pour aujourd’hui : les titres jamais écoutés (pastille grise) jouent en extrait jusqu’à {resetHour()}. Ceux déjà trouvés jouent en entier.</span>
+      <span>Recherches épuisées jusqu’à {resetHour()}. Les titres trouvés par ta famille restent disponibles. Pour un autre titre, colle un lien via « Changer de version ».</span>
     </div>
   )
 }
@@ -405,10 +412,12 @@ function Queue() {
   return (
     <div class="queue">
       <div class="queue-tools">
+        <button class={`chip ${audioOnly.value ? 'on' : ''}`} aria-pressed={audioOnly.value} onClick={toggleAudioOnly}><Icon name="speaker-high" size={16} />Audio seul</button>
         <button class={`chip ${shuffleOn.value ? 'on' : ''}`} onClick={toggleShuffle}><Icon name="shuffle-bold" size={16} />Aléatoire</button>
         <button class={`chip ${repeat.value !== 'off' ? 'on' : ''}`} onClick={cycleRepeat}><Icon name={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={16} />{repeat.value === 'one' ? 'Répéter 1' : 'Répéter'}</button>
         <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => { const v = !settings.value.autoplay; setSetting('autoplay', v); toast(v ? 'Lecture auto activée' : 'Lecture auto coupée : pause à la fin du titre') }} title="Activée : le titre suivant démarre tout seul, et des titres du même style s’ajoutent quand la file se termine. Coupée : la musique se met en pause à la fin de chaque titre (ou recommence avec Répéter)."><Icon name="infinity" size={16} />Lecture auto</button>
       </div>
+      {audioOnly.value && <p class="dim small">Écran verrouillé · seuls les fichiers et les flux audio complets s’enchaînent. Touche un autre titre pour quitter ce mode.</p>}
       <QuotaNote />
       {qi.value > 0 && (
         <>
@@ -426,9 +435,9 @@ function Queue() {
         </>
       )}
       <div class="queue-head"><span>À suivre</span>{list.length > 0 && <button class="btn-plain btn btn-sm" onClick={clearUpNext}>Effacer</button>}</div>
-      {!list.length && <p class="dim queue-empty">{settings.value.autoplay ? 'La lecture automatique enchaînera avec des titres similaires.' : 'Rien à suivre.'}</p>}
+      {!list.length && <p class="dim queue-empty">{settings.value.autoplay && !audioOnly.value ? 'La lecture automatique enchaînera avec des titres similaires.' : 'Rien à suivre.'}</p>}
       {list.map((t, i) => (
-        <div class="qrow" onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
+        <div class={audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow"} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
           <QDot t={t} />
@@ -485,6 +494,7 @@ export function NowPlaying() {
       <div class="np-inner">
         <div class="np-top" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <div class="np-grab" />
+          {mobile && <button class="chip np-background" onClick={() => openSheet('background')}><Icon name="speaker-high" size={15} />Arrière-plan</button>}
           <button class="np-close" onClick={() => (nowOpen.value = false)} aria-label="Fermer"><Icon name="caret-down-bold" size={22} /></button>
         </div>
         <div class="np-body">

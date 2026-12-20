@@ -6,7 +6,7 @@ Lecteur de musique personnel, gratuit et sans pub, façon Apple Music. Web app i
 
 ## Ce qu'elle fait
 - **Catalogue mondial** (recherche, artistes, albums, classements, genres) via l'API publique Deezer, avec extraits de 30 s.
-- **Lecture intégrale** de n'importe quel titre via le lecteur YouTube officiel intégré (clé YouTube Data API gratuite, dans `src/config.js` ou Réglages).
+- **Lecture intégrale** des vidéos disponibles via le lecteur YouTube intégré. Seule la recherche de nouvelles vidéos demande une clé API.
 - **Tes fichiers** (MP3, M4A, FLAC…) importés dans l'app : lecture complète, hors connexion, écran verrouillé.
 - **Audius** : titres complets gratuits, téléchargeables pour l'écoute hors connexion.
 - Bibliothèque, playlists, coups de cœur, file d'attente, lecture aléatoire / répétition, paroles synchronisées (LRCLIB).
@@ -41,6 +41,13 @@ Le lecteur privilégie une copie locale du titre. Sinon, pour un titre du catalo
 **Données et batterie.** Boum prépare jusqu’à cinq titres suivants, deux à la fois. Sur téléphone, il arrête les préparations en cours à la pause et en arrière-plan, tout en gardant les titres déjà prêts en pause. Le réglage mobile est indépendant du réglage ordinateur. La préparation est désactivée par défaut si le navigateur signale l’économiseur de données ou une connexion 2G. Touche la pastille dans le lecteur pour modifier la limite.
 
 **Écran verrouillé.** Les fichiers importés, les téléchargements et les flux audio directs utilisent le lecteur audio du navigateur. Les commandes disponibles dépendent du système. Pour une vidéo YouTube, active **Afficher le clip** puis touche **Mini-lecteur** dans la vidéo si le navigateur le propose. Le script peut éviter une pause décidée par le lecteur intégré en arrière-plan. Le système reste libre de suspendre l’onglet ou la vidéo, notamment au verrouillage.
+
+### Mode famille et écoute sur téléphone
+
+- **Safari et Android.** Dans Réglages → Lecture, touche **Tester** pour entendre deux notes locales sans clé. Si la vidéo avance en silence, touche **Activer le son** ou, avec le script 1.6, **Activer le son ici** dans le clip. Mets à jour le script depuis le guide sur le site utilisé. La vitesse demandée pendant une pub peut être limitée par le navigateur et par les données chargées.
+- **Arrière-plan.** Dans le grand lecteur, ouvre **Arrière-plan**. Associe un fichier au titre ou sélectionne une version Audius disponible. L’association Audius suit ton compte. Le mode **Audio seul** saute les vidéos et les extraits sans les enlever de la file. Active la lecture auto pour enchaîner les morceaux. Tu peux aussi exporter un fichier vers VLC ou ouvrir le titre dans une autre app. L’écoute verrouillée sur YouTube dépend de Premium. Aucune app ne lit lorsque le téléphone est complètement éteint.
+- **Recherches.** Les liens identifiés pour un même titre du catalogue sont partagés avec les membres et les playlists famille. Un choix manuel reste prioritaire chez toi. La préparation des vidéos connues ne consomme aucune recherche API. Pour chercher également les titres inconnus à l’avance, active **Chercher à l’avance**. Dans l’onglet YouTube, les recherches explicites identiques réutilisent les résultats communs pendant 28 jours. La liste publique de vidéos trouvées est accessible à la famille, sans associer le nom du membre ni enregistrer les mots saisis en clair. Elle peut révéler le sujet recherché.
+- **Transfert.** Ouvre Bibliothèque → Sur cet appareil dans les deux navigateurs avec le même compte synchronisé et sur le même Wi-Fi. Choisis **Envoyer** à la source puis **Recevoir** avec le code à huit chiffres sur l’autre appareil. Garde les pages ouvertes. Firestore sert à connecter les navigateurs pendant cinq minutes, puis les fichiers passent directement par WebRTC. Aucun son ne transite par Firestore. Sur un réseau qui bloque cette connexion, crée un paquet .boum et transfère-le par câble ou AirDrop. Ce paquet en clair est privé. Boum vérifie le compte et ignore les titres déjà copiés. Le stockage est propre au navigateur et au domaine. Un site de test ne peut pas récupérer automatiquement les fichiers du site principal.
 
 ## Valider une version
 

@@ -12,6 +12,7 @@ let browser
 before(async () => {
   await server.listen()
   browser = await ({ chromium, firefox, webkit })[engine].launch({
+    firefoxUserPrefs: engine === 'firefox' ? { 'media.peerconnection.ice.loopback': true } : undefined,
     executablePath: engine === 'chromium' ? process.env.CHROMIUM_PATH : undefined
   })
 })
@@ -99,7 +100,7 @@ async function setup(t) {
     const str = (at, s) => wav.set(new TextEncoder().encode(s), at)
     str(0, 'RIFF'); str(8, 'WAVEfmt '); str(36, 'data')
     for (const [at, n] of [[4, 80036], [16, 16], [20, 65537], [24, 8000], [28, 8000], [32, 524289], [40, 80000]]) view.setUint32(at, n, true)
-    wav.fill(128, 44)
+    for (let i = 44; i < wav.length; i++) wav[i] = 128 + Math.round(14 * Math.sin(i * 2 * Math.PI * 440 / 8000))
     window.preview = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
     list.forEach((track) => { track.preview = preview })
     document.querySelector('button').onclick = () => p.playList(list)
@@ -150,7 +151,7 @@ test('Pub de 40 s, extrait immédiat, retour au titre puis pause depuis l’ifra
   await frame.evaluate(() => v.parentElement.classList.add('ad-showing'))
   await frame.waitForFunction(() => v.currentTime > 39, null, { timeout: 5000 })
   await page.waitForFunction(() => yt.ytAd.value)
-  assert.equal(await frame.evaluate(() => v.playbackRate), 8)
+  assert.equal(await frame.evaluate(() => v.playbackRate), 12)
   await frame.evaluate(() => v.parentElement.classList.remove('ad-showing'))
   await page.evaluate(() => { window.__boumAdHold = false })
   await page.waitForFunction(() => !__boum.cover() && !active().muted && __boum.audio.paused)
@@ -212,4 +213,222 @@ test('Un site étranger ne peut pas activer le script', async (t) => {
   await page.goto('http://localhost:51730/test')
   const frame = page.frames().find((f) => f.url().includes('/embed/'))
   assert.equal(await frame.evaluate(() => document.documentElement.hasAttribute('data-boum-pubs')), false)
+})
+
+test('Le lien familial remplace un échec local, sans clé ni crédit, y compris dans une playlist', async (t) => {
+  const page = await setup(t)
+  const requests = []
+  page.on('request', (req) => { if (req.url().includes('googleapis.com/youtube')) requests.push(req.url()) })
+  await page.evaluate(async () => {
+    window.sync = await import('/src/lib/sync.js')
+    store.settings.value = { ...store.settings.value, ytKey: '' }
+    list = list.slice(0, 3).map((t) => ({ ...t, yt: '-' }))
+    store.upsertTrack(list[0])
+    sync.famVideos.value = { 'dz:0': 'parMonPere0' }
+    store.setSharedPlaylists([{ id: 'fam', name: 'Famille', tracks: list }])
+    list = store.playlistTracks(store.playlists.value.fam)
+  })
+  await page.click('button')
+  await page.waitForFunction(() => active()?.id === 'parMonPere0' && !active().muted)
+  assert.equal(await page.evaluate(() => p.excerptOnly(list[0])), false)
+  await page.evaluate(() => {
+    const d = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
+    localStorage.setItem('boum-quota:ixture', JSON.stringify({ d, s: 100, out: d }))
+    store.settings.value = { ...store.settings.value, ytKey: 'fixture' }
+    sync.famVideos.value = { ...sync.famVideos.value, 'dz:1': 'parMonPere1' }
+  })
+  assert.equal(await page.evaluate(() => yt.searchesOut()), true)
+  await page.waitForFunction(() => p.readyAhead.value === 1)
+  await page.evaluate(() => p.next())
+  assert.deepEqual(await page.evaluate(() => [active().id, __boum.cover(), active().muted]), ['parMonPere1', false, false])
+  await page.evaluate(() => p.next())
+  await page.waitForFunction(() => p.mode.value === 'preview' && __boum.audio.currentTime > 0)
+  assert.deepEqual(requests, [])
+  assert.equal(await page.evaluate(() => {
+    store.upsertTrack({ ...list[1], ytBad: 'parMonPere1' })
+    return yt.knownVideo(list[1])
+  }), null)
+})
+
+test('Un refus de réactivation du son garde l’extrait et propose un geste de reprise', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { mountControls } = await import('/tests/ui-fixture.jsx')
+    mountControls()
+    p.setPrepCount(0)
+    window.allowSound = false
+    YT.Player.prototype.isMuted = function () { return this.muted }
+    YT.Player.prototype.unMute = function () { if (allowSound) this.muted = false }
+  })
+  await page.click('button')
+  await page.waitForFunction(() => yt.ytNeedsTap.value && __boum.audio.currentTime > 0)
+  assert.deepEqual(await page.evaluate(() => [active().muted, __boum.audio.muted, __boum.audio.volume, p.lastStart.value]), [true, false, 1, null])
+  await page.evaluate(() => { window.allowSound = true })
+  await page.getByText('Activer le son').click()
+  await page.waitForFunction(() => !active().muted && !__boum.cover() && !yt.ytNeedsTap.value)
+  assert.equal(await page.evaluate(() => __boum.audio.paused), true)
+})
+
+test('Audio seul enchaîne les fichiers dans la file sans lancer de vidéo', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { attachFile } = await import('/src/lib/sources/local.js')
+    const blob = await (await fetch(preview)).blob()
+    await attachFile(list[0], new File([blob], 'perso.wav', { type: blob.type }))
+    await store.saveBlob(list[2].id, blob)
+    store.settings.value = { ...store.settings.value, autoplay: true }
+    document.querySelector('button').onclick = () => p.playList(list, 0, { audioOnly: true })
+  })
+  await page.click('button')
+  await page.waitForFunction(() => p.mode.value === 'file' && __boum.audio.currentTime > 0.2)
+  await page.evaluate(() => {
+    window.firstAudio = __boum.audio
+    firstAudio.currentTime = firstAudio.duration - 0.15
+  })
+  await page.waitForFunction(() => p.current.value.id === 'dz:2' && !__boum.audio.paused && __boum.audio.currentTime > 0.1 && __boum.audio.currentTime < 5)
+  assert.deepEqual(await page.evaluate(() => [__boum.audio === firstAudio, __boum.audio.volume, __boum.audio.muted, p.mode.value, events]), [true, 1, false, 'file', []])
+})
+
+async function transferSetup(page, send) {
+  await page.evaluate(async (send) => {
+    window.sync = await import('/src/lib/sync.js')
+    sync.user.value = { uid: 'compte-a' }
+    sync.family.value = { state: 'member' }
+    window.transfer = await import('/src/lib/transfer.js')
+    store.upsertTrack(list[0])
+    store.upsertTrack(list[1])
+    window.blob = await (await fetch(preview)).blob()
+    if (send) {
+      await store.saveBlob(list[0].id, new Blob(Array(12).fill(blob), { type: blob.type }))
+      await store.saveBlob(list[1].id, blob)
+    }
+    window.signal = new AbortController().signal
+  }, send)
+}
+
+test('Paquet .boum limité au même compte, vérifié et sans doublons', async (t) => {
+  const page = await setup(t)
+  await transferSetup(page, true)
+  const results = await page.evaluate(async () => {
+    const pack = await transfer.makePack()
+    const read = (file) => transfer.readPack(file, () => {}, signal).catch(() => 'refus')
+    await store.deleteBlob(list[0].id)
+    sync.user.value = { uid: 'autre' }
+    const denied = await read(pack)
+    sync.user.value = { uid: 'compte-a' }
+    const truncated = await read(pack.slice(0, -1))
+    const count = await read(pack)
+    return [denied, truncated, count, await read(pack), (await store.getBlob(list[0].id)).size]
+  })
+  assert.deepEqual(results, ['refus', 'refus', 1, 0, 960528])
+})
+
+test('Deux navigateurs transfèrent par WebRTC uniquement les fichiers manquants', { skip: engine === 'webkit', timeout: 40000 }, async (t) => {
+  const sender = await setup(t)
+  const receiver = await setup(t)
+  await transferSetup(sender, true)
+  await transferSetup(receiver, false)
+  // Seul le rendez-vous Firestore est simulé. Le canal et les deux bases sont réels.
+  let offer, answer
+  const received = new Promise((resolve) => { answer = resolve })
+  await sender.exposeFunction('publish', (sdp) => { offer = sdp })
+  await sender.exposeFunction('awaitAnswer', () => received)
+  await receiver.exposeFunction('readOffer', () => offer)
+  await receiver.exposeFunction('accept', (sdp) => { answer(sdp) })
+  await sender.evaluate(() => {
+    window.sending = transfer.exchange({ signal, progress: (_, code) => { if (code) window.pin = code }, roomFor: () => ({
+      publish, listen(fn) { awaitAnswer().then(fn); return () => {} }, clear() {}
+    }) }).catch((e) => window.problem = e.message)
+  })
+  await sender.waitForFunction(() => window.pin || window.problem)
+  const error = await sender.evaluate(() => window.problem)
+  if (error?.includes('ne propose pas de connexion locale')) {
+    t.skip('Aucun candidat réseau WebRTC sur ce navigateur de test.')
+    return
+  }
+  assert.equal(error, undefined)
+  const pin = await sender.evaluate(() => window.pin)
+  assert.match(pin, /^\d{8}$/)
+  const n = await receiver.evaluate(async (code) => {
+    await store.saveBlob(list[1].id, new Blob(['déjà ici'], { type: 'audio/mpeg' }))
+    return transfer.exchange({ signal, code, progress: () => {}, roomFor: () => ({
+      read: readOffer, async accept(_, sdp) { await accept(sdp); await new Promise((r) => setTimeout(r, 200)) }
+    }) })
+  }, pin)
+  assert.equal(n, 1)
+  assert.equal(await sender.evaluate(() => sending), 1)
+  assert.deepEqual(await receiver.evaluate(async () => {
+    const bytes = new Uint8Array(await (await store.getBlob(list[0].id)).arrayBuffer())
+    const original = new Uint8Array(await blob.arrayBuffer())
+    return [bytes.length, bytes.every((v, i) => v === original[i % original.length]), await (await store.getBlob(list[1].id)).text()]
+  }), [960528, true, 'déjà ici'])
+})
+
+test('Une recherche YouTube explicite profite à un second membre sans clé', async (t) => {
+  const page = await setup(t)
+  const paths = []
+  await page.route('https://www.googleapis.com/youtube/v3/**', (route) => {
+    const path = new URL(route.request().url()).pathname.split('/').pop()
+    paths.push(path)
+    return route.fulfill({ json: { items: path === 'search' ? [{
+      id: { videoId: 'Famille1234' }, snippet: { title: 'Une chanson', channelTitle: 'Boum' }
+    }] : [] } })
+  })
+  const result = await page.evaluate(async () => {
+    const data = {}
+    const cache = { read: (id) => data[id], publish: (id, value) => { data[id] = value } }
+    const a = await yt.searchAll('Ma recherche', cache)
+    store.settings.value = { ...store.settings.value, ytKey: '' }
+    const b = await yt.searchAll('  ma   RECHERCHE ', cache)
+    return [a[0].yt, b[0].yt, JSON.stringify(data).includes('Ma recherche')]
+  })
+  assert.deepEqual(paths, ['search', 'videos'])
+  assert.deepEqual(result, ['Famille1234', 'Famille1234', false])
+})
+
+test('Arrière-plan retrouve le lien familial et bascule sur le flux Audius choisi', async (t) => {
+  const page = await setup(t)
+  const bytes = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(preview)).arrayBuffer())))
+  await page.route('https://api.audius.co/**', (route) => {
+    if (route.request().url().includes('tracks/search')) return route.fulfill({ json: {
+      data: [{ id: 'song', title: 'Version audio', duration: 10, user: { name: 'Boum' } }]
+    } })
+    // Safari sonde les deux premiers octets avant de demander le flux.
+    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range || '')
+    const start = range ? Number(range[1]) : 0
+    const end = range?.[2] ? Math.min(Number(range[2]), bytes.length - 1) : bytes.length - 1
+    const headers = { 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' }
+    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${bytes.length}`
+    return route.fulfill({ status: range ? 206 : 200, headers, contentType: 'audio/wav', body: Buffer.from(bytes.slice(start, end + 1)) })
+  })
+  await page.evaluate(async () => {
+    const sync = await import('/src/lib/sync.js')
+    sync.famVideos.value = { 'dz:0': 'Famille1234' }
+    p.setPrepCount(0)
+  })
+  await page.click('button')
+  await page.waitForFunction(() => active()?.id === 'Famille1234' && !active().muted)
+  await page.evaluate(async () => { (await import('/tests/ui-fixture.jsx')).openBackground() })
+  const link = page.locator('a[href*="www.youtube.com/watch"]')
+  assert.match(await link.getAttribute('href'), /watch\?v=Famille1234/)
+  await page.getByText('Chercher sur Audius · sans crédit').click()
+  await page.getByText('Version audio').click()
+  await page.waitForFunction(() => p.mode.value === 'stream' && (__boum.audio.currentTime > 0 || __boum.audio.error))
+  assert.equal(await page.evaluate(() => __boum.audio.error?.message || null), null)
+  assert.deepEqual(await page.evaluate(() => [
+    p.hasDirectAudio(p.current.value), p.audioMatch(p.current.value), yt.ytVisible.value, __boum.audio.muted
+  ]), [true, 'au:song', false, false])
+})
+
+test('Le diagnostic sonore produit deux notes audibles et une amorce finie', async (t) => {
+  const page = await setup(t)
+  const result = await page.evaluate(async () => {
+    const { makeTone } = await import('/src/lib/audio-check.js')
+    const ctx = new OfflineAudioContext(1, 16000, 16000)
+    const b = await ctx.decodeAudioData(await makeTone(true).arrayBuffer())
+    const samples = b.getChannelData(0)
+    const primer = await ctx.decodeAudioData(await makeTone(false).arrayBuffer())
+    return [b.duration, samples.slice(0, 8000).some(x => x > 0.1), samples.slice(8000).some(x => x > 0.1), primer.duration < 0.1, primer.getChannelData(0).every(x => x === 0)]
+  })
+  assert.deepEqual(result, [1, true, true, true, true])
 })

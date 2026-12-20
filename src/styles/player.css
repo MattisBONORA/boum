@@ -253,3 +253,10 @@
 .nx-wrap { display: contents; cursor: pointer; }
 .nx-pill.nx-off { background: rgba(255, 255, 255, .08); color: var(--text-2); cursor: pointer; border: 0; font: inherit; }
 .nx-pill.nx-off i { background: #8e8e93 !important; }
+
+.sound-prompt {
+  position: fixed; z-index: 210; left: 50%; transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + 56px); white-space: nowrap;
+  box-shadow: 0 6px 24px rgba(0,0,0,.32);
+}
+.np-top .np-background { position: absolute; right: 12px; color: white; }
