@@ -478,9 +478,9 @@ export async function ytWarm(id, start = 0, dur = 0) {
     w.prev = x
     logDiag(x, 'R')
     if (x.sig.length || sl.extAd) { w.ok = 0; w.hadAd = true; try { if (x.st === 2 || x.st === 5 || x.st === -1) p.playVideo() } catch {} return }
-    if (x.st === 1 && x.vid === id && x.moved) w.ok++
+    if (x.st === 1 && x.vid === id && x.moved && Date.now() - (sl.extEndAt || 0) > 1500) w.ok++
     else if (x.st !== 1) { try { p.playVideo() } catch {} }
-    if (w.ok >= 2) {
+    if (w.ok >= 4) {
       clearInterval(w.timer)
       try { p.pauseVideo(); p.seekTo(start, true) } catch {}
       w.state = 'ready'
@@ -576,6 +576,37 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     }
     // Pendant le fondu le volume part de 0 : on vérifie le son une fois le fondu fini.
     setTimeout(checkSound, fade ? 1100 : 0)
+    return
+  }
+  if (rl.warm?.id === videoId && rl.warm.state === 'loading' && rl.player) {
+    // Le relais est encore dans la pub de ce titre : on le reprend tel quel, sans recommencer la pub.
+    ++loadId
+    const oldP = A().player
+    const w = rl.warm
+    clearInterval(w.timer)
+    rl.warm = null
+    cur = rl.i
+    markFrames()
+    try { oldP?.mute(); oldP?.stopVideo() } catch {}
+    mediaTrack = opts.track
+    expected = videoId
+    expectedDur = trackDuration || 0
+    startAt = w.start || 0
+    confirmed = false
+    userPaused = false
+    rerolls = 0
+    ytSkip.value = false
+    ytContent.value = false
+    ytManual.value = false
+    ytNeedsTap.value = false
+    ytVisible.value = true
+    adSince = 0
+    ytAd.value = false
+    if (w.hadAd || A().extAd) setAd(true)
+    sendSession(A())
+    startMonitor()
+    try { A().player.mute(); A().player.playVideo() } catch {}
+    checkTap(A().player, videoId)
     return
   }
   const request = ++loadId

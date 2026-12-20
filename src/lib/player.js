@@ -200,7 +200,7 @@ async function load(start = 0, bypassAudio = false) {
   listenedTrack = t
   // Titre suivant déjà prêt dans le lecteur relais : on ne coupe pas l'ancien, le relais prend la main en fondu.
   const pre = t && !bypassAudio && !localId(t) && goesToYt(t) && yt.knownVideo(t)
-  stopAll(!!pre && yt.warmState(pre) === 'ready')
+  stopAll(!!pre && !!yt.warmState(pre) && yt.warmState(pre) !== 'failed')
   curGaps.value = []
   curVideo.value = null
   if (!t) { stale = false; return }
@@ -478,7 +478,8 @@ function goesToYt(t) {
 }
 
 // « Suivant » alors que le titre suivant prépare encore sa pub : on ne change pas tout de suite.
-// Le titre en cours continue, et le suivant démarre dès qu'il est prêt (20 s au plus).
+// Le titre en cours continue, et le suivant démarre dès que sa pub est finie. Si le titre en cours
+// se termine avant, le relais est repris tel quel (sa pub continue sans recommencer).
 let waitFor = null
 let waitTm = null
 function pollWait() {
@@ -486,7 +487,7 @@ function pollWait() {
   waitTm = setTimeout(() => {
     const w = waitFor
     if (!w) return
-    if (yt.warmState(w.id) === 'loading' && Date.now() - w.since < 20000 && playing.value) { pollWait(); return }
+    if (yt.warmState(w.id) === 'loading' && playing.value && queue.value[w.i]) { pollWait(); return }
     waitFor = null
     startTrack(w.i, false, current.value, true)
   }, 250)
@@ -814,7 +815,7 @@ export async function initPlayer() {
 }
 
 // En développement seulement : état lisible depuis la console pour les tests.
-if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next }
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack }
 
 // ---------- Préparation du titre suivant ----------
 // Pendant qu'un titre joue, le suivant charge sa vidéo dans un lecteur caché : sa pub passe en
