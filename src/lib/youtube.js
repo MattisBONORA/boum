@@ -833,6 +833,18 @@ export async function sharedFind(t) {
   return sh.yt
 }
 
+// Annule le dernier « Mauvaise version » : la vidéo écartée redevient celle du titre (pour la famille aussi).
+export function undoBadVersion(t) {
+  const s = tracks.value[t.id] || t
+  const bad = String(s.ytBad || '').split(',').filter(Boolean)
+  const back = bad.pop()
+  if (!back) return null
+  const alts = [...new Set([knownVideo(t), ...String(s.ytAlt || '').split(',')].filter((x) => x && x !== '-' && x !== back))].join(',')
+  remember(t, { yt: back, ytv: MATCH_V, ytPick: undefined, ytBad: bad.join(',') || undefined, ytAlt: alts || undefined })
+  shareVideo(t.id, { yt: back, ytAlt: alts })
+  return back
+}
+
 // « Mauvaise version » : la vidéo en cours est écartée pour ce titre, on passe à la suivante gardée
 // lors de la recherche. Rend son id, ou null s'il n'y en a plus (il faut alors choisir à la main).
 export function reportBadVersion(t) {
