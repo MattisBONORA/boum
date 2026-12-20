@@ -1,6 +1,6 @@
 import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
 import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks } from '../lib/store.js'
-import { playNow } from '../lib/player.js'
+import { playNow, current } from '../lib/player.js'
 import { href } from '../lib/router.js'
 import { greeting } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
@@ -89,7 +89,9 @@ export function Home() {
   const chart = useAsync(() => deezer.chart(0), [])
   const rel = useAsync(() => deezer.releases(), [])
   const au = useAsync(() => audius.trending(), [])
-  const recent = recentTracks.value
+  // Le titre en cours n’est compté dans les écoutes qu’au changement de titre : on le montre déjà en tête.
+  const now = current.value
+  const recent = now ? [now, ...recentTracks.value.filter((t) => t.id !== now.id)].slice(0, 30) : recentTracks.value
   const fresh = !libraryTracks.value.length && !plays.value.length
   return (
     <div class="view">

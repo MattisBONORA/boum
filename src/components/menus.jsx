@@ -4,7 +4,7 @@ import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast } from './toast.js'
 import { go, href } from '../lib/router.js'
 import { playNext, addToQueue, playList, removeFromQueue, current, replay } from '../lib/player.js'
-import { ytExtVer, ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion } from '../lib/youtube.js'
+import { ytExtVer, ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
   removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists, tracks, canDeleteShared
@@ -62,6 +62,7 @@ export function openTrackMenu(e, t, ctx = {}) {
     t.artistId && !t.artistId.startsWith('lib:') && { icon: 'user', label: 'Aller à l’artiste', run: () => go('artist/' + t.artistId) },
     { icon: 'arrow-square-out', label: 'Ouvrir dans…', run: () => openSheet('openIn', { track: t }) },
     !['local', 'audius', 'youtube', 'jamendo', 'archive'].includes(t.src) && { icon: 'warning', label: 'Mauvaise version (remix, live…)', run: () => reportBad(t) },
+    String((tracks.value[t.id] || t).ytBad || '') && { icon: 'arrow-u-up-left', label: 'Annuler « Mauvaise version »', run: () => { undoBadVersion(t); toast('Version d’origine remise', { icon: 'check-circle-fill' }); if (current.value?.id === t.id) replay() } },
     !['local', 'audius', 'youtube', 'jamendo', 'archive'].includes(t.src) && { icon: 'youtube-logo', label: 'Changer de version…', run: () => openSheet('ytPick', { track: t }) },
     isFamilyMember() && people.value.length > 1 && { icon: 'paper-plane-tilt', label: 'Envoyer à quelqu’un de la famille', run: () => openSheet('sendTo', { track: t }) },
     { icon: 'share-network', label: 'Partager', run: () => shareTrack(t) }
