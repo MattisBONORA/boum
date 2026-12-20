@@ -1,13 +1,13 @@
 import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
 import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks } from '../lib/store.js'
 import { playNow } from '../lib/player.js'
-import { href, go } from '../lib/router.js'
+import { href } from '../lib/router.js'
 import { greeting } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import { pickFiles } from './Library.jsx'
 import { openSheet, openTrackMenu } from '../components/menus.jsx'
-import { inbox, dismissInbox, isFamilyMember } from '../lib/sync.js'
+import { inbox, dismissInbox } from '../lib/sync.js'
 
 function topArtistId() {
   const count = new Map()
@@ -18,21 +18,6 @@ function topArtistId() {
   let best = null, n = 0
   for (const [k, v] of count) if (v > n) { best = k; n = v }
   return best
-}
-
-function RecapBanner() {
-  const now = new Date()
-  const year = now.getMonth() >= 10 ? now.getFullYear() : now.getFullYear() - 1
-  const isSeason = now.getMonth() === 11 || now.getMonth() === 0
-  return (
-    <div class="home-hero recap-banner" onClick={() => go(isSeason ? 'recap' : 'stats')}>
-      <div class="big-year">{year}</div>
-      <div class="eyebrow">{isSeason ? 'C’est l’heure du bilan' : 'Tes statistiques'}</div>
-      <h2>{isSeason ? `Ton Récap ${year} est prêt.` : 'Ce que tu écoutes vraiment.'}</h2>
-      <p>{isSeason ? 'Tes artistes, tes titres, tes heures d’écoute et ta personnalité musicale.' : 'Top artistes, top titres, heures d’écoute, mois par mois.'}</p>
-      <div class="row"><span class="btn btn-white btn-sm"><Icon name="confetti-fill" size={16} />{isSeason ? 'Voir mon Récap' : 'Voir mes stats'}</span></div>
-    </div>
-  )
 }
 
 function Welcome() {
@@ -110,8 +95,7 @@ export function Home() {
     <div class="view">
       <PageTitle right={<a class="home-avatar" href="#" onClick={(e) => { e.preventDefault(); openSheet('profiles') }} aria-label="Profils et réglages"><Icon name="user-circle" size={22} /></a>}>{greeting()}</PageTitle>
       <FromFamily />
-      {fresh ? <Welcome /> : <RecapBanner />}
-      {isFamilyMember() && <a class="fam-recap-link" href={href('famille')}><Icon name="users" size={20} /><span><b>Récap de la famille</b><span class="dim small">Qui écoute quoi, vos titres en commun</span></span><Icon name="caret-right" size={16} class="dim2" /></a>}
+      {fresh && <Welcome />}
       {!fresh && <Quick />}
 
       {recent.length > 0 && (
