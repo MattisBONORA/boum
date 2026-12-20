@@ -116,12 +116,23 @@ addEventListener('message', (e) => {
   }
   if (d.type === 'start') {
     sl.extAd = true
-    if (sl.warm) { sl.warm.hadAd = true; sl.warm.ok = 0 }
+    const w = sl.warm
+    if (w && !w.direct) {
+      w.hadAd = true
+      w.ok = 0
+      w.lastMove = Date.now()
+      if (w.state === 'ready') {
+        w.state = 'loading'
+        w.since = w.lastMove
+        setWarmSig()
+        w.burst?.()
+      }
+    }
   }
   if (d.type === 'end') {
     sl.extAd = false
     sl.extEndAt = Date.now()
-    if (sl.warm) { sl.warm.prev = null; sl.warm.ok = 0; sl.warm.burst?.() }
+    if (sl.warm) { sl.warm.prev = null; sl.warm.ok = 0; sl.warm.lastMove = Date.now(); sl.warm.burst?.() }
     else if (sl === A() && expected && !userPaused) {
       prevA = null
       okTicks = 0
@@ -157,8 +168,11 @@ const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm
 // Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon (pour le suivant) le moins utile.
 function relayFor(role) {
   const rs = relays()
-  return rs.find((s) => s.warm?.role === role) || rs.find((s) => !s.warm || s.warm.state === 'failed') ||
-    (role === 'next' || rs.length === 1 ? rs.find((s) => s.warm?.role !== 'next') || rs[0] : null)
+  if (rs.length === 1) return rs[0]
+  // Sur ordinateur, même si les deux lecteurs sont occupés, le survol
+  // ne réutilise jamais le lecteur réservé au prochain morceau.
+  return rs.find(s => s.warm?.role === role) || rs.find(s => !s.warm) ||
+    rs.find(s => s.warm.role !== 'next') || null
 }
 function markFrames() { slots.forEach((s) => s.frame?.classList.toggle('relay', s !== A())) }
 const P = () => A().player
@@ -288,6 +302,17 @@ function ensurePlayer(sl, videoId) {
   }).finally(() => clearTimeout(timeout))
   sl.readyP = request
   return request
+}
+
+// L’iframe peut avoir déjà chargé la bonne vidéo à sa création. Dans ce
+// cas, lancer la lecture sans recommencer le chargement ni sa coupure.
+function startMutedVideo(p, videoId, startSeconds) {
+  p.mute()
+  if (!startSeconds && p.getPlayerState?.() === 5 && p.getVideoData?.()?.video_id === videoId) {
+    p.playVideo()
+  } else {
+    p.loadVideoById({ videoId, startSeconds })
+  }
 }
 
 export function on(h) { handlers = h }
@@ -443,7 +468,7 @@ function confirmContent(x) {
 // habituel pour les pubs, les attentes et les vidéos déjà en lecture.
 function sampleStartup(sl, request) {
   const read = () => {
-    if (request !== loadId || sl !== A() || !expected || confirmed || userPaused ||
+    if (request !== loadId || sl !== A() || !expected || (confirmed && !ytAd.value) || userPaused ||
         sl.extAd || (ytAd.value && !(sl.extEndAt >= adSince)) || (import.meta.env.DEV && window.__boumAdHold)) return
     try {
       const x = sample(sl.player, expected, expectedDur, prevA)
@@ -531,7 +556,12 @@ if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => cur, st: () => ({
 // Le relais charge la vidéo sans le son, laisse passer sa pub (le passe-pubs l'avance s'il est là),
 // puis s'arrête au début du morceau : « prêt ». Au changement de titre, il prend la main en fondu.
 const WARM_MAX = 45000
-export function warmStalled(id) {
+export function warmAdFailed(id) {
+  const w = warmOf(id)?.warm
+  return w?.state === 'failed' && w.hadAd
+}
+
+function warmStalled(id) {
   const w = warmOf(id)?.warm
   return !!w && w.state === 'loading' && Date.now() - w.lastMove > (w.hadAd ? 5000 : 1600)
 }
@@ -576,8 +606,14 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
   const has = warmOf(id)
   if (has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < 30000) return
   if (has && has.warm.state !== 'failed') {
-    // Déjà préparé par un relais : il prend ce rôle (l'autre relais garde le sien).
-    if (has.warm.role !== role) { const other = relays().find((s) => s !== has && s.warm?.role === role); if (other) other.warm.role = has.warm.role; has.warm.role = role; setWarmSig() }
+    // Survoler le suivant (ou une autre ligne de la même vidéo) le laisse
+    // prioritaire. Si la file change, réutiliser le titre déjà chargé.
+    if (role === 'next' && has.warm.role !== 'next') {
+      const other = relays().find(s => s !== has && s.warm?.role === 'next')
+      if (other) other.warm.role = 'hover'
+      has.warm.role = 'next'
+      setWarmSig()
+    }
     return
   }
   const sl = relayFor(role)
@@ -609,7 +645,10 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
     logDiag(x, w.role === 'hover' ? 'H' : 'R')
     if (x.sig.length || sl.extAd) { w.ok = 0; w.hadAd = true }
     else if (x.st === 1 && x.vid === id && x.d && x.moved) {
-      if (++w.ok >= 2) { finishWarm(sl, w); return }
+      // Après la fin signalée par le script, deux mesures du bon morceau
+      // suffisent. Sans signal, conserver la double vérification.
+      const ended = w.hadAd && sl.extEndAt >= w.since
+      if (++w.ok >= (ended ? 1 : 2)) { finishWarm(sl, w); return }
     }
     if ([2, 5, -1].includes(x.st) && now - (w.nudge || w.since) > 900) {
       w.nudge = now
@@ -619,7 +658,7 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
   }
   w.burst = () => { w.began = Date.now(); schedule(0) }
   w.started = true
-  try { p.mute(); p.loadVideoById({ videoId: id, startSeconds: start }) }
+  try { startMutedVideo(p, id, start) }
   catch { failWarm(sl, w); return }
   askForAudio(sl)
   w.burst()
@@ -798,9 +837,8 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
   ytNeedsTap.value = false
   ytVisible.value = true
   // Muet au départ : si une pub passe avant qu'on la repère, on ne l'entend pas.
-  try { p.mute() } catch {}
   startMonitor()
-  try { p.loadVideoById({ videoId, startSeconds: start }) }
+  try { startMutedVideo(p, videoId, start) }
   catch { if (request === loadId) handlers.error?.(5); return }
   askForAudio(A())
   checkTap(p, videoId)

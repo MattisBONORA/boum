@@ -30,7 +30,7 @@ npm run build    # génère dist/ (site statique)
 
 ## Écouter sur téléphone
 
-Ouvre [Boum test](https://mattisbonora.github.io/boum/test/) dans ton navigateur. Dans **Réglages → Lecture → Passe-pubs mobile → Guide**, ouvre le [script 1.9](https://mattisbonora.github.io/boum/test/boum.user.js). Si tu as déjà le script, remplace l’ancienne version puis recharge Boum.
+Ouvre [Boum test](https://mattisbonora.github.io/boum/test/) dans ton navigateur. Dans **Réglages → Lecture → Passe-pubs mobile → Guide**, ouvre le [script 1.10](https://mattisbonora.github.io/boum/test/boum.user.js). Si tu as déjà le script, remplace l’ancienne version puis recharge Boum.
 
 - Sur iPhone ou iPad, active [Userscripts](https://apps.apple.com/app/id1463298887) dans Safari. Ouvre le script puis confirme son installation dans le menu Userscripts. Si Safari télécharge le fichier, place-le dans le dossier indiqué par Userscripts.
 - Sur Android, installe [Tampermonkey pour Firefox](https://addons.mozilla.org/android/addon/tampermonkey/) puis ouvre le script dans Firefox. Chrome Android ne charge pas l’extension de bureau.

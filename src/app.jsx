@@ -34,7 +34,7 @@ import { APP_NAME } from './config.js'
 import { Home } from './views/Home.jsx'
 import { Search } from './views/Search.jsx'
 import { Library } from './views/Library.jsx'
-import { Album, Playlist, Liked, ExportSheet } from './views/Collection.jsx'
+import { Album, Playlist, Liked, Mix, ExportSheet } from './views/Collection.jsx'
 import { Artist } from './views/Artist.jsx'
 import { Explore, Genre, Category, RadioPage } from './views/Explore.jsx'
 import { Settings } from './views/Settings.jsx'
@@ -53,7 +53,7 @@ registerSheet('exportPl', ExportSheet)
 registerSheet('profiles', ProfilesSheet)
 
 const VIEWS = {
-  home: Home, search: Search, library: Library, album: Album, playlist: Playlist, liked: Liked,
+  home: Home, mix: Mix, search: Search, library: Library, album: Album, playlist: Playlist, liked: Liked,
   artist: Artist, explore: Explore, genre: Genre, cat: Category, radio: RadioPage, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats, swipe: Swipe, famille: FamilyRecap
 }
 
@@ -88,7 +88,7 @@ function Sidebar() {
         <input class="input" name="q" type="search" placeholder="Rechercher" onFocus={() => r.name !== 'search' && go('search')} />
       </form>
       <div class="side-group">
-        <SideLink to="" icon="house-fill" label="Accueil" active={is('home')} />
+        <SideLink to="" icon="house-fill" label="Accueil" active={is('home') || is('mix')} />
         <SideLink to="explore" icon="squares-four-fill" label="Explorer" active={is('explore') || is('genre') || is('cat') || is('radio')} />
         <SideLink to="swipe" icon="cards-three-fill" label="Swipe" active={is('swipe')} />
         <SideLink to="blindtest" icon="lightning-fill" label="Blind test" active={is('blindtest')} />
@@ -131,9 +131,9 @@ function TabBar() {
     <nav class="tabbar">
       {tabs.map(([to, key, ic, label]) => {
         const on = n === key || (key === 'library' && libLike && n !== 'library' ? false : false) || (key === 'home' && (n === 'recap' || n === 'stats' || n === 'settings'))
-        const active = n === key || (key === 'home' && ['recap', 'stats', 'settings'].includes(n)) || (key === 'explore' && n === 'genre')
+        const active = n === key || (key === 'home' && ['recap', 'stats', 'settings', 'mix'].includes(n)) || (key === 'explore' && n === 'genre')
         return (
-          <a class={`tab ${active ? 'on' : ''}`} href={href(to)} onClick={(e) => { if (active) { e.preventDefault(); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) } }}>
+          <a class={`tab ${active ? 'on' : ''}`} href={href(to)} onClick={(e) => { if (active && n !== 'mix') { e.preventDefault(); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) } }}>
             <Icon name={active ? ic + '-fill' : ic} size={26} />
             <span>{label}</span>
           </a>

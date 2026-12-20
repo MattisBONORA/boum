@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from 'preact/hooks'
+import { effect, signal } from '@preact/signals'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
-import { fmtTime } from '../lib/util.js'
-import { current, playing, playNow, excerptOnly, hoverPrep, prepState } from '../lib/player.js'
+import { fmtTime, isHandheld } from '../lib/util.js'
+import { current, playing, playNow, excerptOnly, hoverPrep, hoverSearch, prepState } from '../lib/player.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
 import { toast } from './toast.js'
@@ -159,51 +160,56 @@ export function useLongPress(cb, ms = 480) {
   }
 }
 
-// Souris posée sur un titre : il commence à se préparer (ordinateur seulement) au bout de 1 s,
-// ou plus vite là où on vise un titre précis (file d'attente). Un petit anneau autour du curseur
-// apparaît au bout de 1 s s'il se prépare encore : il pulse pendant que sa pub passe, devient vert quand c'est prêt.
-let ring = null
-function ringEl() {
-  if (!ring) {
-    ring = document.createElement('div')
-    ring.className = 'prep-cursor'
-    document.body.appendChild(ring)
-    addEventListener('pointermove', (e) => { ring.style.left = e.clientX + 'px'; ring.style.top = e.clientY + 'px' }, { passive: true })
-  }
-  return ring
+// Une seconde sur la même ligne, y compris dans la file. Le curseur et
+// la pastille orange partagent le même état, sans minuterie de surveillance.
+export const orangeHover = signal(null)
+let ring, target, delay, hide, stopWatching
+function stopHover() {
+  clearTimeout(delay)
+  clearTimeout(hide)
+  stopWatching?.()
+  target = stopWatching = null
+  orangeHover.value = null
+  ring?.remove()
+  removeEventListener('pointermove', moveRing)
 }
-const ringShow = (c) => { ringEl().className = 'prep-cursor ' + (c || '') }
-let hTm = 0, hIv = 0
-const hStop = () => { clearTimeout(hTm); clearInterval(hIv); if (ring) ringShow('') }
-// Sans hook : utilisable aussi dans une liste (file d'attente, historique).
-export function hoverProps(t, prepMs = 1000) {
+function moveRing(e) {
+  if (!target?.isConnected || !target.contains(e.target)) return stopHover()
+  ring.style.left = e.clientX + 'px'
+  ring.style.top = e.clientY + 'px'
+}
+function startHover(e, t) {
+  if (e.pointerType !== 'mouse' || e.buttons || isHandheld()) return
+  stopHover()
+  target = e.currentTarget
+  ring ||= document.createElement('div')
+  moveRing(e)
+  addEventListener('pointermove', moveRing, { passive: true })
+  delay = setTimeout(() => {
+    if (!target?.isConnected || target.dataset.prepId !== t.id || document.hidden) return stopHover()
+    hoverPrep(t)
+    stopWatching = effect(() => {
+      const state = prepState(t)
+      const pending = state === 'loading' || hoverSearch.value === t.id
+      const ready = state === 'ready' || state === 'direct'
+      clearTimeout(hide)
+      orangeHover.value = pending ? t.id : null
+      if (!pending && !ready) { ring.remove(); return }
+      ring.className = 'prep-cursor on' + (ready ? ' ok' : '')
+      if (!ring.isConnected) document.body.appendChild(ring)
+      if (ready) hide = setTimeout(stopHover, 900)
+    })
+  }, 1000)
+}
+for (const event of ['blur', 'hashchange', 'pagehide', 'pointerdown']) addEventListener(event, stopHover)
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopHover() })
+export function hoverProps(t) {
+  if (!t?.src) return {}
   return {
-    onPointerEnter: (e) => {
-      if (e.pointerType !== 'mouse' || !t?.src) return
-      hStop()
-      const r = ringEl()
-      r.style.left = e.clientX + 'px'
-      r.style.top = e.clientY + 'px'
-      const at = Date.now()
-      hTm = setTimeout(() => {
-        hoverPrep(t)
-        hIv = setInterval(() => {
-          const age = Date.now() - at
-          if (age > 95000) return hStop()
-          if (age < 1000) return
-          const st = prepState(t)
-          if (st === 'loading') ringShow('on')
-          else if (st === 'ready') { ringShow('on ok'); clearInterval(hIv); hTm = setTimeout(() => ringShow(''), 900) }
-          else ringShow('')
-        }, 150)
-      }, prepMs)
-    },
-    onPointerLeave: hStop
+    'data-prep-id': t.id,
+    onPointerEnter: e => startHover(e, t),
+    onPointerLeave: e => { if (target === e.currentTarget) stopHover() }
   }
-}
-export function useHoverPrep(t, prepMs) {
-  useEffect(() => hStop, [])
-  return hoverProps(t, prepMs)
 }
 
 // Balayage d'une ligne (écran tactile) : vers la droite « Lire ensuite », vers la gauche « À la fin de la file ».
@@ -268,7 +274,7 @@ export function TrackRow({ track: t, list, index, num, ctx, showArt = true, show
   const lp = useLongPress((e) => openTrackMenu(e, t, { ...ctx, index }))
   // Clic : le titre passe juste après celui en cours, et démarre dès qu'il est prêt (sans pub).
   const onPlay = () => { if (ctx?.recent) recentTrack(t); playNow(t) }
-  const hover = useHoverPrep(t)
+  const hover = hoverProps(t)
   const sw = useSwipe(t, swipe)
   const liked = !!likes.value[t.id]
   const off = offline.value.has(t.id)
@@ -317,7 +323,7 @@ export function Card({ item, to, onPlay, sub, kind, wide, recent }) {
   const isTrack = !!item.src
   const lp = useLongPress((e) => (isTrack ? openTrackMenu(e, item) : openItemMenu(e, item, kind)))
   const tapPlays = isTrack && onPlay
-  const hover = useHoverPrep(isTrack ? item : null)
+  const hover = hoverProps(isTrack ? item : null)
   return (
     <a class={`card ${wide ? 'wide' : ''}`} href={tapPlays ? undefined : to} role={tapPlays ? 'button' : undefined} {...lp} {...hover}
       onClick={tapPlays ? (e) => { e.preventDefault(); onPlay() } : recent ? () => recentItem(item, kind) : undefined}>

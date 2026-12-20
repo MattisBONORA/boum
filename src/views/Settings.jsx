@@ -170,7 +170,7 @@ export function ExtRow() {
     return (
       <>
         <Row icon="puzzle-piece" color="#30d158" title="Passe-pubs mobile"
-          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${['1.5', '1.6', '1.7', '1.8'].includes(ytExtVer.value) ? 'Installe la version 1.9 avec le guide.' : ''}` : 'Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
+          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${['1.5', '1.6', '1.7', '1.8', '1.9'].includes(ytExtVer.value) ? 'Installe la version 1.10 avec le guide.' : ''}` : 'Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
           <button class={`btn btn-sm ${on ? 'ext-active' : 'btn-tinted'}`} aria-expanded={open}
             aria-label={on ? 'Actif · Passe-pubs mobile' : 'Guide du passe-pubs mobile'}
             onClick={() => { checkExtension(); setOpen(!open) }}>
@@ -195,7 +195,7 @@ export function ExtRow() {
           <div class="dim2">Reviens ici après la première lecture pour vérifier la détection.{!ios && ' Chrome sur Android ne prend pas en charge ce script.'}</div>
         </div>}
         <Row icon="picture-in-picture" color="#0a84ff" title="Écoute en arrière-plan"
-          hint="Laisse « Afficher le clip » désactivé. Avec le script 1.9, Boum essaie la piste audio quand elle est accessible. Dans le grand lecteur, « Arrière-plan » indique les options pour écouter écran verrouillé. La vidéo seule peut être suspendue par le téléphone." />
+          hint="Laisse « Afficher le clip » désactivé. Avec le script 1.10, Boum essaie la piste audio quand elle est accessible. Dans le grand lecteur, « Arrière-plan » indique les options pour écouter écran verrouillé. La vidéo seule peut être suspendue par le téléphone." />
       </>
     )
   }

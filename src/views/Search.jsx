@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Section, Shelf, Card, ArtistCard, TrackList, Icon, Artwork, useAsync, ErrorBox, Spinner, Segmented, Empty, Btn } from '../components/ui.jsx'
+import { Section, Shelf, Card, ArtistCard, TrackList, Icon, Artwork, useAsync, ErrorBox, Spinner, Segmented, Empty, Btn, hoverProps } from '../components/ui.jsx'
 import { route, href, go, replace } from '../lib/router.js'
 import { libraryTracks, playlistList, addToLibrary, upsertTrack } from '../lib/store.js'
 import { playNow } from '../lib/player.js'
@@ -66,7 +66,7 @@ function CatalogResults({ q, onYoutube }) {
       {top && (
         <Section title="Meilleur résultat">
           <div class="top-result">
-            <div class="top-card" onClick={() => top.kind === 'artist' ? go('artist/' + top.item.id) : playNow(data.tracks[0])}>
+            <div class="top-card" {...hoverProps(top.kind === 'track' ? top.item : null)} onClick={() => top.kind === 'artist' ? go('artist/' + top.item.id) : playNow(data.tracks[0])}>
               <Artwork src={top.kind === 'artist' ? top.item.picture : top.item.artwork} round={top.kind === 'artist'} />
               <div><h3 class="ellipsis">{top.item.name || top.item.title}</h3><div class="dim">{top.kind === 'artist' ? 'Artiste' : `Titre · ${top.item.artist}`}</div></div>
             </div>
@@ -174,7 +174,7 @@ function RecentItems() {
     <Section title="Recherches récentes" right={<button class="link-danger" onClick={clearRecent}>Effacer</button>}>
       <div class="recent-grid">
         {list.map((it) => (
-          <button class="recent-card" onClick={() => open(it)}>
+          <button class="recent-card" {...hoverProps(it.track)} onClick={() => open(it)}>
             <Artwork src={it.artwork} size={42} round={it.kind === 'artist'} icon={it.kind === 'artist' ? 'user' : undefined} />
             <span class="recent-txt">
               <span class="recent-title"><span class="ellipsis">{it.title}</span>{it.explicit && <span class="explicit">E</span>}</span>

@@ -22,6 +22,14 @@
 .quick-ic { width: 60px; height: 60px; display: grid; place-items: center; flex: none; color: #fff; }
 @media (max-width: 899px) { .quick-grid { grid-template-columns: 1fr 1fr; gap: 8px; } .quick { height: 54px; font-size: 13px; } .quick .art, .quick-ic { width: 54px; height: 54px; } }
 
+/* Le mix occupe une seule case, comme les autres raccourcis. */
+.quick.mix-quick { gap: 0; padding-right: 0; }
+.mix-quick button { background: linear-gradient(140deg, #ff9646, #eb3b64 66%, #bd3989); }
+.mix-quick button:hover { filter: brightness(1.12); }
+.mix-quick a { display: flex; flex: 1; align-self: stretch; justify-content: center; flex-direction: column; gap: 2px; padding: 0 10px; line-height: 1.15; }
+.mix-quick a:hover > :first-child { text-decoration: underline; }
+@media (max-width: 380px) { .mix-quick a { padding: 0 6px; } .mix-quick .quick-ic { width: 44px; } }
+
 .home-avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); }
 
 /* ---------- Recherche ---------- */

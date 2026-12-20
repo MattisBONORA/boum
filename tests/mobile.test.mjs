@@ -577,7 +577,7 @@ test('Le bouton Actif exige la réponse du script dans la bonne iframe et dispar
   assert.equal(await activeBtn.count(), 0)
   await page.evaluate(() => p.playList(list))
   await activeBtn.waitFor()
-  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.9')
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.10')
   await page.route('https://www.youtube.com/embed/empty', (route) => route.fulfill({ contentType: 'text/html', body: '<body></body>' }))
   await page.evaluate(() => new Promise(resolve => {
     const frame = active().frame
@@ -781,7 +781,9 @@ test('Le délai affiché inclut la préparation du titre que tu viens de choisir
     window.choiceAt = performance.now()
     p.playNow(list[4])
   })
-  await page.waitForFunction(() => p.playing.value && p.qi.value === 4)
+  await page.waitForFunction(() => p.playing.value && p.current.value.id === 'dz:4')
+  assert.deepEqual(await page.evaluate(() => p.upNext.value.map(t => t.id)),
+    ['dz:1', 'dz:2', 'dz:3', 'dz:5', 'dz:6', 'dz:7', 'dz:8'])
   const [total, preparation, elapsed] = await page.evaluate(() => [p.lastStart.value.full, yt.lastWarmMs.value, performance.now() - choiceAt])
   assert.ok(total >= preparation && total <= elapsed + 10, [total, preparation, elapsed].join(' / '))
 })
@@ -814,4 +816,147 @@ test('Sur ordinateur, le fondu ne coupe pas le lecteur réutilisé pour le suiva
   await page.waitForFunction(() => p.qi.value === 2 && p.playing.value && yt.ytContent.value)
   await page.waitForTimeout(500)
   assert.deepEqual(await page.evaluate(() => [active().id, active().st, __boumYt.slots.length, events]), ['video2', 1, 3, ['video0', 'video1', 'video2']])
+})
+
+test('Survol dans la file, une seconde synchronise anneau et pastille sans remplacer le suivant', async (t) => {
+  const page = await setup(t, true)
+  await page.evaluate(async () => {
+    const { mountQueue } = await import('/tests/hover-fixture.jsx')
+    const get = YT.Player.prototype.getVideoData
+    window.pub = true
+    YT.Player.prototype.getVideoData = function () {
+      return pub && this.id === 'video3' ? { video_id: 'coupure' } : get.call(this)
+    }
+    p.playList(list)
+    mountQueue()
+  })
+  await page.waitForFunction(() => p.nextReady.value)
+  const third = page.locator('.queue-main .qrow').nth(2)
+  await third.hover()
+  await page.waitForTimeout(430)
+  assert.equal(await page.locator('.prep-cursor.on, .prep-pill.wait').count(), 0)
+  assert.deepEqual(await page.evaluate(() => events), ['video0', 'video1'])
+  await third.locator('.prep-pill.wait').waitFor()
+  assert.equal(await page.locator('.prep-cursor.on:not(.ok)').count(), 1)
+  assert.deepEqual(await page.evaluate(() => yt.warmSig.value.map(x => [x.id, x.role, x.state])),
+    [['video1', 'next', 'ready'], ['video3', 'hover', 'loading']])
+  await page.mouse.move(900, 600)
+  await page.waitForFunction(() => !document.querySelector('.prep-cursor.on, .prep-pill.wait'))
+  await page.evaluate(() => { window.pub = false })
+  await page.waitForFunction(() => yt.warmState('video3') === 'ready')
+  await page.locator('.queue-main .qrow').nth(3).hover()
+  await page.waitForFunction(() => yt.warmState('video4') === 'ready')
+  assert.deepEqual(await page.evaluate(() => [yt.warmState('video1'), yt.warmState('video3'), events]), ['ready', null, ['video0', 'video1', 'video3', 'video4']])
+  await page.evaluate(() => p.next())
+  await page.waitForFunction(() => p.playing.value && active().id === 'video1')
+  assert.equal(await page.evaluate(() => events.filter(x => x === 'video1').length), 1)
+})
+
+test('Survol dans un album, une seule recherche pour un titre inconnu et aucune au passage rapide', async (t) => {
+  const page = await setup(t, true)
+  const queries = []
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const url = new URL(route.request().url())
+    const search = url.pathname.endsWith('/search')
+    if (search) queries.push(url.searchParams.get('q'))
+    return route.fulfill({ json: { items: [{
+      id: search ? { videoId: 'Chanson1234' } : 'Chanson1234',
+      snippet: { title: 'Titre 3', channelTitle: 'Boum - Topic' },
+      status: { embeddable: true }, contentDetails: { duration: 'PT3M20S' }
+    }] } })
+  })
+  await page.evaluate(async () => {
+    const { mountAlbum } = await import('/tests/hover-fixture.jsx')
+    store.addToLibrary(list.map((t, i) => ({ ...t, yt: undefined, album: 'Album', trackNo: i + 1 })))
+    mountAlbum()
+  })
+  await page.locator('.trow').nth(1).hover()
+  await page.waitForTimeout(330)
+  await page.locator('.trow').nth(3).hover()
+  await page.waitForFunction(() => yt.warmState('Chanson1234') === 'ready')
+  await page.locator('.trow').nth(3).click()
+  await page.waitForFunction(() => p.playing.value && p.current.value.id === 'dz:3')
+  assert.deepEqual(queries, ['Boum Titre 3'])
+  assert.deepEqual(await page.evaluate(() => [events, yt.ytQuota.value.s]), [['Chanson1234'], 1])
+})
+
+test('Mix du jour compact sur l’accueil, liste complète au clic sur son nom', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { mountMix } = await import('/tests/hover-fixture.jsx')
+    const { dailyMix } = await import('/src/lib/mix.js')
+    store.addToLibrary(list[0])
+    dailyMix.value = { day: new Date().toLocaleDateString('sv'), tracks: list }
+    mountMix()
+  })
+  const tile = page.locator('.mix-quick')
+  await tile.waitFor()
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert.ok((await tile.boundingBox()).height <= 60)
+    assert.equal(await page.getByText('Titre 3', { exact: true }).count(), 0)
+  }
+  await tile.locator('a').click()
+  await page.waitForSelector('.trow')
+  assert.equal(await page.locator('.trow').count(), 9)
+  assert.deepEqual(await page.evaluate(() => events), [])
+})
+
+test('Balayage, nouvelle pochette immédiate et ancien son maintenu pendant une coupure de plus de cinq secondes', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { mountPlayer } = await import('/tests/hover-fixture.jsx')
+    list.forEach((v, i) => { v.artwork = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><title>' + i + '</title></svg>') })
+    const get = YT.Player.prototype.getVideoData
+    window.pub = true
+    YT.Player.prototype.getVideoData = function () {
+      return pub && this.id !== 'video0' ? { video_id: 'coupure' } : get.call(this)
+    }
+    p.playList(list)
+    mountPlayer()
+    window.swipeLeft = (selector) => {
+      for (const [type, x] of [['touchstart', 210], ['touchend', 70]]) {
+        const e = new Event(type, { bubbles: true, cancelable: true })
+        const touches = [{ clientX: x, clientY: 72 }]
+        Object.assign(e, { touches: type === 'touchstart' ? touches : [], changedTouches: touches })
+        document.querySelector(selector).dispatchEvent(e)
+      }
+    }
+  })
+  await page.waitForFunction(() => p.playing.value && yt.warmState('video1') === 'loading')
+  await page.evaluate(() => swipeLeft('.mini'))
+  await page.waitForFunction(() => document.querySelector('.mini-title').textContent === 'Titre 1')
+  await page.evaluate(() => { p.nowOpen.value = true })
+  await page.waitForSelector('.np.open .np-art img')
+  await page.evaluate(() => swipeLeft('.np-art'))
+  await page.waitForFunction(() => document.querySelector('.np-title').textContent === 'Titre 2')
+  assert.deepEqual(await page.evaluate(() => ['.mini', '.np-art', '.tb-lcd'].map(s =>
+    document.querySelector(s + ' img').getAttribute('src') === list[2].artwork)), [true, true, true])
+  await page.waitForTimeout(5400)
+  assert.deepEqual(await page.evaluate(() => [p.qi.value, p.playing.value, p.displayedTrack.value.id, active().id, active().st, active().muted, previews]),
+    [0, true, 'dz:2', 'video0', 1, false, 0])
+  await page.evaluate(() => { window.pub = false })
+  await page.waitForFunction(() => p.qi.value === 2 && p.playing.value && yt.ytContent.value)
+  assert.deepEqual(await page.evaluate(() => [p.pendingTrack.value, active().id, events.filter(id => id === 'video2').length, previews]),
+    [null, 'video2', 1, 0])
+})
+
+test('Une vidéo déjà chargée par le lecteur démarre sans relancer sa préparation', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const Player = YT.Player
+    YT.Player = class extends Player {
+      constructor(node, options) {
+        super(node, options)
+        this.id = options.videoId
+        this.t = 0
+        this.st = 5
+      }
+    }
+    p.playList(list.slice(0, 2))
+  })
+  await page.waitForFunction(() => p.playing.value && p.nextReady.value)
+  await page.evaluate(() => p.next())
+  await page.waitForFunction(() => p.playing.value && active().id === 'video1')
+  assert.deepEqual(await page.evaluate(() => [events, previews, active().muted]), [[], 0, false])
 })

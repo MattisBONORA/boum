@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Icon, Artwork, Spinner } from '../../components/ui.jsx'
+import { Icon, Artwork, Spinner, hoverProps } from '../../components/ui.jsx'
 import { openRooms, watchRoom, watchPlayers, updateRoom, joinRoom, leaveRoom, answerRoom, myUid, isFamilyMember } from '../../lib/sync.js'
 import { saveBlindTest, slim, likes, toggleLike } from '../../lib/store.js'
 import { playNow } from '../../lib/player.js'
@@ -213,7 +213,7 @@ export function FamilyGame({ code, clip, onQuit }) {
               const ok = mine?.answers?.[i]?.ok
               const liked = !!likes.value[x.t.id]
               return (
-                <div class="bt-hist-row" onClick={() => playNow(x.t)} role="button">
+                <div class="bt-hist-row" {...hoverProps(x.t)} onClick={() => playNow(x.t)} role="button">
                   <Artwork src={x.t.artwork} size={46} />
                   <span class="bt-hist-txt"><span class="ellipsis">{x.t.title}</span><span class="ellipsis dim">{x.t.artist}</span></span>
                   <Icon name={ok ? 'check-circle-fill' : 'x-circle-fill'} size={20} class={ok ? 'bt-ok' : 'bt-ko'} />

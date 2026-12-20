@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Icon, Artwork } from '../components/ui.jsx'
+import { Icon, Artwork, hoverProps } from '../components/ui.jsx'
 import { openTrackMenu } from '../components/menus.jsx'
 import { toast } from '../components/toast.js'
 import { playNow, pause, playing, nowOpen, volume } from '../lib/player.js'
@@ -301,7 +301,7 @@ export function Swipe() {
                 <button class="sw-btn" onClick={(e) => openTrackMenu(e, t)}>
                   <Icon name="plus" size={24} /><span>Ajouter</span>
                 </button>
-                <button class="sw-btn main" onClick={() => full(t)}>
+                <button class="sw-btn main" {...hoverProps(t)} onClick={() => full(t)}>
                   <Icon name="play-fill" size={22} /><span>Écouter en entier</span>
                 </button>
               </div>

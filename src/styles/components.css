@@ -248,7 +248,7 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 
 /* Anneau autour du curseur : préparation au survol (il pulse d'environ 1 mm) */
 .prep-cursor { position: fixed; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; z-index: 500; opacity: 0; transition: opacity .2s, border-color .2s; }
-.prep-cursor.on { opacity: .9; animation: prepPulse 1s ease-in-out infinite; }
+.prep-cursor.on { border-color: #ff9f0a; opacity: .9; animation: prepPulse 1s ease-in-out infinite; }
 .prep-cursor.ok { border-color: #30d158; animation: none; transform: scale(1.1); }
 @keyframes prepPulse { 0%, 100% { transform: scale(.85); } 50% { transform: scale(1.1); } }
 @media (hover: none) { .prep-cursor { display: none; } }
@@ -261,14 +261,3 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 .trow-sw.l { left: 100%; justify-content: flex-end; }
 .trow-sw.r.armed { background: var(--accent); }
 .trow-sw.l.armed { background: #5e5ce6; }
-
-/* Mix du jour */
-.mix-card { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; }
-.mix-cover { position: relative; flex: none; width: 132px; height: 132px; padding: 0; border: 0; border-radius: var(--r); overflow: hidden; cursor: pointer; background: var(--grad); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); }
-.mix-mosaic { display: grid; grid-template-columns: 1fr 1fr; width: 100%; height: 100%; }
-.mix-mosaic .art { border-radius: 0; width: 100%; height: 100%; }
-.mix-badge { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 5px 6px; border-radius: 9px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.mix-info { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.mix-day { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); }
-.mix-names { font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mix-info .row { margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; }

@@ -256,3 +256,5 @@
 .qrow.shifting { transition: transform .15s ease; }
 .qrow.dragging { position: relative; z-index: 3; background: rgba(60,60,64,.96); box-shadow: 0 8px 24px rgba(0,0,0,.45); cursor: grabbing; }
 @media (hover: hover) { .qrow:hover .trow-more { opacity: 1; } }
+
+.mini, .np-art { touch-action: pan-y pinch-zoom; }

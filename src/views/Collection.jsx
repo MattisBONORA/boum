@@ -1,4 +1,4 @@
-import { Artwork, Mosaic, Btn, IconBtn, Icon, TrackList, Section, Shelf, Card, useAsync, ErrorBox, Loading, Empty, BackBar } from '../components/ui.jsx'
+import { Artwork, Mosaic, Btn, IconBtn, Icon, TrackList, TrackRow, hoverProps, Section, Shelf, Card, useAsync, ErrorBox, Loading, Empty, BackBar } from '../components/ui.jsx'
 import { route, href, go } from '../lib/router.js'
 import { playList, playNow } from '../lib/player.js'
 import { useState, useEffect, useRef } from 'preact/hooks'
@@ -11,7 +11,7 @@ import { openSheet, confirmDeletePlaylist, menu } from '../components/menus.jsx'
 import { downloadMany, canDownload } from '../lib/downloads.js'
 import { toast } from '../components/toast.js'
 import { isFamilyMember, user, family } from '../lib/sync.js'
-import { TrackRow } from '../components/ui.jsx'
+import { loadMix } from '../lib/mix.js'
 const myName = () => famMe().name || (user.value?.email || '').split('@')[0]
 
 export function CollHeader({ kind, title, art, artTracks, artist, artistId, meta, desc, list, actions = [], extra }) {
@@ -43,6 +43,22 @@ function exportPlaylist(name, list) {
   const csv = 'Title,Artist,Album\n' + list.map((t) => [t.title, t.artist, t.album || ''].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n')
   const txt = list.map((t) => `${t.artist} - ${t.title}`).join('\n')
   openSheet('exportPl', { name, csv, txt })
+}
+
+export function Mix() {
+  const { data, loading, error, reload } = useAsync(() => loadMix(), [])
+  const list = data?.tracks || []
+  return (
+    <div class="view">
+      <BackBar />
+      {loading ? <Loading /> : error ? <ErrorBox error={error} retry={reload} /> : !list.length ?
+        <Empty title="Ton mix du jour arrive bientôt" text="Écoute quelques titres pour personnaliser ton mix." /> :
+        <>
+          <CollHeader kind="Pour toi" title="Mix du jour" meta="Renouvelé chaque matin" list={list} />
+          <TrackList tracks={list} />
+        </>}
+    </div>
+  )
 }
 
 // ---------- Album ----------
@@ -137,7 +153,7 @@ export function Playlist() {
 function AddRow({ t, inList, onAdd }) {
   return (
     <div class="add-row">
-      <div class="add-main" onClick={() => playNow(t)} role="button">
+      <div class="add-main" {...hoverProps(t)} onClick={() => playNow(t)} role="button">
         <Artwork src={t.artwork} size={44} />
         <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
       </div>

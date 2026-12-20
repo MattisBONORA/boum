@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { PageTitle, Icon, Artwork, Spinner } from '../components/ui.jsx'
+import { PageTitle, Icon, Artwork, Spinner, hoverProps } from '../components/ui.jsx'
 import { bt, saveBlindTest, playlistList, playlistTracks, likes, toggleLike } from '../lib/store.js'
 import { pause, playList, playNow } from '../lib/player.js'
 import { route, go } from '../lib/router.js'
@@ -205,7 +205,7 @@ function Results({ result, onReplay, onThemes, onHome }) {
             {result.history.map((h, i) => {
               const liked = !!likes.value[h.track.id]
               return (
-                <div class="bt-hist-row" onClick={() => playNow(h.track)} role="button">
+                <div class="bt-hist-row" {...hoverProps(h.track)} onClick={() => playNow(h.track)} role="button">
                   <Artwork src={h.track.artwork} size={46} />
                   <span class="bt-hist-txt"><span class="ellipsis">{h.track.title}</span><span class="ellipsis dim">{h.track.artist}{party && h.by != null ? ` · ${result.players[h.by].name}` : ''}</span></span>
                   <Icon name={h.ok ? 'check-circle-fill' : 'x-circle-fill'} size={20} class={h.ok ? 'bt-ok' : 'bt-ko'} />

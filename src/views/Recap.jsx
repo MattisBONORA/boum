@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { createPortal } from 'preact/compat'
-import { Icon, Artwork, PageTitle, Segmented, Empty, BackBar, Section, Btn } from '../components/ui.jsx'
+import { Icon, Artwork, PageTitle, Segmented, Empty, BackBar, Section, Btn, hoverProps } from '../components/ui.jsx'
 import { plays, tracks, bt } from '../lib/store.js'
 import { playNow } from '../lib/player.js'
 import { route, href, go } from '../lib/router.js'
@@ -145,7 +145,7 @@ export function Stats() {
             <Section title="Top titres">
               <div class="st-list">
                 {topT.map((x, i) => (
-                  <button class="st-track" onClick={() => playNow(x.track)}>
+                  <button class="st-track" {...hoverProps(x.track)} onClick={() => playNow(x.track)}>
                     <span class="st-n">{i + 1}</span>
                     <Artwork src={x.track.artwork} size={48} />
                     <div class="st-main"><div class="st-row-t ellipsis">{x.track.title}</div><div class="st-row-s ellipsis">{x.track.artist}</div></div>

@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { render } from 'preact'
 import { signal } from '@preact/signals'
-import { Icon, IconBtn, Artwork, Bars, hoverProps } from './ui.jsx'
+import { Icon, IconBtn, Artwork, Bars, hoverProps, orangeHover } from './ui.jsx'
 import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
-  current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, nextReady,
+  current, displayedTrack, pendingTrack, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, nextReady,
   heardNow,
   toggle, playNow, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
@@ -23,8 +23,8 @@ export const sidePanel = signal(null) // ordinateur : 'queue' | 'lyrics' | null 
 export function Scrub({ thin, class: cls = '' }) {
   const ref = useRef()
   const [drag, setDrag] = useState(null)
-  const d = dur.value || 0
-  const v = drag ?? pos.value
+  const d = pendingTrack.value ? 0 : dur.value || 0
+  const v = pendingTrack.value ? 0 : drag ?? pos.value
   const pct = d ? Math.min(100, (v / d) * 100) : 0
   const at = (e) => {
     const r = ref.current.getBoundingClientRect()
@@ -68,6 +68,7 @@ export function SoundPrompt() {
 }
 
 function ModePill() {
+  if (pendingTrack.value) return <span class="mode-pill" role="status">En préparation…</span>
   if (loading.value) return <span class="mode-pill">Chargement…</span>
   if (!mode.value) return null
   if (mode.value === 'preview' && quotaOutNow() && current.value && excerptOnly(current.value)) {
@@ -110,7 +111,7 @@ function PlayBtn({ size = 28, cls = '' }) {
 
 // ---------- Ordinateur : barre de lecture en haut ----------
 export function TopBar() {
-  const t = current.value
+  const t = displayedTrack.value
   return (
     <header class="topbar">
       <div class="tb-controls">
@@ -159,16 +160,40 @@ export function SidePanel() {
 }
 
 // ---------- Mobile : mini-lecteur ----------
+// Réserver le geste horizontal au bandeau et à la pochette. Les commandes,
+// la barre de progression et le défilement de la file gardent leurs gestes.
+function useTrackSwipe() {
+  const start = useRef(null)
+  return {
+    onTouchStart(e) {
+      start.current = e.touches.length === 1 && !e.target.closest('button') ? e.touches[0] : null
+    },
+    onTouchCancel() { start.current = null },
+    onTouchEnd(e) {
+      const first = start.current
+      start.current = null
+      if (!first || !e.changedTouches.length) return
+      const dx = e.changedTouches[0].clientX - first.clientX
+      const dy = e.changedTouches[0].clientY - first.clientY
+      if (Math.abs(dx) < 55 || Math.abs(dx) < 1.5 * Math.abs(dy)) return
+      if (e.cancelable) e.preventDefault()
+      if (dx < 0) next()
+      else prev()
+    }
+  }
+}
+
 export function MiniPlayer() {
-  const t = current.value
+  const swipe = useTrackSwipe()
+  const t = displayedTrack.value
   if (!t) return null
-  const pct = dur.value ? (pos.value / dur.value) * 100 : 0
+  const pct = !pendingTrack.value && dur.value ? (pos.value / dur.value) * 100 : 0
   return (
-    <div class="mini" onClick={() => (nowOpen.value = true)}>
+    <div class="mini" {...swipe} onClick={() => (nowOpen.value = true)}>
       <Artwork src={t.artwork} />
       <div class="mini-txt">
-        <div class="mini-title ellipsis">{mode.value === 'preview' && <span class="x30">30 s</span>}{t.title}</div>
-        <div class="mini-sub ellipsis">{t.artist}</div>
+        <div class="mini-title ellipsis">{!pendingTrack.value && mode.value === 'preview' && <span class="x30">30 s</span>}{t.title}</div>
+        <div class="mini-sub ellipsis">{pendingTrack.value && 'En préparation… · '}{t.artist}</div>
       </div>
       <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex' }}>
         <PlayBtn size={26} />
@@ -268,8 +293,8 @@ export async function openMiniPlayer() {
   pipWin.addEventListener('pagehide', () => { render(null, root); pipWin = null })
 }
 function MiniPip() {
-  const t = current.value
-  const pct = dur.value ? (pos.value / dur.value) * 100 : 0
+  const t = displayedTrack.value
+  const pct = !pendingTrack.value && dur.value ? (pos.value / dur.value) * 100 : 0
   if (!t) return <div class="pip"><span class="dim">Rien en cours</span></div>
   return (
     <div class="pip">
@@ -426,7 +451,7 @@ function QueueHistory() {
     <div class="queue-history">
       <div class="queue-head"><span>Historique</span></div>
       {out.map((t) => (
-        <div class="qrow qprev" {...hoverProps(t, 250)} onClick={() => playNow(t)} onContextMenu={(e) => openTrackMenu(e, t)}>
+        <div class="qrow qprev" {...hoverProps(t)} onClick={() => playNow(t)} onContextMenu={(e) => openTrackMenu(e, t)}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
           <button class="trow-more" aria-label="Plus d’options" onClick={(e) => { e.stopPropagation(); openTrackMenu(e, t) }}><Icon name="dots-three-bold" size={18} /></button>
@@ -434,6 +459,14 @@ function QueueHistory() {
       ))}
     </div>
   )
+}
+
+function QueuePrep({ track, first }) {
+  const state = prepState(track)
+  if (state === 'ready') return <span class="prep-pill ok" title="Ce titre est prêt à démarrer">Prêt · sans pub</span>
+  if (state === 'direct' && first) return <span class="prep-pill ok" title="Audio complet disponible">Prêt · direct</span>
+  if (state === 'loading' && orangeHover.value === track.id) return <span class="prep-pill wait" title="Préparation en sourdine">Pub en cours</span>
+  return null
 }
 
 function Queue() {
@@ -468,12 +501,10 @@ function Queue() {
       <div class="queue-head"><span>À suivre</span>{list.length > 0 && <button class="btn-plain btn btn-sm" onClick={clearUpNext}>Effacer</button>}</div>
       {!list.length && <p class="dim queue-empty">{settings.value.autoplay && !audioOnly.value ? 'La lecture automatique enchaînera avec des titres similaires.' : 'Rien à suivre.'}</p>}
       {list.map((t, i) => (
-        <div class={(audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow") + dg.cls(i)} style={dg.style(i)} {...hoverProps(t, 250)} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
+        <div class={(audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow") + dg.cls(i)} style={dg.style(i)} {...hoverProps(t)} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
-          {prepState(t) === 'ready' && <span class="prep-pill ok" title="Sa pub est déjà passée : il démarrera tout de suite">Prêt · sans pub</span>}
-          {prepState(t) === 'direct' && i === 0 && <span class="prep-pill ok" title="Fichier complet sans YouTube : il démarre tout de suite">Prêt · direct</span>}
-          {prepState(t) === 'loading' && <span class="prep-pill wait" title="Sa pub passe en coulisses, sans le son">Pub en cours</span>}
+          <QueuePrep track={t} first={i === 0} />
           <button class="trow-more" aria-label="Plus d’options" onClick={(e) => { e.stopPropagation(); openTrackMenu(e, t, { queue: true, index: base + i }) }}><Icon name="dots-three-bold" size={18} /></button>
           <span class="qgrip" aria-label="Déplacer" title="Glisser pour changer l’ordre" {...dg.grip(i)}><Icon name="dots-six-vertical" size={18} /></span>
         </div>
@@ -494,16 +525,17 @@ function NowBackground({ art }) {
 }
 
 export function NowPlaying() {
+  const swipe = useTrackSwipe()
   const open = nowOpen.value
-  const t = current.value
+  const t = displayedTrack.value
   const [dragY, setDragY] = useState(0)
   const start = useRef(null)
   const slotRef = useRef()
   const isYt = mode.value === 'yt' && ytVisible.value
   const mobile = isMobile()
-  const showClip = isYt && !ytAd.value && !(mobile && panel.value) &&
+  const showClip = isYt && !pendingTrack.value && !ytAd.value && !(mobile && panel.value) &&
     (ytManual.value || (ytContent.value && !!settings.value.ytVideo))
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open && showClip && slotRef.current) ytSlot.value = slotRef.current
     else ytSlot.value = null
   }, [open, showClip, panel.value])
@@ -540,7 +572,7 @@ export function NowPlaying() {
                   {ytNeedsTap.value && <div class="yt-tap"><Icon name="hand-tap" size={22} /> Touche la vidéo pour lancer</div>}
                 </div>
               ) : (
-                <div class="np-art"><Artwork src={t.artwork} eager /></div>
+                <div class="np-art" {...swipe}><Artwork key={t.id} src={t.artwork} eager /></div>
               )}
             </div>
             {compact && (
@@ -561,7 +593,7 @@ export function NowPlaying() {
             </div>
             <div class="np-scrub">
               <Scrub />
-              <div class="np-times"><span>{fmtTime(pos.value)}</span><span class="np-mid"><ModePill />{mode.value === 'yt' && t.src !== 'youtube' && <button class="bad-ver" onClick={() => reportBad(t)} title="Remix, live, fausse version… : Boum passe à une autre version de ce titre">Mauvaise version ?</button>}</span><span>-{fmtTime(Math.max(0, (dur.value || 0) - pos.value))}</span></div>
+              <div class="np-times"><span>{fmtTime(pendingTrack.value ? 0 : pos.value)}</span><span class="np-mid"><ModePill />{!pendingTrack.value && mode.value === 'yt' && t.src !== 'youtube' && <button class="bad-ver" onClick={() => reportBad(t)} title="Remix, live, fausse version… : Boum passe à une autre version de ce titre">Mauvaise version ?</button>}</span><span>-{fmtTime(pendingTrack.value ? t.duration : Math.max(0, (dur.value || 0) - pos.value))}</span></div>
             </div>
             <div class="np-controls">
               <IconBtn icon="shuffle-bold" size={20} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} class="np-side" />

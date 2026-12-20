@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.9
+// Boum · passe-pubs 1.10
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.9'
+  const VER = '1.10'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -197,6 +197,19 @@
     originalRate = null
   }
 
+  // Si les données arrivent juste après un saut, reprendre dès que le
+  // lecteur peut avancer à nouveau sans attendre le contrôle de secours.
+  let progressTimer
+  function onProgress(v) {
+    if (watched !== v || !inAd || v.seeking) return
+    const delay = 60 - (Date.now() - lastJump)
+    clearTimeout(progressTimer)
+    if (delay <= 0) tick()
+    else progressTimer = setTimeout(() => {
+      if (inAd && watched === v && !v.seeking) tick()
+    }, delay)
+  }
+
   const seen = new WeakSet()
   function watch(v) {
     if (watched === v) return
@@ -207,9 +220,7 @@
     if (seen.has(v)) return
     seen.add(v)
     for (const event of ['progress', 'canplay', 'durationchange', 'seeked']) {
-      v.addEventListener(event, () => {
-        if (watched === v && inAd && !v.seeking && Date.now() - lastJump >= 60) tick()
-      })
+      v.addEventListener(event, () => onProgress(v))
     }
     for (const n of ['waiting', 'stalled', 'ended', 'seeking', 'seeked', 'emptied', 'loadedmetadata', 'playing', 'pause']) {
       v.addEventListener(n, () => {
@@ -230,6 +241,7 @@
     if (!inAdNow(p)) {
       if (inAd) {
         inAd = false
+        clearTimeout(progressTimer)
         clearInterval(timer)
         timer = null
         adKey = ''
@@ -246,13 +258,14 @@
       lastJump = 0
       updateSoundButton()
       say('start')
-      timer = setInterval(tick, 200)
+      timer = setInterval(tick, mobile ? 110 : 160)
     }
 
     // Plusieurs pubs peuvent se suivre : chacune a sa durée.
     const key = v && isFinite(v.duration) && v.duration > 0 ? v.duration.toFixed(2) : ''
     if (key && key !== adKey) {
       adKey = key
+      lastJump = 0
       skipSaid = false
       farDone = false
       stuckSaid = false

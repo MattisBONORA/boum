@@ -24,6 +24,10 @@ import { toast } from '../components/toast.js'
 export const queue = signal([])
 export const qi = signal(-1)
 export const current = computed(() => queue.value[qi.value] || null)
+// La pochette suit la demande. L’historique, les paroles et le son restent
+// associés à la piste réellement lue jusqu’au passage de relais.
+export const pendingTrack = signal(null)
+export const displayedTrack = computed(() => pendingTrack.value || current.value)
 export const playing = signal(false)
 export const pos = signal(0)
 export const dur = signal(0)
@@ -537,7 +541,7 @@ function skipGaps() {
         endingFor = current.value?.id
         if (repeat.value === 'one') { endingFor = null; seek(0); return } // « Répéter 1 » : on reboucle
         if (sleepAt.value === -1) { trackEnded(); return } // minuteur « fin du titre »
-        next(true)
+        if (!deferId) next(true)
       }
       else seek(b)
       return
@@ -579,12 +583,11 @@ function goesToYt(t) {
 // le titre en cours continue pendant que la pub du nouveau passe en coulisses, sans le son,
 // puis le nouveau prend la main en fondu. Si le titre en cours se termine avant, le relais est
 // repris tel quel (sa pub continue sans recommencer).
-let deferTm = null
 let deferId = null
 function cancelDefer() {
-  clearTimeout(deferTm)
   deferId?.unsubscribe?.()
   deferId = null
+  pendingTrack.value = null
 }
 function deferUntilReady(t, run) {
   cancelDefer()
@@ -594,33 +597,32 @@ function deferUntilReady(t, run) {
   if (known === '-' || (known && (directAudio(known) || yt.warmState(known) === 'ready'))) return false
   const token = { t, at: performance.now() }
   deferId = token
+  pendingTrack.value = t
   const finish = token.finish = () => {
     if (deferId !== token) return
     cancelDefer()
     run(token.at)
   }
-  // La bascule se fait sur l'événement du relais. Un contrôle espacé
-  // reste nécessaire quand le navigateur le bloque sans envoyer d'erreur.
-  const check = (id) => {
-    if (deferId !== token) return
-    const remaining = 5000 - (performance.now() - token.at)
-    if (remaining > 0 && playing.value && yt.warmState(id) === 'loading' && !yt.warmStalled(id)) {
-      deferTm = setTimeout(() => check(id), Math.min(remaining, 850))
-      return
-    }
-    if (yt.warmStalled(id)) yt.logEvent('relais bloqué : chargement normal de ' + id)
-    finish()
-  }
+  // Un délai écoulé ne prouve pas que le titre est prêt. Le relais
+  // signale lui-même la fin de la préparation ou un échec de lecture.
   const go = (id) => {
     if (deferId !== token) return
     if (!id || id === '-') { finish(); return }
     const g = knownGaps(id)
     yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover')
-    if (yt.warmState(id) !== 'loading') { finish(); return }
+    const transfer = () => {
+      if (deferId !== token || yt.warmState(id) === 'loading') return
+      if (yt.warmAdFailed(id) && playing.value) {
+        cancelDefer()
+        toast('La préparation a échoué. Le morceau actuel continue.')
+        return
+      }
+      finish()
+    }
+    if (yt.warmState(id) !== 'loading') { transfer(); return }
     token.unsubscribe = yt.warmSig.subscribe(() => {
-      if (yt.warmState(id) !== 'loading') queueMicrotask(finish)
+      if (yt.warmState(id) !== 'loading') queueMicrotask(transfer)
     })
-    check(id)
   }
   // Vidéo pas encore en mémoire : on la cherche pendant que le titre en cours continue.
   if (known) go(known)
@@ -652,7 +654,7 @@ function startTrack(i, auto = false, from = current.value, force = false, reques
     if (j > -1) startTrack(j, false, current.value, true, at)
   })) return
   cancelDefer()
-  if (hoverT?.id === t.id) hoverT = null
+  cancelHoverRequest()
   noteHistory(t, from)
   if (!hasDirectAudio(t)) audioOnly.value = false
   qi.value = i
@@ -709,10 +711,10 @@ export const playTrack = (t) => playList([t], 0)
 export function playNow(t) {
   if (!t) return
   if (!current.value) { playList([t], 0); return }
-  if (current.value.id === t.id) { play(); return }
+  if (current.value.id === t.id) { cancelDefer(); play(); return }
   const q = queue.value
   const at = q.findIndex((x, i) => i > qi.value && x.id === t.id)
-  if (at > -1) { startTrack(at); return }
+  if (at > -1) { jumpTo(at); return }
   if (deferUntilReady(t, requestedAt => {
     const nq = queue.value.slice()
     nq.splice(qi.value + 1, 0, t)
@@ -726,6 +728,7 @@ export function playNow(t) {
 }
 
 export function handoff() {
+  cancelHoverRequest()
   cancelDefer()
   yt.releaseWarm(true)
   // Un chargement asynchrone ne doit pas reprendre le son après le passage
@@ -795,6 +798,7 @@ function rewindPaused() {
 }
 
 export async function next(auto = false) {
+  if (auto && deferId) { deferId.finish(); return }
   if (auto && repeat.value === 'one') { seek(0); engine === 'yt' ? yt.ytPlay() : audio.play().catch(() => {}); return }
   // Lecture auto coupée : on ne passe pas au titre suivant tout seul. Le titre fini revient au début,
   // en pause ; avec « Répéter », il recommence.
@@ -835,6 +839,7 @@ function goBack() {
 }
 
 export function prev() {
+  if (deferId) { cancelDefer(); return }
   if (pos.value > 4 && Date.now() - startedAt > 5000) { seek(0); return }
   if (goBack()) return
   if (qi.value <= 0) { seek(0); return }
@@ -877,6 +882,7 @@ export function addToQueue(list) {
 }
 export function removeFromQueue(index) {
   if (index === qi.value) return
+  if (deferId?.t === queue.value[index]) cancelDefer()
   const q = queue.value.slice()
   q.splice(index, 1)
   if (index < qi.value) qi.value--
@@ -907,7 +913,7 @@ export function jumpTo(index) {
   }
   startTrack(index)
 }
-export function clearUpNext() { queue.value = queue.value.slice(0, qi.value + 1); persist() }
+export function clearUpNext() { cancelDefer(); queue.value = queue.value.slice(0, qi.value + 1); persist() }
 
 export function toggleShuffle() {
   const cur = current.value
@@ -992,7 +998,7 @@ document.addEventListener('visibilitychange', () => {
   if (!current.value) return
   if (document.hidden) {
     savePosition()
-    hoverT = null
+    cancelHoverRequest()
     if (!deferId) yt.releaseWarm()
   } else scheduleNext()
   lastPS = 0
@@ -1024,38 +1030,38 @@ if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytA
 // coulisses et il démarrera tout de suite, en fondu. Pas d'extrait d'attente.
 const searchedNext = new Set()
 let moreFor = null
-// Préparation au survol (ordinateur) : le titre que la souris survole passe sa pub en coulisses,
-// pour démarrer tout de suite au clic. Le suivant de la file reprend la main si on ne clique pas,
-// et toujours dans les 25 dernières secondes du titre en cours.
-let hoverT = null
-let hoverUntil = 0
-const hoverLooked = new Set()
-export function hoverPrep(t) {
-  if (isHandheld() || document.hidden || !t?.src || t.id === current.value?.id || !goesToYt(t) || localId(t)) return
-  hoverT = t
-  hoverUntil = Date.now() + 30000
-  warmHover()
+// Le survol prolongé est un choix explicite. findVideo consulte la famille
+// avant la recherche et partage la même requête avec un éventuel clic.
+export const hoverSearch = signal(null)
+let hoverRequest = null
+function cancelHoverRequest() {
+  hoverRequest = null
+  hoverSearch.value = null
 }
-function warmHover() {
-  const t = hoverT
-  if (!t || Date.now() > hoverUntil) { hoverT = null; return false }
-  if (deferId || loading.value || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return false
-  // Téléphone (un seul relais) : le suivant garde la priorité.
-  if (isHandheld()) return false
-  // Le titre suivant a déjà son propre relais.
-  const [ni] = following(1)
-  if (ni != null && queue.value[ni]?.id === t.id) return false
-  const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
-  if (id === '-') return false
+export async function hoverPrep(t) {
+  cancelHoverRequest()
+  if (isHandheld() || document.hidden || !t?.src || t.id === current.value?.id ||
+      !goesToYt(t) || !yt.fullPlayback() || deferId) return
+  let id = yt.knownVideo(t)
   if (!id) {
-    // Seulement la mémoire de la famille (gratuite) : survoler ne dépense pas de recherche YouTube.
-    if (!hoverLooked.has(t.id)) { hoverLooked.add(t.id); yt.sharedFind(t).then((v) => { if (v && hoverT === t) warmHover() }).catch(() => {}) }
-    return false
+    const request = hoverRequest = { t }
+    hoverSearch.value = t.id
+    try {
+      id = await yt.findVideo(t)
+    } catch { return }
+    finally { if (hoverRequest === request) hoverSearch.value = null }
+    // Une ancienne réponse peut compléter la bibliothèque sans remplacer
+    // le nouveau survol, ni interrompre un titre demandé entre-temps.
+    if (hoverRequest !== request || !id || deferId || document.hidden ||
+        t.id === current.value?.id || !goesToYt(t) || !yt.fullPlayback()) return
   }
+  const [ni] = following(1)
+  const next = ni != null && queue.value[ni]
+  const role = next && yt.knownVideo(next) === id ? 'next' : 'hover'
   const g = knownGaps(id)
-  yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover')
-  return true
+  yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, role)
 }
+
 // Réagir à la file et au début de la lecture plutôt que réveiller le téléphone
 // toutes les 700 ms. L’action de l’utilisateur prime sur la préparation automatique.
 let nextTimer
@@ -1067,7 +1073,6 @@ function scheduleNext() {
 
 function prepareNext() {
   if (document.hidden || deferId || !playing.value || loading.value) return
-  if (hoverT) warmHover()
   // Le suivant se prépare aussi quand le titre en cours n'est pas YouTube (Audius, fichier, Jamendo…).
   if (!playing.value || loading.value || (engine === 'yt' && !yt.ytContent.value) || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
   const [ni] = following(1)
