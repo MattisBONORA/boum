@@ -4,6 +4,8 @@ import { href, go } from '../lib/router.js'
 import { fmtTime } from '../lib/util.js'
 import { current, playing, playNow, prepareHint, excerptOnly } from '../lib/player.js'
 import { likes, offline } from '../lib/store.js'
+import { playNext, addToQueue } from '../lib/player.js'
+import { toast } from './toast.js'
 import { recentTrack, recentArtist, recentItem } from '../lib/recent.js'
 import { openTrackMenu, openItemMenu } from './menus.jsx'
 
@@ -167,18 +169,74 @@ export function useHoverPrep(t) {
   }
 }
 
+// Balayage d'une ligne (écran tactile) : vers la droite « Lire ensuite », vers la gauche « À la fin de la file ».
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches
+const SWIPE_AT = 72
+function swLayer(row, v, armed) {
+  let l = row.querySelector(':scope > .trow-sw')
+  if (!l) { l = document.createElement('div'); row.appendChild(l) }
+  const right = v > 0
+  l.className = 'trow-sw ' + (right ? 'r' : 'l') + (armed ? ' armed' : '')
+  l.style.width = Math.abs(v) + 'px'
+  l.textContent = right ? 'Lire ensuite' : 'À la fin'
+}
+function swReset(row) {
+  row.style.transition = 'transform .25s var(--spring, ease)'
+  row.style.transform = ''
+  setTimeout(() => { row.style.transition = ''; row.classList.remove('swiping'); row.querySelector(':scope > .trow-sw')?.remove() }, 260)
+}
+function useSwipe(t, on) {
+  const st = useRef(null)
+  if (!on || !TOUCH) return {}
+  return {
+    onTouchStart: (e) => { const p = e.touches[0]; st.current = { x: p.clientX, y: p.clientY, dx: 0, on: false, row: e.currentTarget } },
+    onTouchMove: (e) => {
+      const s = st.current
+      if (!s) return
+      const p = e.touches[0]
+      const dx = p.clientX - s.x, dy = p.clientY - s.y
+      if (!s.on) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { st.current = null; return }
+        if (Math.abs(dx) < 12) return
+        s.on = true
+        s.row.classList.add('swiping')
+      }
+      s.dx = dx
+      const a = Math.abs(dx), v = Math.sign(dx) * (a < 110 ? a : 110 + (a - 110) * 0.3)
+      const armed = a > SWIPE_AT
+      if (armed && !s.armed) navigator.vibrate?.(8)
+      s.armed = armed
+      s.row.style.transform = 'translateX(' + v + 'px)'
+      swLayer(s.row, v, armed)
+    },
+    onTouchEnd: () => {
+      const s = st.current
+      st.current = null
+      if (!s?.on) return
+      s.row.dataset.swiped = '1'
+      setTimeout(() => { delete s.row.dataset.swiped }, 400)
+      swReset(s.row)
+      if (Math.abs(s.dx) <= SWIPE_AT) return
+      if (s.dx > 0) { playNext(t); toast('Lu ensuite : ' + t.title, { icon: 'queue' }) }
+      else { addToQueue(t); toast('À la fin de la file : ' + t.title, { icon: 'list' }) }
+    },
+    onTouchCancel: () => { const s = st.current; st.current = null; if (s?.on) swReset(s.row) }
+  }
+}
+
 // ---- Ligne de titre ----
-export function TrackRow({ track: t, list, index, num, ctx, showArt = true, showAlbum = true, sub }) {
+export function TrackRow({ track: t, list, index, num, ctx, showArt = true, showAlbum = true, sub, swipe = true }) {
   const cur = current.value
   const isCur = cur && cur.id === t.id
   const lp = useLongPress((e) => openTrackMenu(e, t, { ...ctx, index }))
   // Clic : le titre passe juste après celui en cours, et démarre dès qu'il est prêt (sans pub).
   const onPlay = () => { if (ctx?.recent) recentTrack(t); playNow(t) }
   const hover = useHoverPrep(t)
+  const sw = useSwipe(t, swipe)
   const liked = !!likes.value[t.id]
   const off = offline.value.has(t.id)
   return (
-    <div class={`trow ${isCur ? 'cur' : ''}`} onClick={onPlay} {...lp} {...hover} role="button" tabIndex={0}
+    <div class={`trow ${isCur ? 'cur' : ''}${sw.onTouchStart ? ' can-swipe' : ''}`} onClick={(e) => { if (!e.currentTarget.dataset.swiped) onPlay() }} {...lp} {...hover} {...sw} role="button" tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && onPlay()}>
       {num != null && (
         <div class="trow-num">{isCur ? <Bars /> : <span>{num}</span>}<Icon name="play-fill" size={14} class="trow-hoverplay" /></div>
@@ -257,7 +315,7 @@ export function TrackGrid({ tracks: list, rows = 4, ctx }) {
     <Shelf class="tgrid-wrap">
       {cols.map((col) => (
         <div class="tgrid-col">
-          {col.map(([t, i]) => <TrackRow key={t.id} track={t} list={list} index={i} ctx={ctx} showAlbum={false} />)}
+          {col.map(([t, i]) => <TrackRow key={t.id} track={t} list={list} index={i} ctx={ctx} showAlbum={false} swipe={false} />)}
         </div>
       ))}
     </Shelf>

@@ -1,6 +1,8 @@
 import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
 import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks, settings } from '../lib/store.js'
-import { playNow, current } from '../lib/player.js'
+import { useEffect } from 'preact/hooks'
+import { playNow, playList, current } from '../lib/player.js'
+import { dailyMix, loadMix } from '../lib/mix.js'
 import { href } from '../lib/router.js'
 import { greeting } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
@@ -64,6 +66,37 @@ function ForYou() {
   )
 }
 
+// Mix du jour : refait chaque matin d'après les écoutes de la personne connectée.
+function DailyMix() {
+  useEffect(() => { loadMix() }, [])
+  const m = dailyMix.value
+  if (!m?.tracks?.length) return null
+  const arts = [...new Set(m.tracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4)
+  const names = [...new Set(m.tracks.map((t) => t.artist))].slice(0, 4).join(', ')
+  const min = Math.round(m.tracks.reduce((x, t) => x + (t.duration || 0), 0) / 60)
+  const day = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+  return (
+    <Section title="Ton mix du jour" sub="Nouveau chaque matin, d’après ce que tu écoutes">
+      <div class="mix-card">
+        <button class="mix-cover" onClick={() => playList(m.tracks, 0)} aria-label="Lire le mix du jour">
+          <div class="mix-mosaic">{arts.map((a) => <Artwork src={a} />)}</div>
+          <div class="mix-badge"><Icon name="sparkle-fill" size={14} />Mix du jour</div>
+        </button>
+        <div class="mix-info">
+          <div class="mix-day">{day}</div>
+          <div class="mix-names">{names} et d’autres</div>
+          <div class="dim small">{m.tracks.length} titres{min ? ` · ${min} min` : ''}</div>
+          <div class="row">
+            <button class="btn btn-fill btn-sm" onClick={() => playList(m.tracks, 0)}><Icon name="play-fill" size={16} />Lecture</button>
+            <button class="btn btn-tinted btn-sm" onClick={() => playList(m.tracks, 0, { shuffle: true, random: true })}><Icon name="shuffle" size={16} />Aléatoire</button>
+          </div>
+        </div>
+      </div>
+      <TrackGrid tracks={m.tracks} />
+    </Section>
+  )
+}
+
 // Titres envoyés par la famille.
 function FromFamily() {
   const list = inbox.value
@@ -99,6 +132,7 @@ export function Home() {
       <FromFamily />
       {fresh && <Welcome />}
       {!fresh && <Quick />}
+      {!fresh && <DailyMix />}
 
       {recent.length > 0 && (
         <Section title="Écoutés récemment">
