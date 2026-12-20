@@ -4,7 +4,7 @@ import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast, closeToast } from './toast.js'
 import { go, href } from '../lib/router.js'
 import { playNext, addToQueue, playList, removeFromQueue, current, replay } from '../lib/player.js'
-import { ytExtVer, ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
+import { ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
   removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists, tracks, canDeleteShared
@@ -13,8 +13,9 @@ import { attachFile } from '../lib/sources/local.js'
 import { canDownload, download, removeDownload } from '../lib/downloads.js'
 import { family, isFamilyMember, people, sendTrack, myUid } from '../lib/sync.js'
 import { search as searchAudio } from '../lib/sources/audius.js'
-import { videoOf, audioOnly, toggleAudioOnly, hasDirectAudio, handoff, audioMatch, selectAudioMatch, localId, pos, mode, curVideo } from '../lib/player.js'
-import { slim, getBlob, setSetting } from '../lib/store.js'
+import { directAudio } from '../lib/mobile-audio.js'
+import { videoOf, usePhoneAudio, audioOnly, toggleAudioOnly, hasDirectAudio, handoff, audioMatch, selectAudioMatch, localId, pos, mode, curVideo } from '../lib/player.js'
+import { slim, getBlob } from '../lib/store.js'
 import { platformLinks, parseLink } from '../lib/sources/links.js'
 import { isMobile, fmtTime, downloadFile } from '../lib/util.js'
 
@@ -213,6 +214,7 @@ function Background() {
   const local = localId(t)
   const match = audioMatch(t)
   const direct = hasDirectAudio(t)
+  const canSwitch = mode.value === 'yt' && !!directAudio(id)
   const lookup = async () => {
     setBusy(true)
     setError('')
@@ -228,10 +230,12 @@ function Background() {
   return <>
     <h3 class="sheet-title">Arrière-plan</h3>
     <div class="sheet-track"><Artwork src={t.artwork} size={48} /><div><div class="b ellipsis">{t.title}</div><div class="dim ellipsis">{t.artist}</div></div></div>
-    <p class="dim sheet-text">{direct
-      ? 'Ce titre utilise le lecteur audio du téléphone. Verrouille l’écran pendant la lecture. Le mode Audio seul saute les vidéos et les extraits de la file.'
-      : 'Le téléphone peut suspendre YouTube au verrouillage. Pour écouter dans Boum, associe ton fichier ou choisis une version complète disponible sur Audius.'}</p>
+    <p class="dim sheet-text">{canSwitch
+      ? 'Une piste audio est disponible. Tu peux reprendre au même endroit et verrouiller ton écran.'
+      : direct ? 'Le lecteur audio du téléphone est actif. Tu peux changer d’app ou verrouiller ton écran. Audio seul saute les titres sans piste audio disponible.'
+      : 'Le téléphone peut suspendre la vidéo au verrouillage. Pour continuer en audio, associe ton fichier ou choisis une version gratuite sur Audius.'}</p>
     <div class="openin">
+      {canSwitch && <button class="openin-btn" onClick={() => { usePhoneAudio(); closeSheet() }}><Icon name="speaker-high" size={20} /><span>Continuer en audio à {fmtTime(time)}</span></button>}
       {direct && <button class="openin-btn" onClick={() => { toggleAudioOnly(); closeSheet() }}><Icon name="speaker-high" size={20} /><span>{audioOnly.value ? 'Quitter le mode Audio seul' : 'Enchaîner en audio seul'}</span></button>}
       {local && <LocalFileLink key={local} id={local} track={t} />}
       {!local && ['deezer', 'youtube'].includes(t.src) && <>
@@ -247,7 +251,6 @@ function Background() {
           </button>)}
         </>}
       </>}
-      {mode.value === 'yt' && ytExtVer.value && <button class="openin-btn" onClick={() => { setSetting('ytVideo', true); closeSheet(); toast('Touche « Mini-lecteur » dans le clip si disponible.') }}><Icon name="picture-in-picture" size={20} /><span>Afficher le clip pour le mini-lecteur</span></button>}
       {!local && <>
         <p class="dim small">Dans une autre app, relance la lecture si nécessaire. L’écoute écran verrouillé dépend de ton abonnement, notamment Premium sur YouTube.</p>
         {href && <a class="openin-btn youtube" href={href} target="_blank" rel="noopener noreferrer" onClick={leave}><Icon name="youtube-logo" size={20} /><span>Ouvrir sur YouTube{time > 0 ? ' à ' + fmtTime(time) : ''}</span></a>}

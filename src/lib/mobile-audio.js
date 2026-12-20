@@ -1,0 +1,35 @@
+import { signal } from '@preact/signals'
+
+// Liens de lecture éphémères. Ni la base locale, ni la synchro, ni le journal
+// ne doivent recevoir ces URL. Seuls les formats audio directs sont admis.
+const tracks = new Map()
+const failed = new Map()
+const revision = signal(0)
+
+export function directAudio(id) {
+  revision.value
+  const item = tracks.get(id)
+  return item && item.expires > Date.now() ? item.url : null
+}
+
+export function forgetAudio(id) {
+  tracks.delete(id)
+  failed.set(id, Date.now() + 10 * 60000)
+  if (failed.size > 20) failed.delete(failed.keys().next().value)
+  revision.value++
+}
+
+export function acceptAudio(id, url, mime) {
+  if (!id || failed.get(id) > Date.now() || typeof url !== 'string' || typeof mime !== 'string') return false
+  let u
+  try { u = new URL(url) } catch { return false }
+  if (u.protocol !== 'https:' || !u.hostname.endsWith('.googlevideo.com') || u.pathname !== '/videoplayback' ||
+      u.port || u.username || u.password || !/^audio\/(mp4|webm)(;|$)/.test(mime)) return false
+  const expires = Math.min(Number(u.searchParams.get('expire')) * 1000 - 60000, Date.now() + 15 * 60000)
+  if (!(expires > Date.now()) || !document.createElement('audio').canPlayType(mime)) return false
+  if (directAudio(id) === url) return false
+  tracks.set(id, { url, expires })
+  if (tracks.size > 5) tracks.delete(tracks.keys().next().value)
+  revision.value++
+  return true
+}

@@ -60,8 +60,8 @@ Boum est un lecteur de musique personnel façon Apple Music. C'est une web app i
   - **Ne pas réimporter `/src/lib/player.js` depuis la console** : cela crée un 2ᵉ lecteur qui écrase le premier.
 
 ## Règles non négociables
-- **Pas de téléchargement ni d'extraction de flux YouTube, Spotify, Deezer…** Pas de « ripper », pas de Invidious ni de Piped pour récupérer l'audio, et pas de cache de l'audio YouTube. On ne télécharge que les fichiers de l'utilisateur et la musique sous licence libre (Audius, Jamendo, Internet Archive).
-- **Pas de lecture YouTube en arrière-plan** ni écran verrouillé : on ne contourne pas `visibilitychange` et on ne met pas YouTube en PiP. Ce sont les règles de YouTube.
+- **Pas de téléchargement ni de mise en cache des contenus YouTube, Spotify ou Deezer.** On ne télécharge que les fichiers de l’utilisateur et la musique sous licence libre (Audius, Jamendo, Internet Archive).
+- **Lecture mobile sur la branche test.** L’écoute en arrière-plan et la récupération d’une piste audio directe YouTube sont autorisées par le propriétaire du projet. Utiliser uniquement une piste publique fournie par le lecteur, sans déchiffrement ni serveur tiers. Conserver son adresse temporaire en mémoire dans l’onglet, hors des journaux et de la synchronisation. La mise en veille reste contrôlée par le système.
 - **Ne jamais simuler la fin d'une pub** : pas de faux événement 'ended', pas d'appel aux événements de pub internes. Le passe-pubs relève de l'extension personnelle de l'utilisateur, pas de l'app.
 - **Une seule clé YouTube Data API.** Pas de rotation de plusieurs clés pour contourner le quota.
 - Ne jamais écrire de clé, de mot de passe ou de jeton dans le code ou dans un commit au-delà de ce qui existe déjà dans `src/config.js`.

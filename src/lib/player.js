@@ -1,4 +1,4 @@
-import { signal, computed } from '@preact/signals'
+import { signal, computed, effect } from '@preact/signals'
 import { offline, localIndex, getBlob, logPlay, upsertTrack, settings, tracks, setSetting } from './store.js'
 import { makeTone } from './audio-check.js'
 import { db } from './db.js'
@@ -8,6 +8,7 @@ import * as audius from './sources/audius.js'
 import * as jamendo from './sources/jamendo.js'
 import * as archive from './sources/archive.js'
 import * as yt from './youtube.js'
+import { directAudio, forgetAudio } from './mobile-audio.js'
 import { gaps, knownGaps, introEnd } from './sources/segments.js'
 import { toast } from '../components/toast.js'
 
@@ -29,7 +30,7 @@ export const dur = signal(0)
 export const loading = signal(false)
 export const audioNeedsTap = signal(false)
 export const audioOnly = signal(false)
-export const mode = signal(null) // 'file' | 'stream' | 'yt' | 'preview'
+export const mode = signal(null) // 'file' | 'stream' | 'native' | 'yt' | 'preview'
 export const shuffleOn = signal(false)
 export const repeat = signal('off') // off | all | one
 export const volume = signal(1)
@@ -38,7 +39,7 @@ export const upNext = computed(() => queue.value.slice(qi.value + 1))
 // Où en est la préparation d'un titre : 'ready' (démarrera sans pub), 'loading' (sa pub passe), sinon null.
 // direct : fichier complet sans YouTube (Audius, Jamendo, fichier), il démarre tout de suite sans pub.
 export function prepState(t) {
-  if (t && (DIRECT.includes(t.src) || localId(t) || audioMatch(t))) return 'direct'
+  if (t && hasDirectAudio(t)) return 'direct'
   if (!t) return null
   const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   const w = id && yt.warmSig.value.find((x) => x.id === id && x.state !== 'failed')
@@ -99,6 +100,7 @@ let timing = null
 const MODE_LABEL = { file: 'Sur l’appareil', yt: 'Lecture intégrale', preview: 'Extrait 30 s' }
 const SRC_NAME = { audius: 'Audius', jamendo: 'Jamendo', archive: 'Internet Archive' }
 export const modeLabel = computed(() => {
+  if (mode.value === 'native') return 'Audio intégral'
   if (mode.value === 'stream') return (audioMatch(current.value) ? 'Audius' : SRC_NAME[current.value?.src] || 'Streaming') + ' · complet'
   return MODE_LABEL[mode.value] || ''
 })
@@ -107,10 +109,11 @@ const DIRECT = ['local', 'audius', 'jamendo', 'archive']
 
 let stale = false
 let listenedTrack = null
-function stopAudio() {
+function stopAudio(replacing = false) {
+  clearTimeout(nativeTimer)
   audioNeedsTap.value = false
   audio.pause()
-  if (audio.hasAttribute('src')) {
+  if (!replacing && audio.hasAttribute('src')) {
     audio.removeAttribute('src')
     audio.load()
   }
@@ -158,7 +161,8 @@ export function selectAudioMatch(t, id) {
     load()
   }
 }
-export const hasDirectAudio = (t) => !!localId(t) || (navigator.onLine && t?.src !== 'local' && (DIRECT.includes(t?.src) || !!audioMatch(t)))
+const nativeFor = (t) => t && isHandheld() && directAudio(yt.knownVideo(t))
+export const hasDirectAudio = (t) => !!localId(t) || (navigator.onLine && t?.src !== 'local' && (DIRECT.includes(t?.src) || !!audioMatch(t) || !!nativeFor(t)))
 function streamSource(t) {
   if (!navigator.onLine) return null
   const match = audioMatch(t)
@@ -201,20 +205,40 @@ let retriedVideo = false
 let replacedVideo = null
 let retriedPreview = false
 let audioAttempt = 0
-async function load(start = 0, bypassAudio = false) {
+let nativeTimer
+let nativeBackup = false
+let nextFile = null
+let nextFileId = null
+
+// Un seul fichier local en mémoire. Le passage au suivant se fait dans
+// l’événement « ended », sans réveiller IndexedDB lorsque l’écran est éteint.
+function prepareFile(id) {
+  if (id === nextFileId) return
+  nextFileId = id
+  nextFile = null
+  if (id) getBlob(id).then(blob => { if (id === nextFileId) nextFile = blob }).catch(() => {})
+}
+async function load(start = 0, bypassAudio = false, requestedAt = performance.now()) {
   const t = current.value
   const token = ++loadToken
   retriedVideo = retriedPreview = false
   replacedVideo = null
   yt.ytFailure.value = ''
-  timing = { at: performance.now() }
+  timing = { at: requestedAt }
   endingFor = null
   stale = true
   flushListen()
   listenedTrack = t
   // Titre suivant déjà prêt dans le lecteur relais : on ne coupe pas l'ancien, le relais prend la main en fondu.
   const pre = t && !bypassAudio && !localId(t) && goesToYt(t) && yt.knownVideo(t)
-  stopAll(!!pre && !!yt.warmState(pre) && yt.warmState(pre) !== 'failed')
+  nativeBackup = false
+  clearTimeout(nativeTimer)
+  const local = t && !bypassAudio && localId(t)
+  const prepared = local && nextFileId === local && nextFile
+  // Lors d'un enchaînement direct, remplacer src dans la même action sans
+  // décharger le lecteur audio entre les deux pistes sur l'écran verrouillé.
+  const replace = !!prepared || (!!pre && !!directAudio(pre) && (!yt.ytShowVideo() || audioOnly.value))
+  stopAll(!!pre && yt.canPromote(pre) && !directAudio(pre), replace)
   curGaps.value = []
   curVideo.value = null
   if (!t) { stale = false; return }
@@ -228,13 +252,14 @@ async function load(start = 0, bypassAudio = false) {
   requestPlayback()
   testPlayer?.pause()
   audio.muted = false
-  const local = !bypassAudio && localId(t)
   const known = !local && (bypassAudio || goesToYt(t)) && yt.knownVideo(t)
-  if (local || (!known && t.src === 'deezer' && !audioMatch(t))) primeAudio()
+  if (!prepared && ((local && !start) || (known && !directAudio(known)) ||
+      (!known && t.src === 'deezer' && !audioMatch(t)))) primeAudio()
   updateMediaSession(t)
   let src
   try {
-    if (known) src = { kind: 'yt', id: known, mode: 'yt' }
+    if (prepared) src = fileSource(prepared)
+    else if (known) src = { kind: 'yt', id: known, mode: 'yt' }
     else src = (!local && !bypassAudio && streamSource(t)) || await resolve(t, token, bypassAudio)
   } catch (e) {
     if (token !== loadToken) return
@@ -262,9 +287,38 @@ function startVideo(t, id, start = 0) {
   curGaps.value = g || []
   if (!g) gaps(id).then((x) => { if (curVideo.value === id) curGaps.value = x })
   if (!start && g && skipIntros()) start = introEnd(g)
+  if (startNative(id, start)) return
   if (isPrimer()) stopAudio()
   engine = 'yt'
   yt.ytLoad(id, start, t.duration, { track: t, fade: true })
+}
+
+// Garder le lecteur intégré en pause pendant le démarrage du flux.
+// Si le serveur refuse le lien ou tarde à répondre, reprendre la même vidéo.
+function startNative(id, start, backup = false) {
+  const url = directAudio(id)
+  if (!url || (!backup && yt.ytShowVideo() && !audioOnly.value)) return false
+  nativeBackup = backup
+  if (backup) yt.ytPause()
+  else yt.ytStop()
+  yt.releaseWarm(true)
+  engine = 'audio'
+  mode.value = 'native'
+  playing.value = false
+  const token = loadToken
+  playAudio(url, start)
+  clearTimeout(nativeTimer)
+  nativeTimer = setTimeout(() => {
+    if (token === loadToken && mode.value === 'native' && loading.value && !audioNeedsTap.value) audioFailed()
+  }, 2400)
+  return true
+}
+
+export function usePhoneAudio() {
+  const id = curVideo.value
+  if (!id || engine !== 'yt' || !directAudio(id)) return
+  cancelDefer()
+  startNative(id, pos.value, true)
 }
 
 function playAudio(url, start = 0) {
@@ -283,8 +337,8 @@ function playAudio(url, start = 0) {
   })
 }
 
-function stopAll(keepYt = false) {
-  stopAudio()
+function stopAll(keepYt = false, replacing = false) {
+  stopAudio(replacing)
   if (!keepYt) yt.ytStop()
   loading.value = false
   playing.value = false
@@ -298,7 +352,14 @@ audio.addEventListener('playing', () => {
   audioNeedsTap.value = false
   playing.value = true
   loading.value = false
-  if (engine === 'audio') { updateMediaSession(current.value); positionState() }
+  if (mode.value === 'native') {
+    clearTimeout(nativeTimer)
+    if (nativeBackup) yt.ytStop()
+    nativeBackup = false
+    completeStart(curVideo.value)
+  }
+  updateMediaSession(current.value)
+  positionState()
 })
 audio.addEventListener('pause', () => { if (engine === 'audio' && audio.paused && !audio.ended) playing.value = false })
 audio.addEventListener('waiting', () => { if (!stale && !isPrimer() && engine === 'audio' && !audio.paused) loading.value = true })
@@ -325,6 +386,23 @@ async function audioFailed() {
   ++audioAttempt
   stopAudio()
   playing.value = false
+  if (mode.value === 'native' && curVideo.value) {
+    const id = curVideo.value
+    forgetAudio(id)
+    yt.logEvent('flux audio indisponible, reprise du lecteur')
+    if (audioOnly.value) {
+      loading.value = false
+      if (following(1).length) next(true)
+      else { stale = true; toast('Aucun autre titre audio disponible') }
+      return
+    }
+    engine = 'yt'
+    mode.value = 'yt'
+    loading.value = true
+    if (nativeBackup && yt.ytVisible.value) { nativeBackup = false; yt.ytPlay() }
+    else startVideo(t, id, pos.value)
+    return
+  }
   if (t?.src === 'deezer' && mode.value === 'preview' && !retriedPreview && navigator.onLine) {
     retriedPreview = true
     loading.value = true
@@ -358,19 +436,26 @@ function videoFailure(code) {
   return 'Erreur du lecteur YouTube (' + code + ')'
 }
 
+function completeStart(id) {
+  if (replacedVideo) {
+    yt.rememberReplacement(current.value, replacedVideo, id)
+    replacedVideo = null
+  }
+  yt.ytFailure.value = ''
+  if (timing) lastStart.value = { full: performance.now() - timing.at }
+  timing = null
+  loading.value = false
+  playing.value = true
+}
+
 yt.on({
+  audio(id, start) {
+    if (!stale && engine === 'yt' && curVideo.value === id && !playing.value) startNative(id, start, true)
+  },
   started(id) {
     if (stale || engine !== 'yt' || !id || curVideo.value !== id) return
     requestPlayback()
-    if (replacedVideo) {
-      yt.rememberReplacement(current.value, replacedVideo, id)
-      replacedVideo = null
-    }
-    yt.ytFailure.value = ''
-    if (timing) lastStart.value = { full: performance.now() - timing.at }
-    timing = null
-    loading.value = false
-    playing.value = true
+    completeStart(id)
   },
   tick() {
     if (stale || engine !== 'yt') return
@@ -391,7 +476,6 @@ yt.on({
     if (action === 'previoustrack') prev()
     if (action === 'seekto' && Number.isFinite(time)) seek(time)
   },
-  pipError() { toast('Mini-lecteur indisponible dans ce navigateur') },
   state(s) {
     if (engine !== 'yt' || stale) return
     if (s === 1 && yt.ytContent.value) { playing.value = true; loading.value = false; dur.value = yt.ytDuration() || dur.value }
@@ -466,11 +550,11 @@ export const curVideo = signal(null) // vidéo YouTube du titre en cours
 export const curGaps = signal([]) // ses passages sans musique : [[début, fin], …]
 
 // Le titre où mène « Suivant » (même en « Répéter 1 » : la boucle ne vaut qu'à la fin du titre).
-function following(n) {
+function following(n, base = qi.value) {
   const q = queue.value
   const indices = []
   for (let k = 1; k < q.length && indices.length < n; k++) {
-    const i = qi.value + k
+    const i = base + k
     if (i >= q.length && repeat.value !== 'all') break
     if (!audioOnly.value || hasDirectAudio(q[i % q.length])) indices.push(i % q.length)
   }
@@ -497,33 +581,46 @@ function goesToYt(t) {
 // repris tel quel (sa pub continue sans recommencer).
 let deferTm = null
 let deferId = null
-function cancelDefer() { clearTimeout(deferTm); deferId = null }
+function cancelDefer() {
+  clearTimeout(deferTm)
+  deferId?.unsubscribe?.()
+  deferId = null
+}
 function deferUntilReady(t, run) {
   cancelDefer()
-  if (!t || !playing.value || loading.value || !navigator.onLine || !yt.fullPlayback()) return false
+  if (!t || document.hidden || !playing.value || loading.value || !navigator.onLine || !yt.fullPlayback()) return false
   if (!goesToYt(t) || localId(t)) return false
   const known = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
-  if (known === '-' || (known && yt.warmState(known) === 'ready')) return false
-  const token = {}
+  if (known === '-' || (known && (directAudio(known) || yt.warmState(known) === 'ready'))) return false
+  const token = { t, at: performance.now() }
   deferId = token
-  toast('« ' + t.title + ' » démarre dès que sa pub est passée', { ms: 3000 })
-  const finish = () => { if (deferId !== token) return; deferId = null; run() }
-  const poll = (id) => {
-    deferTm = setTimeout(() => {
-      if (deferId !== token) return
-      if (yt.warmState(id) === 'loading' && playing.value && !yt.warmStalled(id)) { poll(id); return }
-      if (yt.warmStalled(id)) yt.logEvent('relais bloqué : chargement normal de ' + id)
-      finish()
-    }, 200)
+  const finish = token.finish = () => {
+    if (deferId !== token) return
+    cancelDefer()
+    run(token.at)
+  }
+  // La bascule se fait sur l'événement du relais. Un contrôle espacé
+  // reste nécessaire quand le navigateur le bloque sans envoyer d'erreur.
+  const check = (id) => {
+    if (deferId !== token) return
+    const remaining = 5000 - (performance.now() - token.at)
+    if (remaining > 0 && playing.value && yt.warmState(id) === 'loading' && !yt.warmStalled(id)) {
+      deferTm = setTimeout(() => check(id), Math.min(remaining, 850))
+      return
+    }
+    if (yt.warmStalled(id)) yt.logEvent('relais bloqué : chargement normal de ' + id)
+    finish()
   }
   const go = (id) => {
     if (deferId !== token) return
     if (!id || id === '-') { finish(); return }
     const g = knownGaps(id)
     yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover')
-    const st = yt.warmState(id)
-    if (st !== 'loading' && st !== 'ready') { finish(); return }
-    poll(id)
+    if (yt.warmState(id) !== 'loading') { finish(); return }
+    token.unsubscribe = yt.warmSig.subscribe(() => {
+      if (yt.warmState(id) !== 'loading') queueMicrotask(finish)
+    })
+    check(id)
   }
   // Vidéo pas encore en mémoire : on la cherche pendant que le titre en cours continue.
   if (known) go(known)
@@ -547,17 +644,20 @@ function noteHistory(t, heard) {
   if (history.length > 100) history = history.slice(-100)
 }
 
-function startTrack(i, auto = false, from = current.value, force = false) {
+function startTrack(i, auto = false, from = current.value, force = false, requestedAt) {
   const t = queue.value[i]
   if (!t) return
-  if (!force && !auto && t.id !== current.value?.id && deferUntilReady(t, () => { const j = queue.value.indexOf(t); if (j > -1) startTrack(j, false, current.value, true) })) return
+  if (!force && !auto && t.id !== current.value?.id && deferUntilReady(t, at => {
+    const j = queue.value.indexOf(t)
+    if (j > -1) startTrack(j, false, current.value, true, at)
+  })) return
   cancelDefer()
   if (hoverT?.id === t.id) hoverT = null
   noteHistory(t, from)
   if (!hasDirectAudio(t)) audioOnly.value = false
   qi.value = i
   if (!auto && playing.value && from?.id === t.id) { persist(); return }
-  load()
+  load(0, false, requestedAt)
 }
 
 // ---------- Minuteur de sommeil ----------
@@ -575,6 +675,7 @@ export function setSleep(min) {
 function trackEnded() {
   if (stale) return // l'ancien titre finit pendant qu'on charge le nouveau : rien à faire
   if (sleepAt.value === -1) { sleepAt.value = 0; rewindPaused(); toast('Minuteur : bonne nuit, la musique est en pause', { icon: 'moon' }); return }
+  if (deferId) { deferId.finish(); return }
   next(true)
 }
 
@@ -582,7 +683,7 @@ function trackEnded() {
 export function playList(list, start = 0, opts = {}) {
   if (!list?.length) return
   const target = !opts.shuffle || !opts.random ? list[start] : null
-  if (!opts.now && target && target.id !== current.value?.id && deferUntilReady(target, () => playList(list, start, { ...opts, now: true }))) return
+  if (!opts.now && target && target.id !== current.value?.id && deferUntilReady(target, requestedAt => playList(list, start, { ...opts, now: true, requestedAt }))) return
   cancelDefer()
   audioOnly.value = !!opts.audioOnly
   let l = list.slice()
@@ -600,7 +701,7 @@ export function playList(list, start = 0, opts = {}) {
   }
   const from = current.value
   queue.value = l
-  startTrack(i, false, from)
+  startTrack(i, false, from, !!opts.now, opts.requestedAt)
 }
 
 export const playTrack = (t) => playList([t], 0)
@@ -612,7 +713,12 @@ export function playNow(t) {
   const q = queue.value
   const at = q.findIndex((x, i) => i > qi.value && x.id === t.id)
   if (at > -1) { startTrack(at); return }
-  if (deferUntilReady(t, () => { const nq = queue.value.slice(); nq.splice(qi.value + 1, 0, t); queue.value = nq; startTrack(qi.value + 1, false, current.value, true) })) return
+  if (deferUntilReady(t, requestedAt => {
+    const nq = queue.value.slice()
+    nq.splice(qi.value + 1, 0, t)
+    queue.value = nq
+    startTrack(qi.value + 1, false, current.value, true, requestedAt)
+  })) return
   const nq = q.slice()
   nq.splice(qi.value + 1, 0, t)
   queue.value = nq
@@ -620,6 +726,8 @@ export function playNow(t) {
 }
 
 export function handoff() {
+  cancelDefer()
+  yt.releaseWarm(true)
   // Un chargement asynchrone ne doit pas reprendre le son après le passage
   // à une autre application.
   ++loadToken
@@ -631,12 +739,15 @@ export function handoff() {
 }
 
 export function toggleAudioOnly() {
+  cancelDefer()
   if (audioOnly.value) { audioOnly.value = false; persist(); return }
   const i = queue.value.findIndex((t, i) => i >= qi.value && hasDirectAudio(t))
   if (i < 0) { toast('Importe un fichier ou ajoute un flux audio complet à ta file.'); return }
   audioOnly.value = true
-  if (i !== qi.value) startTrack(i)
-  else if (!['file', 'stream'].includes(mode.value)) load()
+  yt.releaseWarm(true)
+  if (i !== qi.value) startTrack(i, false, current.value, true)
+  else if (mode.value === 'yt' && nativeFor(current.value)) usePhoneAudio()
+  else if (!['file', 'stream', 'native'].includes(mode.value)) load()
   else if (!playing.value) play()
   persist()
   toast('Audio seul · les vidéos et les extraits seront sautés.')
@@ -654,6 +765,7 @@ export function resumeSound() {
 }
 
 export function toggle() {
+  cancelDefer()
   if (!current.value) return
   if (yt.ytNeedsTap.value || audioNeedsTap.value) { resumeSound(); return }
   if (loading.value && !playing.value) { handoff(); return }
@@ -690,7 +802,8 @@ export async function next(auto = false) {
     if (repeat.value !== 'off') { seek(0); engine === 'yt' ? yt.ytPlay() : audio.play().catch(() => {}); return }
     rewindPaused(); return
   }
-  const [followingIndex] = following(1)
+  const pendingIndex = deferId && !auto ? queue.value.indexOf(deferId.t) : -1
+  const [followingIndex] = following(1, pendingIndex > qi.value ? pendingIndex : qi.value)
   if (followingIndex != null) { startTrack(followingIndex, auto); return }
   if (repeat.value === 'all' && current.value) { startTrack(qi.value, auto); return }
   if (!audioOnly.value && settings.value.autoplay && current.value) {
@@ -707,7 +820,8 @@ export function replay() { if (current.value) load() }
 
 // Revenir au dernier titre entendu : il reprend sa place juste avant le titre en cours.
 function goBack() {
-  const h = history.pop()
+  let h = history.pop()
+  while (audioOnly.value && h && !hasDirectAudio(h)) h = history.pop()
   if (!h) return false
   backTo = h.id
   const q = queue.value
@@ -876,7 +990,11 @@ function savePosition() {
 const persist = debounce(savePosition, 800)
 document.addEventListener('visibilitychange', () => {
   if (!current.value) return
-  if (document.hidden) savePosition()
+  if (document.hidden) {
+    savePosition()
+    hoverT = null
+    if (!deferId) yt.releaseWarm()
+  } else scheduleNext()
   lastPS = 0
   positionState()
 })
@@ -899,7 +1017,7 @@ export async function initPlayer() {
 }
 
 // En développement seulement : état lisible depuis la console pour les tests.
-if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow, jumpTo, prev, hoverPrep, prepState }
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, setVolume, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow, jumpTo, prev, hoverPrep, prepState }
 
 // ---------- Préparation du titre suivant ----------
 // Pendant qu'un titre joue, le suivant charge sa vidéo dans un lecteur caché : sa pub passe en
@@ -913,7 +1031,7 @@ let hoverT = null
 let hoverUntil = 0
 const hoverLooked = new Set()
 export function hoverPrep(t) {
-  if (!t?.src || t.id === current.value?.id || !goesToYt(t) || localId(t)) return
+  if (isHandheld() || document.hidden || !t?.src || t.id === current.value?.id || !goesToYt(t) || localId(t)) return
   hoverT = t
   hoverUntil = Date.now() + 30000
   warmHover()
@@ -938,7 +1056,17 @@ function warmHover() {
   yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover')
   return true
 }
-setInterval(() => {
+// Réagir à la file et au début de la lecture plutôt que réveiller le téléphone
+// toutes les 700 ms. L’action de l’utilisateur prime sur la préparation automatique.
+let nextTimer
+function scheduleNext() {
+  clearTimeout(nextTimer)
+  if (!playing.value || loading.value || document.hidden || deferId) return
+  nextTimer = setTimeout(prepareNext, 90)
+}
+
+function prepareNext() {
+  if (document.hidden || deferId || !playing.value || loading.value) return
   if (hoverT) warmHover()
   // Le suivant se prépare aussi quand le titre en cours n'est pas YouTube (Audius, fichier, Jamendo…).
   if (!playing.value || loading.value || (engine === 'yt' && !yt.ytContent.value) || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
@@ -951,14 +1079,31 @@ setInterval(() => {
     return
   }
   const t = ni != null ? queue.value[ni] : null
-  if (!t || !goesToYt(t) || localId(t)) return
+  if (!t || audioOnly.value || !goesToYt(t) || localId(t) || nativeFor(t)) return
+  if (navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
   let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   if (!id && !searchedNext.has(t.id) && yt.ytKey() && yt.searchesLeft() > 10) {
     searchedNext.add(t.id)
-    yt.findVideo(t).catch(() => {})
+    yt.findVideo(t).then(scheduleNext, () => {})
     return
   }
   if (!id || id === '-') return
   const g = knownGaps(id)
   yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
-}, 700)
+}
+
+effect(() => {
+  const [index] = following(1)
+  const t = index != null ? queue.value[index] : null
+  const isPlaying = playing.value
+  const local = isPlaying && t ? localId(t) : null
+  // load() doit encore pouvoir consommer le fichier au changement d'index.
+  queueMicrotask(() => prepareFile(local))
+  if (!isPlaying) {
+    clearTimeout(nextTimer)
+    if (!loading.value && !stale) { cancelDefer(); yt.releaseWarm() }
+    return
+  }
+  if (t && !localId(t)) yt.knownVideo(t)
+  scheduleNext()
+})

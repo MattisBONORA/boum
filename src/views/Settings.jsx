@@ -5,7 +5,7 @@ import { settings, setSetting, exportBackup, importBackup, offline, libraryTrack
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
 import { downloadFile, isIOS, isHandheld, isStandalone, plural } from '../lib/util.js'
-import { ytKey, ytExtVer, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastAdMs } from '../lib/youtube.js'
+import { ytKey, ytExtVer, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastWarmMs, lastAdMs } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -170,7 +170,7 @@ export function ExtRow() {
     return (
       <>
         <Row icon="puzzle-piece" color="#30d158" title="Passe-pubs mobile"
-          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${['1.5', '1.6', '1.7'].includes(ytExtVer.value) ? 'Mets-le à jour avec le guide.' : ''}` : 'Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
+          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${['1.5', '1.6', '1.7', '1.8'].includes(ytExtVer.value) ? 'Installe la version 1.9 avec le guide.' : ''}` : 'Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
           <button class={`btn btn-sm ${on ? 'ext-active' : 'btn-tinted'}`} aria-expanded={open}
             aria-label={on ? 'Actif · Passe-pubs mobile' : 'Guide du passe-pubs mobile'}
             onClick={() => { checkExtension(); setOpen(!open) }}>
@@ -181,6 +181,7 @@ export function ExtRow() {
         <div class="set-text"><button class="btn btn-gray btn-sm" onClick={copyDiag}>Copier le journal de lecture</button></div>
         {delay && <div class="set-text">
           Dernière lecture YouTube · morceau complet en {seconds(delay.full)}.
+          {lastWarmMs.value != null && <div>Préparation du dernier titre · {seconds(lastWarmMs.value)}.</div>}
           {lastAdMs.value != null && <div>Dernière coupure publicitaire détectée · {seconds(lastAdMs.value)}.</div>}
         </div>}
         {open && <div class="set-text ext-steps">
@@ -194,7 +195,7 @@ export function ExtRow() {
           <div class="dim2">Reviens ici après la première lecture pour vérifier la détection.{!ios && ' Chrome sur Android ne prend pas en charge ce script.'}</div>
         </div>}
         <Row icon="picture-in-picture" color="#0a84ff" title="Écoute en arrière-plan"
-          hint="Dans la file, touche « Audio seul » pour enchaîner tes fichiers et la musique libre écran verrouillé. Les titres YouTube ne jouent pas en arrière-plan (règlement de YouTube)." />
+          hint="Laisse « Afficher le clip » désactivé. Avec le script 1.9, Boum essaie la piste audio quand elle est accessible. Dans le grand lecteur, « Arrière-plan » indique les options pour écouter écran verrouillé. La vidéo seule peut être suspendue par le téléphone." />
       </>
     )
   }

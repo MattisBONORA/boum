@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.8
+// Boum · passe-pubs 1.9
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.8'
+  const VER = '1.9'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -39,20 +39,21 @@
   const mobile = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   let active = false
-  let clip = false
   let unlock = false
+  let demandSound = false
   let soundButton
   // Safari peut exiger un geste DANS l'iframe d'origine de la vidéo.
   function updateSoundButton() {
-    if (!active || !unlock || inAd || !watched) { soundButton?.remove(); return }
+    if (!active || !unlock || inAd || !watched || !document.body) { soundButton?.remove(); return }
     if (!soundButton) {
       soundButton = document.createElement('button')
-      soundButton.textContent = 'Activer le son ici'
-      soundButton.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483647;padding:12px 16px;border:0;border-radius:22px;background:#ff5c39;color:white;font:600 15px system-ui;white-space:nowrap'
+      soundButton.textContent = 'Activer le son'
+      soundButton.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:2147483647;padding:0;border:0;background:#ff5c39;color:white;font:600 15px system-ui;white-space:nowrap'
       soundButton.onclick = async () => {
         if (!active || !unlock || inAd || inAdNow(playerEl()) || !watched) return
         const video = watched
         try {
+          if (!demandSound) { await video.play(); return }
           video.muted = false
           if (!video.volume) video.volume = 1
           await video.play()
@@ -61,13 +62,13 @@
       }
     }
     if (!soundButton.isConnected) document.body.append(soundButton)
+    say('unlock-ready')
   }
   function mediaSession(d) {
     active = !!d.active
-    clip = active && !!d.clip
     unlock = active && !!d.unlock
+    demandSound = !!d.confirmed
     updateSoundButton()
-    updatePip()
     if (active) requestPlayback()
     const session = navigator.mediaSession
     if (!session) return
@@ -81,29 +82,33 @@
     }
   }
 
-  // Safari exige un toucher dans la fenêtre qui possède la vidéo pour le mode PiP.
-  let pip
-  function updatePip() {
-    // Mini-lecteur (image dans l'image) retiré pour YouTube : il sert à écouter hors de l'app.
-    pip?.remove(); return
-    const v = watched
-    const standard = document.pictureInPictureEnabled && v?.requestPictureInPicture
-    let safari = false
-    try { safari = v?.webkitSupportsPresentationMode?.('picture-in-picture') } catch {}
-    if (!clip || !v || inAd || (!standard && !safari)) { pip?.remove(); return }
-    if (!pip) {
-      pip = document.createElement('button')
-      pip.textContent = 'Mini-lecteur'
-      pip.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:2147483647;padding:10px 14px;border:0;border-radius:22px;background:#111e;color:white;font:600 14px system-ui'
-      pip.onclick = async () => {
-        if (!active || inAd || !watched) return
-        try {
-          if (document.pictureInPictureEnabled && watched.requestPictureInPicture) await watched.requestPictureInPicture()
-          else watched.webkitSetPresentationMode('picture-in-picture')
-        } catch { say('pip-error') }
-      }
-    }
-    if (!pip.isConnected) document.body.append(pip)
+  // Le lecteur peut proposer une piste audio publique à côté de la vidéo.
+  // Pas de déchiffrement, de clé ni de requête à un service intermédiaire.
+  let wanted = ''
+  let offered = ''
+  function offerAudio() {
+    if (!mobile || !wanted || wanted === offered) return
+    try {
+      let response
+      try {
+        const raw = playerEl()?.getPlayerResponse?.()
+        response = typeof raw === 'string' ? JSON.parse(raw) : raw
+      } catch {}
+      if (response?.videoDetails?.videoId !== wanted || !response.streamingData) response = window.ytInitialPlayerResponse
+      const info = response?.videoDetails
+      if (info?.videoId !== wanted || info.isPrivate || info.isLive || response.playabilityStatus?.status !== 'OK') return
+      const audio = document.createElement('audio')
+      const available = (response.streamingData?.adaptiveFormats || []).filter(f =>
+        f.url && !f.signatureCipher && !f.cipher && !f.drmFamilies?.length && !f.licenseInfos?.length &&
+        f.mimeType?.startsWith('audio/') && (!f.audioTrack || f.audioTrack.audioIsDefault) &&
+        audio.canPlayType(f.mimeType))
+      const track = available.find(f => f.mimeType.startsWith('audio/mp4')) || available[0]
+      if (!track) return
+      const url = new URL(track.url)
+      if (url.protocol !== 'https:' || !url.hostname.endsWith('.googlevideo.com') || url.pathname !== '/videoplayback') return
+      offered = wanted
+      say('audio', { id: wanted, url: track.url, mime: track.mimeType })
+    } catch {}
   }
 
   // Réglages. Boum peut les changer pendant les tests (message « cfg »).
@@ -111,7 +116,7 @@
   // far : pub très longue → on saute d'un coup jusqu'à « far » secondes de la fin (0 = jamais).
   // rate : vitesse pendant la pub (0 = on n'y touche pas). jump : avancer la pub.
   // skip : cliquer « Ignorer » (sans effet aujourd'hui, gardé pour les tests). diag : journal détaillé.
-  const cfg = { margin: 0.25, far: 20, rate: mobile ? 12 : 0, jump: true, skip: false, diag: false }
+  const cfg = { margin: 0.15, far: 20, rate: mobile ? 16 : 4, jump: true, skip: false, diag: false }
 
   addEventListener('message', (e) => {
     const d = e.data
@@ -119,6 +124,10 @@
     if (d.type === 'cfg' && d.cfg && typeof d.cfg === 'object') {
       for (const k of Object.keys(cfg)) if (k in d.cfg) cfg[k] = d.cfg[k]
       say('cfg', { cfg: { ...cfg } })
+    } else if (mobile && d.type === 'track') {
+      wanted = /^[a-zA-Z0-9_-]{11}$/.test(d.id) ? d.id : ''
+      offered = ''
+      if (wanted) offerAudio()
     } else if (mobile && d.type === 'session') {
       mediaSession(d)
     } else if (d.type === 'reload-ext') {
@@ -174,8 +183,13 @@
   let movedAt = 0
   let stuckSaid = false
 
-  // Pas de lecture YouTube en arrière-plan : le règlement de YouTube l'interdit. Le script ne
-  // retient donc pas la pause que le lecteur décide quand la page passe en arrière-plan.
+  // L’audio natif reste prioritaire. Sur les navigateurs qui laissent
+  // continuer le média, conserver uniquement la session du lecteur audible.
+  if (mobile) document.addEventListener('visibilitychange', (event) => {
+    if (document.hidden && active && !inAd && watched && !watched.paused && !watched.muted) {
+      event.stopImmediatePropagation()
+    }
+  }, true)
 
   function normalSpeed(v) {
     if (originalRate == null) return
@@ -183,22 +197,26 @@
     originalRate = null
   }
 
+  const seen = new WeakSet()
   function watch(v) {
     if (watched === v) return
     normalSpeed(watched)
     watched = v
     updateSoundButton()
-    updatePip()
     if (mobile) v.playsInline = true
-    if (mobile) v.addEventListener('progress', () => {
-      if (watched === v && inAd && Date.now() - lastJump >= 90) tick()
-    })
+    if (seen.has(v)) return
+    seen.add(v)
+    for (const event of ['progress', 'canplay', 'durationchange', 'seeked']) {
+      v.addEventListener(event, () => {
+        if (watched === v && inAd && !v.seeking && Date.now() - lastJump >= 60) tick()
+      })
+    }
     for (const n of ['waiting', 'stalled', 'ended', 'seeking', 'seeked', 'emptied', 'loadedmetadata', 'playing', 'pause']) {
       v.addEventListener(n, () => {
         // Nouvelle source sans pub = le morceau : vitesse normale tout de suite.
         if (v === watched && !inAdNow(playerEl())) normalSpeed(v)
-        if (n === 'loadedmetadata' && v === watched) updatePip()
-        if (n === 'emptied') adKey = ''
+        if (v === watched && (n === 'loadedmetadata' || n === 'playing')) offerAudio()
+        if (n === 'emptied' && v === watched) { adKey = ''; normalSpeed(v) }
         if (cfg.diag) say('ev', { n, t: +v.currentTime.toFixed(2), d: +(v.duration || 0).toFixed(2), rs: v.readyState })
       })
     }
@@ -217,7 +235,6 @@
         adKey = ''
         normalSpeed(watched)
         updateSoundButton()
-        updatePip()
         say('end', { ms: now - adStart, jumps })
       }
       return
@@ -226,10 +243,10 @@
       inAd = true
       adStart = now
       jumps = 0
+      lastJump = 0
       updateSoundButton()
-      updatePip()
       say('start')
-      timer = setInterval(tick, mobile ? 110 : 160)
+      timer = setInterval(tick, 200)
     }
 
     // Plusieurs pubs peuvent se suivre : chacune a sa durée.
@@ -250,7 +267,7 @@
       btn.click()
       if (!skipSaid) { skipSaid = true; say('skip', { d: v && Math.round(v.duration) }) }
     }
-    if (!v || !isFinite(v.duration) || v.duration <= 0) return
+    if (!v || v.seeking || !isFinite(v.duration) || v.duration <= 0) return
 
     // Pub figée (rien ne bouge depuis 2 s alors qu'elle n'est pas en pause) : on le signale.
     if (Math.abs(v.currentTime - lastT) > 0.01 || v.paused) { lastT = v.currentTime; movedAt = now; stuckSaid = false }
@@ -265,7 +282,7 @@
       if (originalRate == null) originalRate = v.playbackRate
       try { v.playbackRate = cfg.rate } catch {
         // Certains navigateurs refusent les vitesses élevées.
-        if (mobile) {
+        if (cfg.rate) {
           cfg.rate = cfg.rate > 8 ? 8 : cfg.rate > 4 ? 4 : 0
           if (cfg.rate) try { v.playbackRate = cfg.rate } catch {}
         }
@@ -282,7 +299,7 @@
       return
     }
     const target = end - cfg.margin
-    if (cfg.jump && target > v.currentTime + 0.5 && now - lastJump > (mobile ? 85 : 150)) {
+    if (cfg.jump && target > v.currentTime + 0.5 && now - lastJump >= 60) {
       lastJump = now
       jumps++
       try { v.currentTime = target } catch { return }

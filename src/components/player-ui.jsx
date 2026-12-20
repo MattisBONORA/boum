@@ -10,7 +10,7 @@ import {
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
-import { ytSlot, ytSkip, ytManual, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
+import { ytSlot, ytSkip, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile, isHandheld } from '../lib/util.js'
 import { go } from '../lib/router.js'
@@ -56,16 +56,12 @@ function Volume() {
 // Sur ordinateur, pas de bouton « Activer le son » : le son revient au premier clic ou à la première touche.
 if (!isHandheld()) for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (audioNeedsTap.value || ytNeedsTap.value) resumeSound() }, true)
 
-// Sur téléphone, la vidéo à toucher s'affiche tout de suite : un seul toucher, directement sur la vidéo
-// (Safari n'accepte que ce geste-là pour lancer le son de YouTube).
-if (isHandheld()) ytNeedsTap.subscribe((v) => { if (v && !ytAd.value) ytManual.value = true })
-
+// Sur mobile, une demande de geste ne doit jamais afficher le clip toute seule.
 export function SoundPrompt() {
-  if (ytManual.value) return null
+  if (ytManual.value || ytUnlock.value || !isHandheld()) return null
   if (ytSkip.value) return <button class="btn btn-fill sound-prompt" onClick={() => { ytManual.value = true }}>Afficher le bouton Ignorer</button>
   if (!audioNeedsTap.value && !ytNeedsTap.value) return null
-  if (!isHandheld()) return null
-  if (ytNeedsTap.value && !audioNeedsTap.value) return null // la vidéo à toucher est déjà affichée
+  if (ytNeedsTap.value && ytRetryTap.value) return <button class="btn btn-fill sound-prompt" onClick={() => { ytManual.value = true }}>Ouvrir le lecteur pour activer le son</button>
   return <button class="btn btn-fill sound-prompt" onClick={resumeSound}>
     <Icon name="speaker-high-fill" size={20} />Activer le son
   </button>

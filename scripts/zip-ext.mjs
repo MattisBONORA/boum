@@ -44,7 +44,7 @@ const header = [
   '// @description  ' + manifest.description,
   ...script.matches.map((pattern) => '// @match        ' + pattern),
   '// @run-at       document-start',
-  '// @inject-into  content',
+  '// @inject-into  page',
   '// @grant        none',
   '// ==/UserScript==',
   ''
