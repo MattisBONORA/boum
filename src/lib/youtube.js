@@ -90,7 +90,11 @@ addEventListener('message', (e) => {
     sl.version = String(d.ver || '1.0')
     sendSession(sl)
     askForAudio(sl)
-    if (sl === A()) checkExtension()
+    if (sl === A()) {
+      // La première sonde peut avoir précédé le chargement du script.
+      if (sl === probeSlot && ytChecking.value) { clearTimeout(probeTimer); ytChecking.value = false }
+      checkExtension()
+    }
     return
   }
   if (d.type === 'cfg' && sl === A() && sl === probeSlot && ytChecking.value && d.cfg && typeof d.cfg === 'object') {
@@ -155,6 +159,16 @@ let handlers = {}
 let vol = 100
 
 const mobile = isHandheld()
+const ecoKey = 'boum-mobile-eco'
+export const energySaver = signal(false)
+if (mobile) {
+  try { energySaver.value = localStorage.getItem(ecoKey) === '1' } catch {}
+}
+export function setEnergySaver(on) {
+  if (!mobile) return
+  energySaver.value = !!on
+  try { localStorage.setItem(ecoKey, on ? '1' : '0') } catch {}
+}
 // Deux lecteurs : celui qu'on entend (A) et un relais caché qui prépare le titre suivant
 // (sa pub passe en coulisses, sans le son). Au changement, ils échangent leurs rôles.
 // Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, deux relais :
@@ -217,7 +231,7 @@ function loadApi() {
 // À la réouverture, amorcer uniquement le script commun aux vidéos.
 // Aucune iframe, recherche ni lecture avant le choix de l’utilisateur.
 export function prepareApi() {
-  if (apiP || document.hidden || !navigator.onLine || navigator.connection?.saveData ||
+  if (apiP || energySaver.value || document.hidden || !navigator.onLine || navigator.connection?.saveData ||
       /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
   loadApi().catch(() => {}) // Le clic pourra réessayer si le réseau revient.
 }
@@ -493,7 +507,7 @@ function sampleStartup(sl, request) {
 }
 
 function monitor() {
-  const paused = confirmed && !ytAd.value && P()?.getPlayerState?.() === 2
+  const paused = confirmed && ytContent.value && !ytAd.value && P()?.getPlayerState?.() === 2
   if (!expected || userPaused || paused) {
     clearInterval(monitorTimer)
     monitorTimer = null
@@ -518,7 +532,17 @@ function monitor() {
   // Juste après une avance dans le titre, seuls les signes sûrs (autre vidéo, barre de pub) comptent.
   const seeking = confirmed && Date.now() - seekAt < 3000
   const sig = seeking ? x.sig.filter((s) => s === 'id' || s === 'pdur' || s === 'dur') : x.sig
-  const adNow = A().extAd || sig.length > 0 || (!seeking && stuck >= 4)
+  // Safari peut rester en mémoire tampon, même après la promotion
+  // d’un titre prêt. Une horloge immobile au démarrage ne prouve pas une pub.
+  const adNow = A().extAd || sig.length > 0 || (confirmed && ytContent.value && !seeking && stuck >= 4)
+  if (mobile && !ytContent.value && !ytNeedsTap.value && !document.hidden &&
+      !adNow && !ytAd.value && Date.now() - lastMove > 8000) {
+    logEvent('démarrage bloqué, état ' + x.st)
+    handlers.error?.('timeout')
+    return
+  }
+  if (mobile && !ytContent.value && confirmed && !adNow && !ytAd.value && x.st === 2 &&
+      Date.now() - lastMove > 1500) ytNeedsTap.value = true
   if (adNow) {
     okTicks = 0
     adTicks++
@@ -544,7 +568,7 @@ function monitor() {
     }
     // Sur mobile, recharger une pub relance souvent le décompte. Laisser
     // le bouton natif accessible si le script est absent ou n'avance plus.
-    if (mobile && !A().extOrigin && Date.now() - adSince > 5000) ytSkip.value = true
+    if (mobile && ((!A().extOrigin && Date.now() - adSince > 5000) || Date.now() - lastMove > 8000)) ytSkip.value = true
     if (!mobile && !A().extOrigin && x.adLen > LONG_AD && (x.raw ?? x.t) < x.adLen - 4 && Date.now() - rerollAt > 4000) {
       if (rerolls < MAX_REROLLS) {
         rerolls++
@@ -759,7 +783,7 @@ function crossfade(oldP, newP, ms = FADE_MS) {
 
 let loadedAt = 0
 function ensureMonitor() {
-  if (!monitorTimer) monitorTimer = setInterval(monitor, 400)
+  if (!monitorTimer) monitorTimer = setInterval(monitor, energySaver.value && ytContent.value ? 850 : 400)
 }
 function startMonitor() {
   stuck = okTicks = adTicks = 0
@@ -988,7 +1012,17 @@ ytAd.subscribe(() => host && follow())
 ytSkip.subscribe(() => host && follow())
 settings.subscribe(() => { if (host) { follow(); sendSession(A()) } })
 ytVisible.subscribe((v) => { if (v) ensureHost(); if (host) follow() })
-ytContent.subscribe(() => host && follow())
+function refreshMonitor() {
+  if (!monitorTimer) return
+  clearInterval(monitorTimer)
+  monitorTimer = null
+  ensureMonitor()
+}
+energySaver.subscribe(() => refreshMonitor())
+ytContent.subscribe(() => {
+  if (energySaver.value) refreshMonitor()
+  if (host) follow()
+})
 ytManual.subscribe(() => host && follow())
 
 // ---- Recherche du clip correspondant à un titre ----
@@ -1061,7 +1095,14 @@ async function api(path, params) {
   const key = ytKey()
   const u = new URL('https://www.googleapis.com/youtube/v3/' + path)
   Object.entries({ ...params, key }).forEach(([k, v]) => u.searchParams.set(k, v))
-  const r = await fetch(u)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10000)
+  let r
+  try { r = await fetch(u, { signal: controller.signal }) }
+  catch (e) {
+    if (controller.signal.aborted) throw new Error('YouTube ne répond pas à la recherche')
+    throw e
+  } finally { clearTimeout(timer) }
   if (r.ok) {
     if (key === ytKey()) spend(path)
     return r.json()

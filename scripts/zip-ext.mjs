@@ -41,6 +41,10 @@ const header = [
   '// @name         ' + manifest.name,
   '// @namespace    https://mattisbonora.github.io/boum/',
   '// @version      ' + manifest.version,
+  ...process.env.BOUM_PREVIEW_ORIGIN ? [] : [
+    '// @updateURL    https://mattisbonora.github.io/boum/test/boum.user.js',
+    '// @downloadURL  https://mattisbonora.github.io/boum/test/boum.user.js'
+  ],
   '// @description  ' + manifest.description,
   ...script.matches.map((pattern) => '// @match        ' + pattern),
   '// @run-at       document-start',
@@ -58,3 +62,4 @@ if (process.env.BOUM_PREVIEW_ORIGIN) {
   source = source.replace('const BOUM = [', () => 'const BOUM = [' + JSON.stringify(url.origin) + ', ')
 }
 writeFileSync(new URL('../public/boum.user.js', import.meta.url), header + source)
+writeFileSync(new URL('../public/boum-' + manifest.version + '.user.js', import.meta.url), header + source)

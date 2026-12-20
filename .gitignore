@@ -5,3 +5,4 @@ dist/
 .DS_Store
 .claude/
 public/boum.user.js
+public/boum-*.user.js

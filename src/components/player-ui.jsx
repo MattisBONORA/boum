@@ -10,7 +10,7 @@ import {
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
-import { ytSlot, ytSkip, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
+import { energySaver, ytSlot, ytSkip, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile, isHandheld } from '../lib/util.js'
 import { go } from '../lib/router.js'
@@ -20,26 +20,45 @@ export const panel = signal(null) // 'lyrics' | 'queue' | null (dans le lecteur 
 export const sidePanel = signal(null) // ordinateur : 'queue' | 'lyrics' | null (panneau latéral)
 
 // ---------- Barre de progression ----------
-export function Scrub({ thin, class: cls = '' }) {
-  const ref = useRef()
+export function Scrub({ thin, class: cls = '', children }) {
+  const pointer = useRef(null)
   const [drag, setDrag] = useState(null)
+  const id = current.value?.id
   const d = pendingTrack.value ? 0 : dur.value || 0
-  const v = pendingTrack.value ? 0 : drag ?? pos.value
-  const pct = d ? Math.min(100, (v / d) * 100) : 0
-  const at = (e) => {
-    const r = ref.current.getBoundingClientRect()
-    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * d
+  const v = d ? Math.min(d, drag ?? pos.value) : 0
+  const pct = d ? (v / d) * 100 : 0
+  const cancel = () => { pointer.current = null; setDrag(null) }
+  useLayoutEffect(cancel, [id, !!d])
+  const at = e => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))) * d
   }
-  return (
-    <div ref={ref} class={`scrub ${thin ? 'thin' : ''} ${drag != null ? 'drag' : ''} ${cls}`}
-      onPointerDown={(e) => { if (!d) return; e.currentTarget.setPointerCapture(e.pointerId); setDrag(at(e)) }}
-      onPointerMove={(e) => drag != null && setDrag(at(e))}
-      onPointerUp={(e) => { if (drag != null) { seek(at(e)); setDrag(null) } }}
-      onPointerCancel={() => setDrag(null)}
-      role="slider" aria-label="Position" aria-valuemin={0} aria-valuemax={Math.round(d)} aria-valuenow={Math.round(v)}>
+  return <>
+    <div class={`scrub ${thin ? 'thin' : ''} ${drag != null ? 'drag' : ''} ${cls}`}
+      onPointerDown={e => {
+        if (!d || e.button !== 0 || pointer.current != null) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        pointer.current = e.pointerId
+        setDrag(at(e))
+      }}
+      onPointerMove={e => { if (pointer.current === e.pointerId) setDrag(at(e)) }}
+      onPointerUp={e => {
+        if (pointer.current !== e.pointerId) return
+        cancel()
+        if (d) seek(at(e))
+      }}
+      onPointerCancel={cancel} onLostPointerCapture={cancel}
+      onContextMenu={e => e.preventDefault()}
+      onKeyDown={e => {
+        const times = { ArrowLeft: v - 5, ArrowRight: v + 5, Home: 0, End: d }
+        if (d && Object.hasOwn(times, e.key)) { e.preventDefault(); e.stopPropagation(); seek(times[e.key]) }
+      }}
+      role="slider" tabIndex={d ? 0 : -1} aria-disabled={!d} aria-label="Position"
+      aria-valuemin={0} aria-valuemax={Math.round(d)} aria-valuenow={Math.round(v)} aria-valuetext={fmtTime(v)}>
       <div class="scrub-track"><div class="scrub-fill" style={{ width: pct + '%' }} /></div>
     </div>
-  )
+    {children?.(v, d)}
+  </>
 }
 
 function Volume() {
@@ -517,6 +536,7 @@ function Queue() {
 
 // ---------- Lecteur plein écran ----------
 function NowBackground({ art }) {
+  if (energySaver.value) return <div class="np-bg" style={{ background: 'linear-gradient(160deg, #242430, #09090d 76%)' }} />
   return (
     <div class="np-bg">
       {art && <><img src={art} class="np-blob a" alt="" /><img src={art} class="np-blob b" alt="" /><img src={art} class="np-blob c" alt="" /></>}
@@ -593,8 +613,9 @@ export function NowPlaying() {
               <button class="np-circle" onClick={(e) => openTrackMenu(e, t)} aria-label="Plus"><Icon name="dots-three-bold" size={20} /></button>
             </div>
             <div class="np-scrub">
-              <Scrub />
-              <div class="np-times"><span>{fmtTime(pendingTrack.value ? 0 : pos.value)}</span><span class="np-mid"><ModePill />{!pendingTrack.value && mode.value === 'yt' && t.src !== 'youtube' && <button class="bad-ver" onClick={() => reportBad(t)} title="Remix, live, fausse version… : Boum passe à une autre version de ce titre">Mauvaise version ?</button>}</span><span>-{fmtTime(pendingTrack.value ? t.duration : Math.max(0, (dur.value || 0) - pos.value))}</span></div>
+              <Scrub>{(time, duration) =>
+              <div class="np-times"><span>{fmtTime(time)}</span><span class="np-mid"><ModePill />{!pendingTrack.value && mode.value === 'yt' && t.src !== 'youtube' && <button class="bad-ver" onClick={() => reportBad(t)} title="Remix, live, fausse version… : Boum passe à une autre version de ce titre">Mauvaise version ?</button>}</span><span>-{fmtTime(pendingTrack.value ? t.duration : Math.max(0, duration - time))}</span></div>}
+              </Scrub>
             </div>
             <div class="np-controls">
               <IconBtn icon="shuffle-bold" size={20} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} class="np-side" />

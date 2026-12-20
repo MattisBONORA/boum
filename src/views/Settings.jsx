@@ -1,3 +1,4 @@
+import { version as scriptVersion } from '../../extension/manifest.json'
 import { useEffect, useState } from 'preact/hooks'
 import { testSound, lastStart } from '../lib/player.js'
 import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
@@ -5,7 +6,7 @@ import { settings, setSetting, exportBackup, importBackup, offline, libraryTrack
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
 import { downloadFile, isIOS, isHandheld, isStandalone, plural } from '../lib/util.js'
-import { ytKey, ytExtVer, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastWarmMs, lastAdMs } from '../lib/youtube.js'
+import { energySaver, setEnergySaver, ytKey, ytExtVer, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastWarmMs, lastAdMs } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -149,12 +150,12 @@ export function ExtRow() {
     const verify = () => { if (!document.hidden) checkExtension() }
     verify()
     document.addEventListener('visibilitychange', verify)
-    const timer = setInterval(verify, 15000)
+    const timer = energySaver.value ? null : setInterval(verify, 15000)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', verify)
     }
-  }, [])
+  }, [energySaver.value])
   const [open, setOpen] = useState(false)
   const on = !!ytExtVer.value
   const delay = lastStart.value
@@ -164,19 +165,29 @@ export function ExtRow() {
   const copy = () => { navigator.clipboard?.writeText(page).then(() => toast('Adresse copiée : colle-la dans un nouvel onglet'), () => {}) }
   if (isHandheld()) {
     const ios = isIOS()
+    const outdated = on && ytExtVer.value.localeCompare(scriptVersion, 'en', { numeric: true }) < 0
+    const scriptUrl = import.meta.env.BASE_URL + 'boum-' + scriptVersion + '.user.js'
     const manager = ios ? 'Userscripts' : 'Tampermonkey'
     const browser = ios ? 'Safari' : 'Firefox pour Android'
     const url = ios ? 'https://apps.apple.com/app/id1463298887' : 'https://addons.mozilla.org/android/addon/tampermonkey/'
     return (
       <>
-        <Row icon="puzzle-piece" color="#30d158" title="Passe-pubs mobile"
-          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${['1.5', '1.6', '1.7', '1.8', '1.9'].includes(ytExtVer.value) ? 'Installe la version 1.10 avec le guide.' : ''}` : 'Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
-          <button class={`btn btn-sm ${on ? 'ext-active' : 'btn-tinted'}`} aria-expanded={open}
-            aria-label={on ? 'Actif · Passe-pubs mobile' : 'Guide du passe-pubs mobile'}
+        <Row icon="lightning-fill" color="#e2a126" title="Économie d’énergie"
+          hint="Sur ce téléphone uniquement. Désactive le préchargement vidéo et allège l’affichage. Le titre suivant peut mettre plus longtemps à démarrer.">
+          <Switch checked={energySaver.value} onChange={setEnergySaver} label="Économie d’énergie" />
+        </Row>
+        <Row icon="puzzle-piece" color={outdated ? '#ff9f0a' : '#30d158'} title="Passe-pubs mobile"
+          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${outdated ? 'Version ' + scriptVersion + ' disponible.' : ''}` : 'Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
+          <button class={`btn btn-sm ${on && !outdated ? 'ext-active' : 'btn-tinted'}`} aria-expanded={open}
+            aria-label={outdated ? 'Mettre à jour le passe-pubs mobile' : on ? 'Actif · Passe-pubs mobile' : 'Guide du passe-pubs mobile'}
             onClick={() => { checkExtension(); setOpen(!open) }}>
-            {on ? <><Icon name="check-bold" size={15} />Actif</> : ytChecking.value ? 'Vérification…' : open ? 'Fermer' : 'Guide'}
+            {outdated ? 'Mettre à jour' : on ? <><Icon name="check-bold" size={15} />Actif</> : ytChecking.value ? 'Vérification…' : open ? 'Fermer' : 'Guide'}
           </button>
         </Row>
+        {(open || outdated || !on) && <div class="set-text">
+          <a class="btn btn-tinted btn-sm" href={scriptUrl}>Installer la version {scriptVersion}</a>
+          {outdated && <p>Remplace la version {ytExtVer.value} dans {manager}. Si les deux copies existent, désactive l’ancienne. Ferme ensuite les onglets Boum et rouvre le site dans {browser}.</p>}
+        </div>}
         {ytFailure.value && <div class="set-text" role="status">{ytFailure.value}</div>}
         <div class="set-text"><button class="btn btn-gray btn-sm" onClick={copyDiag}>Copier le journal de lecture</button></div>
         {delay && <div class="set-text">
@@ -188,8 +199,8 @@ export function ExtRow() {
           <ol>
             <li>Ouvre Boum dans <b>{browser}</b>{isStandalone() ? ' depuis le navigateur, en dehors de l’app installée' : ''}. Installe <a class="link" href={url} target="_blank" rel="noopener">{manager}</a>.</li>
             {ios && <li>Dans Userscripts, choisis un dossier pour tes scripts. Active l’extension dans les réglages de Safari.</li>}
-            <li><a class="btn btn-tinted btn-sm" href={import.meta.env.BASE_URL + 'boum.user.js'}>Ouvrir boum.user.js</a><br />
-              {ios ? 'Dans le menu de Safari, ouvre Userscripts et confirme l’installation. Si Safari télécharge le fichier, place-le dans le dossier choisi.' : 'Confirme l’installation dans Tampermonkey.'}</li>
+            <li><a class="btn btn-tinted btn-sm" href={scriptUrl}>Ouvrir le script {scriptVersion}</a><br />
+              {ios ? 'Dans le menu de Safari, ouvre Userscripts et confirme l’installation. Si Safari télécharge le fichier, place-le dans le dossier choisi et garde une seule copie active.' : 'Confirme l’installation dans Tampermonkey.'}</li>
             <li>Autorise l’extension sur Boum et les lecteurs intégrés de www.youtube.com et www.youtube-nocookie.com. Recharge Boum et lance un titre YouTube.</li>
           </ol>
           <div class="dim2">Reviens ici après la première lecture pour vérifier la détection.{!ios && ' Chrome sur Android ne prend pas en charge ce script.'}</div>

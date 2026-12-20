@@ -31,6 +31,9 @@ export default defineConfig({
         ]
       },
       workbox: {
+        // Les gestionnaires de scripts doivent recevoir le fichier du réseau.
+        globIgnores: ['**/*.user.js'],
+        navigateFallbackDenylist: [/\.user\.js(?:\?|$)/],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',

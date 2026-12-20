@@ -1036,3 +1036,81 @@ test('Réouverture avec un titre connu, le script seul démarre avant le clic sa
   assert.equal(scripts, 1)
   assert.deepEqual(await page.evaluate(() => [events, yt.ytQuota.value.s || 0]), [['video0'], 0])
 })
+
+test('Safari bloqué en mémoire tampon, le même titre repart sans recherche', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const play = YT.Player.prototype.playVideo
+    YT.Player.prototype.playVideo = function () {
+      if (events.length === 1) this.state(3)
+      else play.call(this)
+    }
+    p.playList(list.slice(0, 1))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value, null, { timeout: 22000 })
+  assert.deepEqual(await page.evaluate(() => [events, p.loading.value, yt.ytQuota.value.s, previews]),
+    [['video0', 'video0'], false, 0, 0])
+})
+
+test('Un ancien script propose la mise à jour vers le fichier mobile versionné', async t => {
+  const page = await setup(t)
+  await page.route('https://www.youtube.com/embed/**', route => route.fulfill({
+    contentType: 'text/html', body: embed.replace("const VER = '1.10'", "const VER = '1.6'")
+  }))
+  await page.evaluate(async () => {
+    await (await import('/tests/ui-fixture.jsx')).mountExtension()
+    p.playList(list.slice(0, 1))
+  })
+  await page.getByRole('button', { name: 'Mettre à jour le passe-pubs mobile' }).waitFor()
+  const link = page.getByRole('link', { name: 'Installer la version 1.10' })
+  assert.match(await link.getAttribute('href'), /boum-1\.10\.user\.js$/)
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.6')
+})
+
+test('Barre tactile, agrandissement et aperçu des temps avant une seule avance', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { mountPlayer } = await import('/tests/hover-fixture.jsx')
+    p.playList(list.slice(0, 1))
+    p.nowOpen.value = true
+    mountPlayer()
+  })
+  await page.waitForFunction(() => yt.ytContent.value && p.dur.value === 200)
+  await page.evaluate(() => {
+    window.seeks = []
+    active().seekTo = time => { seeks.push(time); active().t = time }
+  })
+  const bar = page.locator('.np-scrub .scrub')
+  await bar.waitFor()
+  await page.waitForTimeout(600)
+  const box = await bar.boundingBox()
+  assert.ok(box.height >= 44)
+  const x = box.x + box.width / 2, y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * .751, y)
+  await page.waitForFunction(() => document.querySelector('.np-scrub .scrub-track').offsetHeight >= 14)
+  assert.match(await page.locator('.np-times > span').first().textContent(), /2:(29|30)/)
+  assert.deepEqual(await page.evaluate(() => seeks), [])
+  await page.mouse.up()
+  await page.waitForFunction(() => !document.querySelector('.scrub.drag'))
+  const jumps = await page.evaluate(() => seeks)
+  assert.ok(jumps.length === 1 && Math.abs(jumps[0] - 150) < 1)
+})
+
+test('Économie d’énergie locale, aucun relais automatique et retour au préchargement', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    await (await import('/tests/ui-fixture.jsx')).mountExtension()
+    yt.setEnergySaver(true)
+    p.playList(list)
+  })
+  await page.waitForFunction(() => p.playing.value)
+  await page.waitForTimeout(420)
+  assert.deepEqual(await page.evaluate(() => [events, localStorage.getItem('boum-mobile-eco'), yt.warmSig.value]), [['video0'], '1', []])
+  const eco = page.getByRole('checkbox', { name: 'Économie d’énergie' })
+  assert.ok(await eco.isChecked())
+  await eco.evaluate(el => el.click())
+  await page.waitForFunction(() => p.nextReady.value)
+  assert.deepEqual(await page.evaluate(() => [events, localStorage.getItem('boum-mobile-eco')]), [['video0', 'video1'], '0'])
+})

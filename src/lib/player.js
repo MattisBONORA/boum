@@ -511,6 +511,7 @@ yt.on({
     yt.ytStop(transient)
     yt.ytFailure.value = videoFailure(code)
     if (retry) {
+      if (code === 'timeout' && isHandheld()) toast('Chargement bloqué. Nouvelle tentative…')
       let alternative
       if (transient) alternative = id
       else {
@@ -1072,15 +1073,21 @@ export async function hoverPrep(t) {
 
 // Attendre la fin de la bascule avant de rendre la priorité aux relais.
 function resumePreparations() {
-  if (!deferId && playing.value && !loading.value && !document.hidden) yt.prioritizeVideo(null)
+  if (deferId || !playing.value || loading.value || document.hidden) return
+  if (yt.energySaver.value) yt.releaseWarm(true)
+  else yt.prioritizeVideo(null)
 }
+let nextTimer
+yt.energySaver.subscribe(on => {
+  if (on && !deferId) yt.releaseWarm(true)
+  else if (!on) scheduleNext()
+})
 effect(() => {
   if (!pendingTrack.value && !loading.value && playing.value) queueMicrotask(resumePreparations)
 })
 
 // Réagir à la file et au début de la lecture plutôt que réveiller le téléphone
 // toutes les 700 ms. L’action de l’utilisateur prime sur la préparation automatique.
-let nextTimer
 function scheduleNext() {
   clearTimeout(nextTimer)
   if (!playing.value || loading.value || document.hidden || deferId) return
@@ -1101,7 +1108,7 @@ function prepareNext() {
   }
   const t = ni != null ? queue.value[ni] : null
   if (!t || audioOnly.value || !goesToYt(t) || localId(t) || nativeFor(t)) return
-  if (navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
+  if (yt.energySaver.value || navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
   let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   if (!id && !searchedNext.has(t.id) && yt.ytKey() && yt.searchesLeft() > 10) {
     searchedNext.add(t.id)
