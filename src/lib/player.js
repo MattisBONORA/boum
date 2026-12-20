@@ -382,7 +382,7 @@ yt.on({
     if (engine !== 'yt' || stale) return
     if (s === 1 && yt.ytContent.value) { playing.value = true; loading.value = false; dur.value = yt.ytDuration() || dur.value }
     else if (s === 2 && yt.ytContent.value) playing.value = false
-    else if (s === 3) loading.value = true
+    else if (s === 3 && !yt.ytContent.value) loading.value = true
     // Fin du morceau (et pas la fin d'une pub : là, la position du morceau est à 0).
     else if (s === 0 && yt.ytContent.value && yt.ytTime() > 1) trackEnded()
   },
@@ -815,7 +815,7 @@ export async function initPlayer() {
 }
 
 // En développement seulement : état lisible depuis la console pour les tests.
-if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack }
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek }
 
 // ---------- Préparation du titre suivant ----------
 // Pendant qu'un titre joue, le suivant charge sa vidéo dans un lecteur caché : sa pub passe en
@@ -823,7 +823,7 @@ if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytA
 const searchedNext = new Set()
 let moreFor = null
 setInterval(() => {
-  if (!playing.value || loading.value || !yt.fullPlayback() || !navigator.onLine) return
+  if (!playing.value || loading.value || !yt.ytContent.value || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
   const [ni] = following(1)
   // Lecture auto : les titres similaires arrivent dans la file dès le début, pour préparer le suivant.
   if (ni == null && !audioOnly.value && settings.value.autoplay && repeat.value === 'off' && current.value && moreFor !== current.value.id) {

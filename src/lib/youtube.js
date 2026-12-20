@@ -295,6 +295,11 @@ function logDiag(x, who) {
   // Sauvegardé seulement par l'onglet qui joue (sinon un autre onglet Boum ouvert l'écrase).
   if (expected && Date.now() - diagSaved > 5000) { diagSaved = Date.now(); try { localStorage.setItem('boum-diag', JSON.stringify(diag.slice(-300))) } catch {} }
 }
+// Événement (préparation du suivant, bascule…) : ligne « E » du journal.
+export function logEvent(msg) {
+  diag.push([Date.now(), 'E', null, 0, null, null, 0, 0, msg, ytAd.value ? 1 : 0, confirmed ? 1 : 0, '', '', ''])
+  if (diag.length > 400) diag.splice(0, diag.length - 400)
+}
 // Journal de cet onglet ; à défaut, le dernier sauvegardé.
 window.boumDiag = () => { if (diag.length) return diag.slice(); try { return JSON.parse(localStorage.getItem('boum-diag') || '[]') } catch { return [] } }
 
@@ -466,13 +471,14 @@ export async function ytWarm(id, start = 0, dur = 0) {
   if (!id || id === expected || (sl.warm && sl.warm.id === id && sl.warm.state !== 'failed')) return
   stopWarm(sl)
   const w = sl.warm = { id, start, dur, state: 'loading', ok: 0, prev: null, since: Date.now(), hadAd: false }
+  logEvent('prépare ' + id)
   let p
   try { p = await ensurePlayer(sl, id) } catch { if (sl.warm === w) w.state = 'failed'; return }
   if (sl.warm !== w || sl === A()) return
   try { p.mute(); p.loadVideoById({ videoId: id, startSeconds: start }) } catch { w.state = 'failed'; return }
   w.timer = setInterval(() => {
     if (sl.warm !== w || sl === A()) { clearInterval(w.timer); return }
-    if (Date.now() - w.since > WARM_MAX) { w.state = 'failed'; clearInterval(w.timer); try { p.stopVideo() } catch {} return }
+    if (Date.now() - w.since > WARM_MAX) { w.state = 'failed'; logEvent('abandon ' + id); clearInterval(w.timer); try { p.stopVideo() } catch {} return }
     let x
     try { x = sample(p, id, dur, w.prev) } catch { return }
     w.prev = x
@@ -484,6 +490,7 @@ export async function ytWarm(id, start = 0, dur = 0) {
       clearInterval(w.timer)
       try { p.pauseVideo(); p.seekTo(start, true) } catch {}
       w.state = 'ready'
+      logEvent('prêt ' + id + ' en ' + ((Date.now() - w.since) / 1000).toFixed(1) + ' s' + (w.hadAd ? ' (pub passée)' : ''))
     }
   }, 450)
 }
@@ -542,6 +549,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
   const rl = R()
   if (rl.warm?.id === videoId && rl.warm.state === 'ready' && rl.player) {
     // Le relais est prêt (pub passée) : il prend la main tout de suite, en fondu.
+    logEvent('bascule ' + videoId)
     ++loadId
     const old = A()
     const oldP = old.player
@@ -580,6 +588,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
   }
   if (rl.warm?.id === videoId && rl.warm.state === 'loading' && rl.player) {
     // Le relais est encore dans la pub de ce titre : on le reprend tel quel, sans recommencer la pub.
+    logEvent('reprise ' + videoId + ' (pas encore prêt)')
     ++loadId
     const oldP = A().player
     const w = rl.warm
@@ -609,6 +618,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     checkTap(A().player, videoId)
     return
   }
+  logEvent('charge ' + videoId + (rl.warm ? ' (relais : ' + rl.warm.id + ' ' + rl.warm.state + ')' : ' (rien de préparé)'))
   const request = ++loadId
   mediaTrack = opts.track
   ytContent.value = false
