@@ -4,7 +4,7 @@ import { signal } from '@preact/signals'
 import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
 import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
-  current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi,
+  current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, nextReady,
   toggle, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext,
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
@@ -120,7 +120,7 @@ export function TopBar() {
         <IconBtn icon="shuffle" size={18} label="Aléatoire" active={shuffleOn.value} onClick={toggleShuffle} />
         <IconBtn icon="skip-back-fill" size={22} label="Précédent" onClick={prev} disabled={!t} />
         <PlayBtn size={30} cls="big" />
-        <IconBtn icon="skip-forward-fill" size={22} label="Suivant" onClick={() => next()} disabled={!t} />
+        <IconBtn icon="skip-forward-fill" size={22} label="Suivant" tip={nextReady.value ? 'Suivant · prêt, sans pub' : 'Suivant'} onClick={() => next()} disabled={!t} class={nextReady.value ? 'ready-next' : ''} />
         <IconBtn icon={repeat.value === 'one' ? 'repeat-once' : 'repeat'} size={18} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} />
       </div>
       <div class="tb-lcd">
@@ -175,7 +175,7 @@ export function MiniPlayer() {
       </div>
       <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex' }}>
         <PlayBtn size={26} />
-        <IconBtn icon="skip-forward-fill" size={24} label="Suivant" onClick={() => next()} />
+        <IconBtn icon="skip-forward-fill" size={24} label="Suivant" tip={nextReady.value ? 'Suivant · prêt, sans pub' : 'Suivant'} onClick={() => next()} class={nextReady.value ? 'ready-next' : ''} />
       </div>
       <div class="mini-prog"><i style={{ width: pct + '%' }} /></div>
     </div>
@@ -246,7 +246,7 @@ export function Karaoke() {
       <div class="karaoke-ctl">
         <IconBtn icon="skip-back-fill" size={26} label="Précédent" onClick={prev} />
         <button class="np-play" onClick={toggle} aria-label={busy() ? 'Interrompre' : playing.value ? 'Pause' : 'Lecture'}><Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={36} /></button>
-        <IconBtn icon="skip-forward-fill" size={26} label="Suivant" onClick={() => next()} />
+        <IconBtn icon="skip-forward-fill" size={26} label="Suivant" tip={nextReady.value ? 'Suivant · prêt, sans pub' : 'Suivant'} onClick={() => next()} class={nextReady.value ? 'ready-next' : ''} />
       </div>
     </div>
   )
@@ -283,7 +283,7 @@ function MiniPip() {
         <div class="pip-ctl">
           <IconBtn icon="skip-back-fill" size={20} label="Précédent" onClick={prev} />
           <button class="pip-play" onClick={toggle} aria-label={busy() ? 'Interrompre' : playing.value ? 'Pause' : 'Lecture'}><Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={24} /></button>
-          <IconBtn icon="skip-forward-fill" size={20} label="Suivant" onClick={() => next()} />
+          <IconBtn icon="skip-forward-fill" size={20} label="Suivant" tip={nextReady.value ? 'Suivant · prêt, sans pub' : 'Suivant'} onClick={() => next()} class={nextReady.value ? 'ready-next' : ''} />
         </div>
         <div class="pip-prog"><i style={{ width: pct + '%' }} /></div>
       </div>
@@ -402,6 +402,8 @@ function Queue() {
         <div class={audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow"} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+          {prepState(t) === 'ready' && <span class="prep-pill ok" title="Sa pub est déjà passée : il démarrera tout de suite">Prêt · sans pub</span>}
+          {prepState(t) === 'loading' && <span class="prep-pill wait" title="Sa pub passe en coulisses, sans le son">Pub en cours</span>}
           <button class="trow-more" aria-label="Retirer" onClick={(e) => { e.stopPropagation(); removeFromQueue(base + i) }}><Icon name="x" size={16} /></button>
         </div>
       ))}
@@ -495,7 +497,7 @@ export function NowPlaying() {
               <button class="np-play" onClick={toggle} aria-label={busy() ? 'Interrompre' : playing.value ? 'Pause' : 'Lecture'}>
                 {busy() ? <div class="spinner" /> : <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={50} />}
               </button>
-              <IconBtn icon="skip-forward-fill" size={38} label="Suivant" onClick={() => next()} class="np-skip" />
+              <IconBtn icon="skip-forward-fill" size={38} label="Suivant" tip={nextReady.value ? 'Suivant · prêt, sans pub' : 'Suivant'} onClick={() => next()} class={'np-skip' + (nextReady.value ? ' ready-next' : '')} />
               <IconBtn icon={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={20} label="Répéter" active={repeat.value !== 'off'} onClick={cycleRepeat} class="np-side" />
             </div>
             {!mobile && <div class="np-vol"><Volume /></div>}

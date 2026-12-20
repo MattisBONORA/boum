@@ -17,6 +17,9 @@ export const ytSkip = signal(false) // pub longue : on montre le bouton « Ignor
 export const ytExtVer = signal('')
 export const ytChecking = signal(false)
 export const ytFailure = signal('')
+// Titre suivant préparé : { id, state: 'loading' | 'ready' | 'failed' }. « ready » = sa pub est passée, il démarrera sans pub.
+export const warmSig = signal(null)
+const setWarmSig = (w) => { warmSig.value = w ? { id: w.id, state: w.state } : null }
 let probeTimer
 
 function disconnectScript(sl) {
@@ -414,7 +417,10 @@ function monitor() {
   }
   if (Date.now() - loadedAt < 150000 || ytAd.value) logDiag(x, 'A')
   stuck = x.st === 1 && !x.moved ? stuck + 1 : 0
-  const adNow = A().extAd || x.sig.length > 0 || stuck >= 4
+  // Juste après une avance dans le titre, seuls les signes sûrs (autre vidéo, barre de pub) comptent.
+  const seeking = confirmed && Date.now() - seekAt < 3000
+  const sig = seeking ? x.sig.filter((s) => s === 'id' || s === 'pdur' || s === 'dur') : x.sig
+  const adNow = A().extAd || sig.length > 0 || (!seeking && stuck >= 4)
   if (adNow) {
     okTicks = 0
     adTicks++
@@ -472,13 +478,14 @@ export async function ytWarm(id, start = 0, dur = 0) {
   stopWarm(sl)
   const w = sl.warm = { id, start, dur, state: 'loading', ok: 0, prev: null, since: Date.now(), hadAd: false }
   logEvent('prépare ' + id)
+  setWarmSig(w)
   let p
   try { p = await ensurePlayer(sl, id) } catch { if (sl.warm === w) w.state = 'failed'; return }
   if (sl.warm !== w || sl === A()) return
   try { p.mute(); p.loadVideoById({ videoId: id, startSeconds: start }) } catch { w.state = 'failed'; return }
   w.timer = setInterval(() => {
     if (sl.warm !== w || sl === A()) { clearInterval(w.timer); return }
-    if (Date.now() - w.since > WARM_MAX) { w.state = 'failed'; logEvent('abandon ' + id); clearInterval(w.timer); try { p.stopVideo() } catch {} return }
+    if (Date.now() - w.since > WARM_MAX) { w.state = 'failed'; logEvent('abandon ' + id); setWarmSig(w); clearInterval(w.timer); try { p.stopVideo() } catch {} return }
     let x
     try { x = sample(p, id, dur, w.prev) } catch { return }
     w.prev = x
@@ -490,6 +497,7 @@ export async function ytWarm(id, start = 0, dur = 0) {
       clearInterval(w.timer)
       try { p.pauseVideo(); p.seekTo(start, true) } catch {}
       w.state = 'ready'
+      setWarmSig(w)
       logEvent('prêt ' + id + ' en ' + ((Date.now() - w.since) / 1000).toFixed(1) + ' s' + (w.hadAd ? ' (pub passée)' : ''))
     }
   }, 450)
@@ -499,6 +507,7 @@ function stopWarm(sl) {
   if (!w) return
   clearInterval(w.timer)
   sl.warm = null
+  setWarmSig(null)
   try { sl.player?.mute?.(); sl.player?.stopVideo?.() } catch {}
 }
 // Fondu enchaîné : l'ancien baisse pendant que le nouveau monte.
@@ -557,6 +566,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     clearInterval(rl.warm.timer)
     const w = rl.warm
     rl.warm = null
+    setWarmSig(null)
     cur = rl.i
     markFrames()
     mediaTrack = opts.track
@@ -594,6 +604,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     const w = rl.warm
     clearInterval(w.timer)
     rl.warm = null
+    setWarmSig(null)
     cur = rl.i
     markFrames()
     try { oldP?.mute(); oldP?.stopVideo() } catch {}
@@ -652,7 +663,9 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
 
 export const ytPlay = () => { if (!ytAd.value) enableSound(); else { userPaused = false; ensureMonitor(); P()?.playVideo?.() } }
 export const ytPause = () => { userPaused = true; ytNeedsTap.value = false; P()?.pauseVideo?.() }
-export const ytSeek = (s) => P()?.seekTo?.(s, true)
+// Avancer dans le titre : YouTube recharge un instant. Ce n'est pas une pub : on ne coupe pas le son.
+let seekAt = 0
+export const ytSeek = (s) => { seekAt = Date.now(); prevA = null; stuck = 0; adTicks = 0; P()?.seekTo?.(s, true) }
 // Tant que le morceau n'est pas confirmé (ou pendant une pub), la position reste au départ.
 export const ytTime = () => (ytAd.value || !confirmed ? startAt : P()?.getCurrentTime?.() || 0)
 // Pendant une pub, YouTube donne quand même la durée du morceau (sauf pubs courtes repérées par 'dur').

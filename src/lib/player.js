@@ -35,6 +35,16 @@ export const repeat = signal('off') // off | all | one
 export const volume = signal(1)
 export const nowOpen = signal(false)
 export const upNext = computed(() => queue.value.slice(qi.value + 1))
+// Où en est la préparation d'un titre : 'ready' (démarrera sans pub), 'loading' (sa pub passe), sinon null.
+export function prepState(t) {
+  const w = yt.warmSig.value
+  if (!t || !w || w.state === 'failed') return null
+  return yt.knownVideo(t) === w.id ? w.state : null
+}
+export const nextReady = computed(() => {
+  const [ni] = following(1)
+  return ni != null && prepState(queue.value[ni]) === 'ready'
+})
 
 const audio = new Audio()
 audio.preload = 'auto'
@@ -477,34 +487,46 @@ function goesToYt(t) {
   return t.src === 'youtube' ? !!t.yt : yt.fullPlayback()
 }
 
-// « Suivant » alors que le titre suivant prépare encore sa pub : on ne change pas tout de suite.
-// Le titre en cours continue, et le suivant démarre dès que sa pub est finie. Si le titre en cours
-// se termine avant, le relais est repris tel quel (sa pub continue sans recommencer).
-let waitFor = null
-let waitTm = null
-function pollWait() {
-  clearTimeout(waitTm)
-  waitTm = setTimeout(() => {
-    const w = waitFor
-    if (!w) return
-    if (yt.warmState(w.id) === 'loading' && playing.value && queue.value[w.i]) { pollWait(); return }
-    waitFor = null
-    startTrack(w.i, false, current.value, true)
-  }, 250)
+// Changer de titre pendant qu'un autre joue (Suivant, un titre de la file, une recherche…) :
+// le titre en cours continue pendant que la pub du nouveau passe en coulisses, sans le son,
+// puis le nouveau prend la main en fondu. Si le titre en cours se termine avant, le relais est
+// repris tel quel (sa pub continue sans recommencer).
+let deferTm = null
+let deferId = null
+function cancelDefer() { clearTimeout(deferTm); deferId = null }
+function deferUntilReady(t, run) {
+  cancelDefer()
+  if (!t || !playing.value || loading.value || !navigator.onLine || !yt.fullPlayback()) return false
+  if (!goesToYt(t) || localId(t)) return false
+  const id = yt.knownVideo(t)
+  if (!id || id === '-') return false
+  const st = yt.warmState(id)
+  if (st === 'ready') return false
+  if (st !== 'loading') {
+    const g = knownGaps(id)
+    yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
+    if (yt.warmState(id) !== 'loading') return false
+  }
+  deferId = id
+  const since = Date.now()
+  toast('« ' + t.title + ' » démarre dès que sa pub est passée', { ms: 3000 })
+  const poll = () => {
+    deferTm = setTimeout(() => {
+      if (deferId !== id) return
+      if (yt.warmState(id) === 'loading' && playing.value && Date.now() - since < 60000) { poll(); return }
+      deferId = null
+      run()
+    }, 200)
+  }
+  poll()
+  return true
 }
 
 function startTrack(i, auto = false, from = current.value, force = false) {
   const t = queue.value[i]
   if (!t) return
-  waitFor = null
-  clearTimeout(waitTm)
-  const wid = !force && !auto && playing.value && !loading.value && goesToYt(t) && !localId(t) && yt.knownVideo(t)
-  if (wid && wid !== '-' && yt.warmState(wid) === 'loading') {
-    waitFor = { i, id: wid, since: Date.now() }
-    toast('Le titre suivant prépare sa pub : il démarre dès qu’il est prêt', { ms: 2500 })
-    pollWait()
-    return
-  }
+  if (!force && !auto && t.id !== current.value?.id && deferUntilReady(t, () => { const j = queue.value.indexOf(t); if (j > -1) startTrack(j, false, current.value, true) })) return
+  cancelDefer()
   if (!hasDirectAudio(t)) audioOnly.value = false
   qi.value = i
   if (!auto && playing.value && from?.id === t.id) { persist(); return }
@@ -532,6 +554,9 @@ function trackEnded() {
 // ---------- Commandes ----------
 export function playList(list, start = 0, opts = {}) {
   if (!list?.length) return
+  const target = !opts.shuffle || !opts.random ? list[start] : null
+  if (!opts.now && target && target.id !== current.value?.id && deferUntilReady(target, () => playList(list, start, { ...opts, now: true }))) return
+  cancelDefer()
   audioOnly.value = !!opts.audioOnly
   let l = list.slice()
   let i = start
@@ -560,6 +585,7 @@ export function playNow(t) {
   const q = queue.value
   const at = q.findIndex((x, i) => i > qi.value && x.id === t.id)
   if (at > -1) { startTrack(at); return }
+  if (deferUntilReady(t, () => { const nq = queue.value.slice(); nq.splice(qi.value + 1, 0, t); queue.value = nq; startTrack(qi.value + 1, false, current.value, true) })) return
   const nq = q.slice()
   nq.splice(qi.value + 1, 0, t)
   queue.value = nq
@@ -815,7 +841,7 @@ export async function initPlayer() {
 }
 
 // En développement seulement : état lisible depuis la console pour les tests.
-if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek }
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow }
 
 // ---------- Préparation du titre suivant ----------
 // Pendant qu'un titre joue, le suivant charge sa vidéo dans un lecteur caché : sa pub passe en
@@ -823,6 +849,7 @@ if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytA
 const searchedNext = new Set()
 let moreFor = null
 setInterval(() => {
+  if (deferId) return // un titre choisi prépare déjà sa pub dans le relais
   if (!playing.value || loading.value || !yt.ytContent.value || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
   const [ni] = following(1)
   // Lecture auto : les titres similaires arrivent dans la file dès le début, pour préparer le suivant.
