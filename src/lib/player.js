@@ -498,28 +498,32 @@ function deferUntilReady(t, run) {
   cancelDefer()
   if (!t || !playing.value || loading.value || !navigator.onLine || !yt.fullPlayback()) return false
   if (!goesToYt(t) || localId(t)) return false
-  const id = yt.knownVideo(t)
-  if (!id || id === '-') return false
-  const st = yt.warmState(id)
-  if (st === 'ready') return false
-  if (st !== 'loading') {
-    const g = knownGaps(id)
-    yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
-    if (yt.warmState(id) !== 'loading') return false
-  }
-  deferId = id
-  const since = Date.now()
+  const known = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+  if (known === '-' || (known && yt.warmState(known) === 'ready')) return false
+  const token = {}
+  deferId = token
   toast('« ' + t.title + ' » démarre dès que sa pub est passée', { ms: 3000 })
-  const poll = () => {
+  const finish = () => { if (deferId !== token) return; deferId = null; run() }
+  const poll = (id) => {
     deferTm = setTimeout(() => {
-      if (deferId !== id) return
-      if (yt.warmState(id) === 'loading' && playing.value && Date.now() - since < 60000 && !yt.warmStalled(id)) { poll(); return }
+      if (deferId !== token) return
+      if (yt.warmState(id) === 'loading' && playing.value && !yt.warmStalled(id)) { poll(id); return }
       if (yt.warmStalled(id)) yt.logEvent('relais bloqué : chargement normal de ' + id)
-      deferId = null
-      run()
+      finish()
     }, 200)
   }
-  poll()
+  const go = (id) => {
+    if (deferId !== token) return
+    if (!id || id === '-') { finish(); return }
+    const g = knownGaps(id)
+    yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
+    const st = yt.warmState(id)
+    if (st !== 'loading' && st !== 'ready') { finish(); return }
+    poll(id)
+  }
+  // Vidéo pas encore en mémoire : on la cherche pendant que le titre en cours continue.
+  if (known) go(known)
+  else yt.findVideo(t).then(go, finish)
   return true
 }
 

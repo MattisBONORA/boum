@@ -471,7 +471,7 @@ const WARM_MAX = 90000
 // Le relais ne bouge plus depuis 4 s (pub ou vidéo bloquée, par exemple une vidéo cachée que Safari refuse de lire).
 export function warmStalled(id) {
   const w = R().warm
-  return !!w && w.id === id && w.state === 'loading' && Date.now() - w.lastMove > 4000
+  return !!w && w.id === id && w.state === 'loading' && Date.now() - w.lastMove > 6000
 }
 export function warmState(id) {
   const w = R().warm
