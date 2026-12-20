@@ -109,7 +109,8 @@ function Menu() {
   const mobile = isMobile()
   useEffect(() => {
     if (!m || mobile || !ref.current) { setPos(null); return }
-    const r = ref.current.getBoundingClientRect()
+    // Taille réelle (offset*) : pendant l'animation d'ouverture le menu est réduit, getBoundingClientRect le croirait plus petit.
+    const r = { width: ref.current.offsetWidth, height: ref.current.offsetHeight }
     let x = Math.min(m.x, innerWidth - r.width - 12), y = m.y
     if (y + r.height > innerHeight - 12) y = Math.max(12, innerHeight - r.height - 12)
     setPos({ left: Math.max(12, x), top: y })
