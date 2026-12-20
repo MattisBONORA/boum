@@ -550,12 +550,27 @@ function endPending() {
 
 // Démarre le titre n° i de la file. auto : le précédent vient de finir (rien à prolonger).
 // from : le titre qu'on entend (à donner si la file vient d'être remplacée).
+// Historique d'écoute de la session : « Précédent » ramène aux titres vraiment entendus, dans l'ordre,
+// quelle que soit la façon dont le titre suivant a été lancé (file, recherche, album…).
+let history = []
+let backTo = null
+let startedAt = 0 // le titre peut démarrer après son intro : on compte le temps écouté, pas la position
+function noteHistory(t, heard) {
+  startedAt = Date.now()
+  const back = backTo === t.id
+  backTo = null
+  if (back || !heard || heard.id === t.id || history[history.length - 1]?.id === heard.id) return
+  history.push(heard)
+  if (history.length > 100) history = history.slice(-100)
+}
+
 function startTrack(i, auto = false, from = null) {
   const playingNow = pending ? pending.from : from || current.value
   const keep = !auto && !!(pending || audible())
   qi.value = i
   const t = current.value
   if (!t) return
+  noteHistory(t, playingNow)
   // C'est le titre qu'on entend déjà : il continue, on annule simplement l'attente.
   if (keep && playingNow && t.id === playingNow.id) {
     endPending()
@@ -686,8 +701,25 @@ export async function next(auto = false) {
 // Relance le titre en cours depuis le début (après un changement de version).
 export function replay() { if (current.value) load(true, 0) }
 
+// Revenir au dernier titre entendu : il reprend sa place juste avant le titre en cours.
+function goBack() {
+  const h = history.pop()
+  if (!h) return false
+  backTo = h.id
+  const q = queue.value
+  const i = qi.value
+  if (q[i - 1]?.id === h.id) { startTrack(i - 1); return true }
+  const nq = q.slice()
+  nq.splice(i, 0, h)
+  queue.value = nq
+  startTrack(i)
+  return true
+}
+
 export function prev() {
-  if (!pending && (pos.value > 4 || qi.value <= 0)) { seek(0); return }
+  if (!pending && pos.value > 4 && Date.now() - startedAt > 5000) { seek(0); return }
+  if (goBack()) return
+  if (!pending && qi.value <= 0) { seek(0); return }
   if (qi.value <= 0) return
   startTrack(qi.value - 1)
 }
