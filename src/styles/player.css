@@ -247,6 +247,7 @@
 .icon-btn.ready-next { position: relative; }
 .icon-btn.ready-next::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #30d158; box-shadow: 0 0 0 2px rgba(0,0,0,.5); }
 .prep-pill { flex: none; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
+.prep-pill::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; }
 .prep-pill.ok { color: #30d158; background: rgba(48,209,88,.15); }
 .prep-pill.wait { color: #ff9f0a; background: rgba(255,159,10,.15); }
 

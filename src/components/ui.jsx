@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from 'preact/hooks'
-import { effect, signal } from '@preact/signals'
+import { effect } from '@preact/signals'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime, isHandheld } from '../lib/util.js'
-import { current, playing, playNow, excerptOnly, hoverPrep, hoverSearch, prepState } from '../lib/player.js'
+import { current, playing, playNow, excerptOnly, hoverPrep, prepState } from '../lib/player.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
 import { toast } from './toast.js'
@@ -162,14 +162,12 @@ export function useLongPress(cb, ms = 480) {
 
 // Une seconde sur la même ligne, y compris dans la file. Le curseur et
 // la pastille orange partagent le même état, sans minuterie de surveillance.
-export const orangeHover = signal(null)
 let ring, target, delay, hide, stopWatching
 function stopHover() {
   clearTimeout(delay)
   clearTimeout(hide)
   stopWatching?.()
   target = stopWatching = null
-  orangeHover.value = null
   ring?.remove()
   removeEventListener('pointermove', moveRing)
 }
@@ -190,10 +188,9 @@ function startHover(e, t) {
     hoverPrep(t)
     stopWatching = effect(() => {
       const state = prepState(t)
-      const pending = state === 'loading' || hoverSearch.value === t.id
+      const pending = state === 'loading'
       const ready = state === 'ready' || state === 'direct'
       clearTimeout(hide)
-      orangeHover.value = pending ? t.id : null
       if (!pending && !ready) { ring.remove(); return }
       ring.className = 'prep-cursor on' + (ready ? ' ok' : '')
       if (!ring.isConnected) document.body.appendChild(ring)

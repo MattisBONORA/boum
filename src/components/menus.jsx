@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast, closeToast } from './toast.js'
 import { go, href } from '../lib/router.js'
-import { playNext, addToQueue, playList, removeFromQueue, current, replay } from '../lib/player.js'
+import { playNext, addToQueue, playList, removeFromQueue, current, pendingTrack, replay } from '../lib/player.js'
 import { ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
@@ -428,6 +428,9 @@ function Sheet() {
 function Toasts() {
   return (
     <div class="toasts" aria-live="polite">
+      {pendingTrack.value && !toasts.value.length && (
+        <div class="toast"><span>« {pendingTrack.value.title} » sera joué dès la fin de la pub.</span></div>
+      )}
       {toasts.value.map((t) => (
         t.action
           ? <button class="toast toast-action" key={t.id} onClick={() => { closeToast(t.id); t.action.run() }}>{t.icon && <Icon name={t.icon} size={18} />}<span>{t.msg}</span><b class="toast-btn">{t.action.label}</b></button>

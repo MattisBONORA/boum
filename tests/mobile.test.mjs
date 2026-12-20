@@ -825,12 +825,17 @@ test('Survol dans la file, une seconde synchronise anneau et pastille sans rempl
     const get = YT.Player.prototype.getVideoData
     window.pub = true
     YT.Player.prototype.getVideoData = function () {
-      return pub && this.id === 'video3' ? { video_id: 'coupure' } : get.call(this)
+      return pub && ['video1', 'video3', 'video8'].includes(this.id) ? { video_id: 'coupure' } : get.call(this)
     }
-    p.playList(list)
+    p.playList(list.slice(0, 7))
+    p.heardNow.value = [{ t: list[8], ts: Date.now() }]
     mountQueue()
   })
-  await page.waitForFunction(() => p.nextReady.value)
+  const first = page.locator('.queue-main .qrow').first()
+  await first.locator('.prep-pill.wait').waitFor()
+  await page.evaluate(() => { window.pub = false })
+  await first.locator('.prep-pill.ok').waitFor()
+  await page.evaluate(() => { window.pub = true })
   const third = page.locator('.queue-main .qrow').nth(2)
   await third.hover()
   await page.waitForTimeout(430)
@@ -841,15 +846,23 @@ test('Survol dans la file, une seconde synchronise anneau et pastille sans rempl
   assert.deepEqual(await page.evaluate(() => yt.warmSig.value.map(x => [x.id, x.role, x.state])),
     [['video1', 'next', 'ready'], ['video3', 'hover', 'loading']])
   await page.mouse.move(900, 600)
-  await page.waitForFunction(() => !document.querySelector('.prep-cursor.on, .prep-pill.wait'))
+  await page.waitForFunction(() => !document.querySelector('.prep-cursor.on'))
+  assert.equal(await third.locator('.prep-pill.wait').textContent(), 'Pub en cours')
   await page.evaluate(() => { window.pub = false })
-  await page.waitForFunction(() => yt.warmState('video3') === 'ready')
+  await third.locator('.prep-pill.ok').waitFor()
   await page.locator('.queue-main .qrow').nth(3).hover()
   await page.waitForFunction(() => yt.warmState('video4') === 'ready')
   assert.deepEqual(await page.evaluate(() => [yt.warmState('video1'), yt.warmState('video3'), events]), ['ready', null, ['video0', 'video1', 'video3', 'video4']])
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.playing.value && active().id === 'video1')
   assert.equal(await page.evaluate(() => events.filter(x => x === 'video1').length), 1)
+  await page.evaluate(() => { window.pub = true })
+  const prev = page.locator('.qprev[data-prep-id="dz:8"]')
+  await prev.hover()
+  await prev.locator('.prep-pill.wait').waitFor()
+  await page.mouse.move(900, 600)
+  await page.evaluate(() => { window.pub = false })
+  await prev.locator('.prep-pill.ok').waitFor()
 })
 
 test('Survol dans un album, une seule recherche pour un titre inconnu et aucune au passage rapide', async (t) => {
@@ -870,9 +883,12 @@ test('Survol dans un album, une seule recherche pour un titre inconnu et aucune 
     store.addToLibrary(list.map((t, i) => ({ ...t, yt: undefined, album: 'Album', trackNo: i + 1 })))
     mountAlbum()
   })
+  // Mesurer avant le survol pour que l’attente de stabilité de Playwright
+  // ne prolonge pas le passage rapide au-delà d’une seconde.
+  const dest = await page.locator('.trow').nth(3).boundingBox()
   await page.locator('.trow').nth(1).hover()
   await page.waitForTimeout(330)
-  await page.locator('.trow').nth(3).hover()
+  await page.mouse.move(dest.x + dest.width / 2, dest.y + dest.height / 2)
   await page.waitForFunction(() => yt.warmState('Chanson1234') === 'ready')
   await page.locator('.trow').nth(3).click()
   await page.waitForFunction(() => p.playing.value && p.current.value.id === 'dz:3')
@@ -933,10 +949,12 @@ test('Balayage, nouvelle pochette immédiate et ancien son maintenu pendant une 
   assert.deepEqual(await page.evaluate(() => ['.mini', '.np-art', '.tb-lcd'].map(s =>
     document.querySelector(s + ' img').getAttribute('src') === list[2].artwork)), [true, true, true])
   await page.waitForTimeout(5400)
+  assert.match(await page.locator('.toasts').textContent(), /Titre 2.*fin de la pub/)
   assert.deepEqual(await page.evaluate(() => [p.qi.value, p.playing.value, p.displayedTrack.value.id, active().id, active().st, active().muted, previews]),
     [0, true, 'dz:2', 'video0', 1, false, 0])
   await page.evaluate(() => { window.pub = false })
   await page.waitForFunction(() => p.qi.value === 2 && p.playing.value && yt.ytContent.value)
+  await page.waitForFunction(() => !document.querySelector('.toasts').textContent)
   assert.deepEqual(await page.evaluate(() => [p.pendingTrack.value, active().id, events.filter(id => id === 'video2').length, previews]),
     [null, 'video2', 1, 0])
 })

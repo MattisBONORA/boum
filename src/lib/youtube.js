@@ -640,6 +640,7 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
     if (now - w.since > WARM_MAX || now - w.lastMove > (w.hadAd ? 12000 : 4500)) { failWarm(sl, w); return }
     let x
     try { x = sample(p, id, dur, w.prev) } catch { schedule(400); return }
+    const changed = w.prev?.vid !== x.vid
     w.prev = x
     if (x.moved) w.lastMove = now
     logDiag(x, w.role === 'hover' ? 'H' : 'R')
@@ -654,7 +655,10 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
       w.nudge = now
       try { p.playVideo() } catch {}
     }
-    schedule(sl.extAd ? 600 : now - w.began < 900 ? 115 : 360)
+    // Après une coupure longue sans signal de fin, confirmer rapidement
+    // le retour du morceau sans accélérer les contrôles pendant la pub.
+    const verifying = !x.sig.length && x.st === 1 && x.vid === id && x.d && (x.moved || changed)
+    schedule(sl.extAd ? 600 : verifying || now - w.began < 900 ? 115 : 360)
   }
   w.burst = () => { w.began = Date.now(); schedule(0) }
   w.started = true

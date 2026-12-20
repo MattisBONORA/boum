@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { render } from 'preact'
 import { signal } from '@preact/signals'
-import { Icon, IconBtn, Artwork, Bars, hoverProps, orangeHover } from './ui.jsx'
+import { Icon, IconBtn, Artwork, Bars, hoverProps } from './ui.jsx'
 import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
   current, displayedTrack, pendingTrack, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, nextReady,
@@ -454,6 +454,7 @@ function QueueHistory() {
         <div class="qrow qprev" {...hoverProps(t)} onClick={() => playNow(t)} onContextMenu={(e) => openTrackMenu(e, t)}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
+          <QueuePrep track={t} />
           <button class="trow-more" aria-label="Plus d’options" onClick={(e) => { e.stopPropagation(); openTrackMenu(e, t) }}><Icon name="dots-three-bold" size={18} /></button>
         </div>
       ))}
@@ -461,11 +462,11 @@ function QueueHistory() {
   )
 }
 
-function QueuePrep({ track, first }) {
+function QueuePrep({ track }) {
   const state = prepState(track)
-  if (state === 'ready') return <span class="prep-pill ok" title="Ce titre est prêt à démarrer">Prêt · sans pub</span>
-  if (state === 'direct' && first) return <span class="prep-pill ok" title="Audio complet disponible">Prêt · direct</span>
-  if (state === 'loading' && orangeHover.value === track.id) return <span class="prep-pill wait" title="Préparation en sourdine">Pub en cours</span>
+  if (state === 'ready') return <span class="prep-pill ok" title="Ce titre est prêt à démarrer">Prêt</span>
+  if (state === 'direct') return <span class="prep-pill ok" title="Audio complet disponible">Prêt · direct</span>
+  if (state === 'loading') return <span class="prep-pill wait" title="Préparation en sourdine">Pub en cours</span>
   return null
 }
 
@@ -504,7 +505,7 @@ function Queue() {
         <div class={(audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow") + dg.cls(i)} style={dg.style(i)} {...hoverProps(t)} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
-          <QueuePrep track={t} first={i === 0} />
+          <QueuePrep track={t} />
           <button class="trow-more" aria-label="Plus d’options" onClick={(e) => { e.stopPropagation(); openTrackMenu(e, t, { queue: true, index: base + i }) }}><Icon name="dots-three-bold" size={18} /></button>
           <span class="qgrip" aria-label="Déplacer" title="Glisser pour changer l’ordre" {...dg.grip(i)}><Icon name="dots-six-vertical" size={18} /></span>
         </div>

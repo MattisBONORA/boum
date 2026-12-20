@@ -42,12 +42,16 @@ export const nowOpen = signal(false)
 export const upNext = computed(() => queue.value.slice(qi.value + 1))
 // Où en est la préparation d'un titre : 'ready' (démarrera sans pub), 'loading' (sa pub passe), sinon null.
 // direct : fichier complet sans YouTube (Audius, Jamendo, fichier), il démarre tout de suite sans pub.
+const hoverSearch = signal(null)
+const nextSearch = signal(null)
 export function prepState(t) {
   if (t && hasDirectAudio(t)) return 'direct'
   if (!t) return null
   const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   const w = id && yt.warmSig.value.find((x) => x.id === id && x.state !== 'failed')
-  return w ? w.state : null
+  if (w) return w.state
+  if (hoverSearch.value === t.id || nextSearch.value === t.id || pendingTrack.value?.id === t.id) return 'loading'
+  return null
 }
 export const nextReady = computed(() => {
   const [ni] = following(1)
@@ -1032,7 +1036,6 @@ const searchedNext = new Set()
 let moreFor = null
 // Le survol prolongé est un choix explicite. findVideo consulte la famille
 // avant la recherche et partage la même requête avec un éventuel clic.
-export const hoverSearch = signal(null)
 let hoverRequest = null
 function cancelHoverRequest() {
   hoverRequest = null
@@ -1089,7 +1092,14 @@ function prepareNext() {
   let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   if (!id && !searchedNext.has(t.id) && yt.ytKey() && yt.searchesLeft() > 10) {
     searchedNext.add(t.id)
-    yt.findVideo(t).then(scheduleNext, () => {})
+    nextSearch.value = t.id
+    yt.findVideo(t).then(() => {
+      // Relire la file dès la réponse, sans attendre une seconde temporisation.
+      clearTimeout(nextTimer)
+      prepareNext()
+    }, () => {}).finally(() => {
+      if (nextSearch.value === t.id) nextSearch.value = null
+    })
     return
   }
   if (!id || id === '-') return
