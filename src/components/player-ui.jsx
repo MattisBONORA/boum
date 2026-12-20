@@ -5,6 +5,7 @@ import { Icon, IconBtn, Artwork, Bars } from './ui.jsx'
 import { openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
   current, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, nextAd,
+  heardNow,
   toggle, playNow, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
   waiting, readiness, curGaps, curVideo, readyAhead, excerptOnly, sleepAt, setSleep, prepOn, setPrepAds, prepCount, setPrepCount, PREP_CHOICES, prepLabel } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
@@ -448,15 +449,13 @@ function useQueueDrag(base, n) {
 // sur la file ; on fait défiler vers le haut pour remonter dans l'historique.
 function QueueHistory() {
   const cur = current.value
-  const seen = new Set()
-  const out = []
-  const p = plays.value
-  for (let i = p.length - 1; i >= 0 && out.length < 150; i--) {
-    const t = tracks.value[p[i].t]
-    if (t && !seen.has(t.id) && t.id !== cur?.id) { seen.add(t.id); out.push(t) }
-  }
+  // Écoutes enregistrées (tous appareils) + titres lancés pendant cette session, même sautés tout de suite.
+  const last = new Map()
+  const add = (t, ts) => { if (t && t.id !== cur?.id && !(last.get(t.id)?.ts >= ts)) last.set(t.id, { t, ts }) }
+  for (const p of plays.value.slice(-400)) add(tracks.value[p.t], p.ts || 0)
+  for (const h of heardNow.value) add(h.t, h.ts)
+  const out = [...last.values()].sort((a, b) => a.ts - b.ts).slice(-150).map((x) => x.t)
   if (!out.length) return null
-  out.reverse()
   return (
     <div class="queue-history">
       <div class="queue-head"><span>Historique</span></div>

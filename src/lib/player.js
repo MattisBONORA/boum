@@ -555,7 +555,9 @@ function endPending() {
 let history = []
 let backTo = null
 let startedAt = 0 // le titre peut démarrer après son intro : on compte le temps écouté, pas la position
+export const heardNow = signal([]) // titres lancés pendant cette session : { t, ts }
 function noteHistory(t, heard) {
+  heardNow.value = [...heardNow.value.filter((x) => x.t.id !== t.id), { t, ts: Date.now() }].slice(-200)
   startedAt = Date.now()
   const back = backTo === t.id
   backTo = null
