@@ -242,3 +242,10 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 /* Le menu ne dépasse jamais de la fenêtre : sa liste défile si besoin */
 .menu-layer:not(.sheet-mode) .menu { max-height: calc(100vh - 24px); display: flex; flex-direction: column; }
 .menu-layer:not(.sheet-mode) .menu .menu-items { flex: 1 1 auto; min-height: 0; max-height: none; }
+
+/* Anneau autour du curseur : préparation au survol (il pulse d'environ 1 mm) */
+.prep-cursor { position: fixed; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; z-index: 500; opacity: 0; transition: opacity .2s, border-color .2s; }
+.prep-cursor.on { opacity: .9; animation: prepPulse 1s ease-in-out infinite; }
+.prep-cursor.ok { border-color: #30d158; animation: none; transform: scale(1.1); }
+@keyframes prepPulse { 0%, 100% { transform: scale(.85); } 50% { transform: scale(1.1); } }
+@media (hover: none) { .prep-cursor { display: none; } }

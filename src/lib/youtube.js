@@ -18,8 +18,9 @@ export const ytExtVer = signal('')
 export const ytChecking = signal(false)
 export const ytFailure = signal('')
 // Titre suivant préparé : { id, state: 'loading' | 'ready' | 'failed' }. « ready » = sa pub est passée, il démarrera sans pub.
-export const warmSig = signal(null)
-const setWarmSig = (w) => { warmSig.value = w ? { id: w.id, state: w.state } : null }
+// État des lecteurs cachés : [{ id, state, role }] (role : 'next' = titre suivant, 'hover' = titre survolé ou choisi).
+export const warmSig = signal([])
+const setWarmSig = () => { warmSig.value = slots.filter((s) => s !== A() && s.warm).map((s) => ({ id: s.warm.id, state: s.warm.state, role: s.warm.role })) }
 let probeTimer
 
 function disconnectScript(sl) {
@@ -107,10 +108,20 @@ let vol = 100
 const mobile = isHandheld()
 // Deux lecteurs : celui qu'on entend (A) et un relais caché qui prépare le titre suivant
 // (sa pub passe en coulisses, sans le son). Au changement, ils échangent leurs rôles.
-const slots = [0, 1].map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
+// Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, deux relais :
+// un pour le titre suivant, toujours préparé, et un pour le titre survolé ou choisi. Sur téléphone, un seul (batterie).
+const slots = (isHandheld() ? [0, 1] : [0, 1, 2]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
 let cur = 0
 const A = () => slots[cur]
-const R = () => slots[1 - cur]
+const relays = () => slots.filter((s) => s !== A())
+// Le relais qui prépare (ou a préparé) cette vidéo.
+const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm.state !== 'failed') || relays().find((s) => s.warm && s.warm.id === id)
+// Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon (pour le suivant) le moins utile.
+function relayFor(role) {
+  const rs = relays()
+  return rs.find((s) => s.warm?.role === role) || rs.find((s) => !s.warm || s.warm.state === 'failed') ||
+    (role === 'next' || rs.length === 1 ? rs.find((s) => s.warm?.role !== 'next') || rs[0] : null)
+}
 function markFrames() { slots.forEach((s) => s.frame?.classList.toggle('relay', s !== A())) }
 const P = () => A().player
 
@@ -470,32 +481,39 @@ if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => cur, st: () => ({
 const WARM_MAX = 90000
 // Le relais ne bouge plus depuis 4 s (pub ou vidéo bloquée, par exemple une vidéo cachée que Safari refuse de lire).
 export function warmStalled(id) {
-  const w = R().warm
-  return !!w && w.id === id && w.state === 'loading' && Date.now() - w.lastMove > 6000
+  const w = warmOf(id)?.warm
+  // Une pub qui tarde à démarrer n'est pas un blocage : le titre en cours continue en attendant.
+  return !!w && w.id === id && w.state === 'loading' && !w.hadAd && Date.now() - w.lastMove > 6000
 }
 export function warmState(id) {
-  const w = R().warm
-  return w && w.id === id ? w.state : null
+  return warmOf(id)?.warm?.state || null
 }
-export async function ytWarm(id, start = 0, dur = 0) {
-  const sl = R()
-  if (!id || id === expected || (sl.warm && sl.warm.id === id && sl.warm.state !== 'failed')) return
+export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
+  if (!id || id === expected) return
+  const has = warmOf(id)
+  if (has && has.warm.state !== 'failed') {
+    // Déjà préparé par un relais : il prend ce rôle (l'autre relais garde le sien).
+    if (has.warm.role !== role) { const other = relays().find((s) => s !== has && s.warm?.role === role); if (other) other.warm.role = has.warm.role; has.warm.role = role; setWarmSig() }
+    return
+  }
+  const sl = relayFor(role)
+  if (!sl) return
   stopWarm(sl)
-  const w = sl.warm = { id, start, dur, state: 'loading', ok: 0, prev: null, since: Date.now(), lastMove: Date.now(), hadAd: false }
-  logEvent('prépare ' + id)
-  setWarmSig(w)
+  const w = sl.warm = { id, start, dur, role, state: 'loading', ok: 0, prev: null, since: Date.now(), lastMove: Date.now(), hadAd: false }
+  logEvent('prépare ' + id + (role === 'hover' ? ' (survol)' : ''))
+  setWarmSig()
   let p
   try { p = await ensurePlayer(sl, id) } catch { if (sl.warm === w) w.state = 'failed'; return }
   if (sl.warm !== w || sl === A()) return
   try { p.mute(); p.loadVideoById({ videoId: id, startSeconds: start }) } catch { w.state = 'failed'; return }
   w.timer = setInterval(() => {
     if (sl.warm !== w || sl === A()) { clearInterval(w.timer); return }
-    if (Date.now() - w.since > WARM_MAX) { w.state = 'failed'; logEvent('abandon ' + id); setWarmSig(w); clearInterval(w.timer); try { p.stopVideo() } catch {} return }
+    if (Date.now() - w.since > WARM_MAX) { w.state = 'failed'; logEvent('abandon ' + id); setWarmSig(); clearInterval(w.timer); try { p.stopVideo() } catch {} return }
     let x
     try { x = sample(p, id, dur, w.prev) } catch { return }
     w.prev = x
     if (x.moved) w.lastMove = Date.now()
-    logDiag(x, 'R')
+    logDiag(x, w.role === 'hover' ? 'H' : 'R')
     if (x.sig.length || sl.extAd) { w.ok = 0; w.hadAd = true; try { if (x.st === 2 || x.st === 5 || x.st === -1) p.playVideo() } catch {} return }
     if (x.st === 1 && x.vid === id && x.moved && Date.now() - (sl.extEndAt || 0) > 1500) w.ok++
     else if (x.st !== 1) { try { p.playVideo() } catch {} }
@@ -503,7 +521,7 @@ export async function ytWarm(id, start = 0, dur = 0) {
       clearInterval(w.timer)
       try { p.pauseVideo(); p.seekTo(start, true) } catch {}
       w.state = 'ready'
-      setWarmSig(w)
+      setWarmSig()
       logEvent('prêt ' + id + ' en ' + ((Date.now() - w.since) / 1000).toFixed(1) + ' s' + (w.hadAd ? ' (pub passée)' : ''))
     }
   }, 450)
@@ -513,7 +531,7 @@ function stopWarm(sl) {
   if (!w) return
   clearInterval(w.timer)
   sl.warm = null
-  setWarmSig(null)
+  setWarmSig()
   try { sl.player?.mute?.(); sl.player?.stopVideo?.() } catch {}
 }
 // Fondu enchaîné : l'ancien baisse pendant que le nouveau monte.
@@ -561,7 +579,7 @@ function checkTap(p, videoId, delay = 3000, retried = false) {
 
 let loadId = 0
 export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
-  const rl = R()
+  const rl = warmOf(videoId) || relayFor('next')
   if (rl.warm?.id === videoId && rl.warm.state === 'ready' && rl.player) {
     // Le relais est prêt (pub passée) : il prend la main tout de suite, en fondu.
     logEvent('bascule ' + videoId)
@@ -572,9 +590,9 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     clearInterval(rl.warm.timer)
     const w = rl.warm
     rl.warm = null
-    setWarmSig(null)
     cur = rl.i
     markFrames()
+    setWarmSig()
     mediaTrack = opts.track
     expected = videoId
     expectedDur = trackDuration || 0
@@ -610,9 +628,9 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     const w = rl.warm
     clearInterval(w.timer)
     rl.warm = null
-    setWarmSig(null)
     cur = rl.i
     markFrames()
+    setWarmSig()
     try { oldP?.mute(); oldP?.stopVideo() } catch {}
     mediaTrack = opts.track
     expected = videoId

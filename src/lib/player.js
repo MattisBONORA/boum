@@ -2,7 +2,7 @@ import { signal, computed } from '@preact/signals'
 import { offline, localIndex, getBlob, logPlay, upsertTrack, settings, tracks, setSetting } from './store.js'
 import { makeTone } from './audio-check.js'
 import { db } from './db.js'
-import { keyOf, shuffleArr, debounce, isIOS } from './util.js'
+import { keyOf, shuffleArr, debounce, isIOS, isHandheld } from './util.js'
 import * as deezer from './sources/deezer.js'
 import * as audius from './sources/audius.js'
 import * as jamendo from './sources/jamendo.js'
@@ -39,9 +39,10 @@ export const upNext = computed(() => queue.value.slice(qi.value + 1))
 // direct : fichier complet sans YouTube (Audius, Jamendo, fichier), il démarre tout de suite sans pub.
 export function prepState(t) {
   if (t && (DIRECT.includes(t.src) || localId(t) || audioMatch(t))) return 'direct'
-  const w = yt.warmSig.value
-  if (!t || !w || w.state === 'failed') return null
-  return yt.knownVideo(t) === w.id ? w.state : null
+  if (!t) return null
+  const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+  const w = id && yt.warmSig.value.find((x) => x.id === id && x.state !== 'failed')
+  return w ? w.state : null
 }
 export const nextReady = computed(() => {
   const [ni] = following(1)
@@ -519,7 +520,7 @@ function deferUntilReady(t, run) {
     if (deferId !== token) return
     if (!id || id === '-') { finish(); return }
     const g = knownGaps(id)
-    yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
+    yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover')
     const st = yt.warmState(id)
     if (st !== 'loading' && st !== 'ready') { finish(); return }
     poll(id)
@@ -535,7 +536,9 @@ function deferUntilReady(t, run) {
 let history = []
 let backTo = null
 let startedAt = 0 // le titre peut démarrer après son intro : on compte le temps écouté, pas la position
+export const heardNow = signal([]) // titres lancés pendant cette session : { t, ts }
 function noteHistory(t, heard) {
+  heardNow.value = [...heardNow.value.filter((x) => x.t.id !== t.id), { t, ts: Date.now() }].slice(-200)
   startedAt = Date.now()
   const back = backTo === t.id
   backTo = null
@@ -896,7 +899,7 @@ export async function initPlayer() {
 }
 
 // En développement seulement : état lisible depuis la console pour les tests.
-if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow, jumpTo, prev }
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow, jumpTo, prev, hoverPrep, prepState }
 
 // ---------- Préparation du titre suivant ----------
 // Pendant qu'un titre joue, le suivant charge sa vidéo dans un lecteur caché : sa pub passe en
@@ -919,7 +922,11 @@ function warmHover() {
   const t = hoverT
   if (!t || Date.now() > hoverUntil) { hoverT = null; return false }
   if (deferId || loading.value || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return false
-  if (playing.value && dur.value && dur.value - pos.value < 25) return false
+  // Téléphone (un seul relais) : le suivant garde la priorité.
+  if (isHandheld()) return false
+  // Le titre suivant a déjà son propre relais.
+  const [ni] = following(1)
+  if (ni != null && queue.value[ni]?.id === t.id) return false
   const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   if (id === '-') return false
   if (!id) {
@@ -928,12 +935,11 @@ function warmHover() {
     return false
   }
   const g = knownGaps(id)
-  yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
+  yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover')
   return true
 }
 setInterval(() => {
-  if (deferId) return // un titre choisi prépare déjà sa pub dans le relais
-  if (hoverT && warmHover()) return
+  if (hoverT) warmHover()
   // Le suivant se prépare aussi quand le titre en cours n'est pas YouTube (Audius, fichier, Jamendo…).
   if (!playing.value || loading.value || (engine === 'yt' && !yt.ytContent.value) || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
   const [ni] = following(1)

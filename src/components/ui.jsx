@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'preact/hooks'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime } from '../lib/util.js'
-import { current, playing, playNow, excerptOnly, hoverPrep } from '../lib/player.js'
+import { current, playing, playNow, excerptOnly, hoverPrep, prepState } from '../lib/player.js'
 import { likes, offline } from '../lib/store.js'
 import { recentTrack, recentArtist, recentItem } from '../lib/recent.js'
 import { openTrackMenu, openItemMenu } from './menus.jsx'
@@ -157,12 +157,42 @@ export function useLongPress(cb, ms = 480) {
   }
 }
 
-// Souris posée une demi-seconde sur un titre : il commence à se préparer (ordinateur seulement).
+// Souris posée 1 s sur un titre : il commence à se préparer (ordinateur seulement). Un petit anneau
+// pulse autour du curseur pendant que sa pub passe, et devient vert quand il est prêt.
+let ring = null
+function ringEl() {
+  if (!ring) {
+    ring = document.createElement('div')
+    ring.className = 'prep-cursor'
+    document.body.appendChild(ring)
+    addEventListener('pointermove', (e) => { ring.style.left = e.clientX + 'px'; ring.style.top = e.clientY + 'px' }, { passive: true })
+  }
+  return ring
+}
+const ringShow = (c) => { ringEl().className = 'prep-cursor ' + (c || '') }
 export function useHoverPrep(t) {
   const tm = useRef(0)
+  const iv = useRef(0)
+  const stop = () => { clearTimeout(tm.current); clearInterval(iv.current); if (ring) ringShow('') }
+  useEffect(() => stop, [])
   return {
-    onPointerEnter: (e) => { if (e.pointerType === 'mouse' && t?.src) { clearTimeout(tm.current); tm.current = setTimeout(() => hoverPrep(t), 500) } },
-    onPointerLeave: () => clearTimeout(tm.current)
+    onPointerEnter: (e) => {
+      if (e.pointerType !== 'mouse' || !t?.src) return
+      stop()
+      const r = ringEl()
+      r.style.left = e.clientX + 'px'
+      r.style.top = e.clientY + 'px'
+      tm.current = setTimeout(() => {
+        hoverPrep(t)
+        iv.current = setInterval(() => {
+          const st = prepState(t)
+          if (st === 'loading') ringShow('on')
+          else if (st === 'ready') { ringShow('on ok'); clearInterval(iv.current); tm.current = setTimeout(() => ringShow(''), 900) }
+          else ringShow('')
+        }, 250)
+      }, 1000)
+    },
+    onPointerLeave: stop
   }
 }
 
