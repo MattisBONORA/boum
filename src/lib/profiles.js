@@ -22,3 +22,6 @@ export function switchProfile(app) {
 }
 // Nouveau profil : une session vierge, qui s'ouvre sur l'écran de connexion.
 export const addProfile = () => switchProfile('p' + Date.now().toString(36))
+
+// Petits avatars au choix (émojis : rien à télécharger, ils suivent le compte via les réglages).
+export const AVATARS = ['🎧', '🎸', '🎹', '🥁', '🎤', '🎷', '🎺', '🎻', '🦊', '🐱', '🐶', '🐼', '🦁', '🐯', '🐸', '🐙', '🦄', '🐝', '🐧', '🦉', '🌙', '⭐', '🔥', '🌈', '🌸', '🍀', '🍕', '🍩', '⚽', '🏀', '🚀', '👾', '🎮', '👑', '😎', '🤠']

@@ -421,7 +421,8 @@ function Queue() {
   return (
     <div class="queue">
       <div class="queue-tools">
-        <button class={`chip ${audioOnly.value ? 'on' : ''}`} aria-pressed={audioOnly.value} onClick={toggleAudioOnly}><Icon name="speaker-high" size={16} />Audio seul</button>
+        {/* Audio seul : continuer écran verrouillé, utile seulement sur téléphone */}
+        {(isHandheld() || audioOnly.value) && <button class={`chip ${audioOnly.value ? 'on' : ''}`} aria-pressed={audioOnly.value} onClick={toggleAudioOnly}><Icon name="speaker-high" size={16} />Audio seul</button>}
         <button class={`chip ${shuffleOn.value ? 'on' : ''}`} onClick={toggleShuffle}><Icon name="shuffle-bold" size={16} />Aléatoire</button>
         <button class={`chip ${repeat.value !== 'off' ? 'on' : ''}`} onClick={cycleRepeat}><Icon name={repeat.value === 'one' ? 'repeat-once-bold' : 'repeat-bold'} size={16} />{repeat.value === 'one' ? 'Répéter 1' : 'Répéter'}</button>
         <button class={`chip ${settings.value.autoplay ? 'on' : ''}`} onClick={() => { const v = !settings.value.autoplay; setSetting('autoplay', v); toast(v ? 'Lecture auto activée' : 'Lecture auto coupée : pause à la fin du titre') }} title="Activée : le titre suivant démarre tout seul, et des titres du même style s’ajoutent quand la file se termine. Coupée : la musique se met en pause à la fin de chaque titre (ou recommence avec Répéter)."><Icon name="infinity" size={16} />Lecture auto</button>

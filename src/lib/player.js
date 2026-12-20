@@ -549,6 +549,7 @@ function startTrack(i, auto = false, from = current.value, force = false) {
   if (!t) return
   if (!force && !auto && t.id !== current.value?.id && deferUntilReady(t, () => { const j = queue.value.indexOf(t); if (j > -1) startTrack(j, false, current.value, true) })) return
   cancelDefer()
+  if (hoverT?.id === t.id) hoverT = null
   noteHistory(t, from)
   if (!hasDirectAudio(t)) audioOnly.value = false
   qi.value = i
@@ -902,8 +903,37 @@ if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytA
 // coulisses et il démarrera tout de suite, en fondu. Pas d'extrait d'attente.
 const searchedNext = new Set()
 let moreFor = null
+// Préparation au survol (ordinateur) : le titre que la souris survole passe sa pub en coulisses,
+// pour démarrer tout de suite au clic. Le suivant de la file reprend la main si on ne clique pas,
+// et toujours dans les 25 dernières secondes du titre en cours.
+let hoverT = null
+let hoverUntil = 0
+const hoverLooked = new Set()
+export function hoverPrep(t) {
+  if (!t?.src || t.id === current.value?.id || !goesToYt(t) || localId(t)) return
+  hoverT = t
+  hoverUntil = Date.now() + 30000
+  warmHover()
+}
+function warmHover() {
+  const t = hoverT
+  if (!t || Date.now() > hoverUntil) { hoverT = null; return false }
+  if (deferId || loading.value || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return false
+  if (playing.value && dur.value && dur.value - pos.value < 25) return false
+  const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+  if (id === '-') return false
+  if (!id) {
+    // Seulement la mémoire de la famille (gratuite) : survoler ne dépense pas de recherche YouTube.
+    if (!hoverLooked.has(t.id)) { hoverLooked.add(t.id); yt.sharedFind(t).then((v) => { if (v && hoverT === t) warmHover() }).catch(() => {}) }
+    return false
+  }
+  const g = knownGaps(id)
+  yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
+  return true
+}
 setInterval(() => {
   if (deferId) return // un titre choisi prépare déjà sa pub dans le relais
+  if (hoverT && warmHover()) return
   // Le suivant se prépare aussi quand le titre en cours n'est pas YouTube (Audius, fichier, Jamendo…).
   if (!playing.value || loading.value || (engine === 'yt' && !yt.ytContent.value) || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
   const [ni] = following(1)

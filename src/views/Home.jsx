@@ -1,5 +1,5 @@
 import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
-import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks } from '../lib/store.js'
+import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks, settings } from '../lib/store.js'
 import { playNow, current } from '../lib/player.js'
 import { href } from '../lib/router.js'
 import { greeting } from '../lib/util.js'
@@ -95,7 +95,7 @@ export function Home() {
   const fresh = !libraryTracks.value.length && !plays.value.length
   return (
     <div class="view">
-      <PageTitle right={<a class="home-avatar" href="#" onClick={(e) => { e.preventDefault(); openSheet('profiles') }} aria-label="Profils et réglages"><Icon name="user-circle" size={22} /></a>}>{greeting()}</PageTitle>
+      <PageTitle right={<a class="home-avatar" href="#" onClick={(e) => { e.preventDefault(); openSheet('profiles') }} aria-label="Profils et réglages">{settings.value.avatar ? <span class="home-av-emoji">{settings.value.avatar}</span> : <Icon name="user-circle" size={22} />}</a>}>{greeting()}</PageTitle>
       <FromFamily />
       {fresh && <Welcome />}
       {!fresh && <Quick />}
