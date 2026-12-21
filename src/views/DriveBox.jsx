@@ -19,7 +19,7 @@ export function DriveBox() {
     <p class="dim small">Connecte le même Drive sur tes appareils. Boum copie automatiquement tes fichiers hors connexion dans son espace privé sur Drive et récupère les fichiers manquants. Les liens de streaming restent des liens.</p>
     {!driveClient.value && <>
       <label class="small">ID client OAuth Web de Boum
-        <input class="input" style={{ fontSize: 16, marginTop: 6 }} placeholder="…apps.googleusercontent.com" value={custom} onInput={e => setCustom(e.target.value)} />
+        <input class="input" style={{ fontSize: 16, marginTop: 6 }} placeholder="…apps.googleusercontent.com" disabled={busy} value={custom} onInput={e => setCustom(e.target.value)} />
       </label>
       <details>
         <summary>Où trouver cet identifiant ?</summary>
@@ -32,7 +32,7 @@ export function DriveBox() {
       {driveConnected.value
         ? <Btn class="btn-sm" disabled={busy} onClick={() => syncDrive(true)}>Récupérer les fichiers manquants</Btn>
         : <Btn class="btn-sm" disabled={busy || !valid || state !== 'ready'} onClick={() => connectDrive(client)}>Connecter Google Drive</Btn>}
-      {(driveConnected.value || busy) && <Btn class="btn-sm" kind="tinted" onClick={() => disconnectDrive()}>Déconnecter ici</Btn>}
+      {(driveConnected.value || busy) && <Btn class="btn-sm" kind="tinted" onClick={() => driveConnected.value ? disconnectDrive() : disconnectDrive('Connexion annulée.')}>{driveConnected.value ? 'Déconnecter ici' : 'Annuler'}</Btn>}
     </div>
     <p class="small" role="status">{state === 'error' ? 'Google est indisponible. Rouvre cette page en ligne.' : driveStatus.value}</p>
   </section>

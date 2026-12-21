@@ -34,6 +34,7 @@ async function fingerprint(value) {
 export function disconnectDrive(message = 'Déconnecté sur cet appareil. Tes fichiers sont conservés.') {
   clearTimeout(expiry)
   clearTimeout(delay)
+  clearTimeout(session?.timeout)
   session?.controller.abort()
   session = null
   driveConnected.value = driveBusy.value = false
@@ -54,11 +55,32 @@ async function request(s, path, options = {}) {
     throw new Error()
   }
   if (!res.ok) {
-    const reason = (await res.json().catch(() => null))?.error?.errors?.[0]?.reason
-    throw new Error(reason === 'storageQuotaExceeded' ? 'Ton Drive est plein.' :
-      res.status === 403 ? 'Accès refusé. Vérifie Drive API, les autorisations et le quota.' : 'Google Drive est indisponible. Réessaie.')
+    const error = (await res.json().catch(() => null))?.error
+    const reason = error?.details?.find(d => d.reason)?.reason || error?.errors?.[0]?.reason
+    if (reason === 'storageQuotaExceeded') throw new Error('Ton Drive est plein.')
+    if (['accessNotConfigured', 'SERVICE_DISABLED'].includes(reason)) {
+      throw new Error('Drive API désactivée. Active Google Drive API dans le projet du client OAuth puis réessaie dans quelques minutes.')
+    }
+    if (['insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'].includes(reason)) {
+      throw new Error('Autorisation insuffisante pour accéder aux données de Boum sur Drive.')
+    }
+    throw new Error(res.status === 403 ? 'Google Drive a refusé la requête (403). Vérifie les autorisations et le quota.' :
+      'Google Drive est indisponible (' + res.status + '). Réessaie.')
   }
   return res
+}
+
+function authMessage(code) {
+  switch (code) {
+    case 'popup_failed_to_open': return 'Fenêtre bloquée. Autorise les fenêtres pour ' + location.origin + ' et réessaie.'
+    case 'popup_closed': return 'Fenêtre fermée avant la réponse de Google. Vérifie le message affiché dans cette fenêtre.'
+    case 'access_denied': return 'Google a refusé l’accès (access_denied). Vérifie le compte choisi et les utilisateurs tests du projet du client OAuth.'
+    case 'redirect_uri_mismatch':
+    case 'origin_mismatch': return 'Origine refusée. Ajoute ' + location.origin + ' aux origines JavaScript du client Web.'
+    case 'unauthorized_client':
+    case 'invalid_client': return 'Client refusé par Google. Vérifie que cet ID est celui d’une application Web.'
+    default: return 'Google n’a pas confirmé la connexion. Vérifie la fenêtre Google et réessaie.'
+  }
 }
 
 export function connectDrive(client) {
@@ -67,15 +89,20 @@ export function connectDrive(client) {
   if (!validClient(client) || !window.google?.accounts?.oauth2 || session) return
   const s = session = { owner, controller: new AbortController(), client }
   driveBusy.value = true
-  driveStatus.value = 'Autorisation Google…'
+  driveStatus.value = 'Choisis ton compte dans la fenêtre Google. Si elle reste fermée, autorise les fenêtres pour ce site.'
   const fail = msg => { if (session === s) disconnectDrive(msg) }
+  s.timeout = setTimeout(() => fail('Aucune réponse de Google en deux minutes. Vérifie le message dans la fenêtre Google, puis réessaie.'), 120000)
   try {
     google.accounts.oauth2.initTokenClient({
       client_id: client, scope, include_granted_scopes: false,
-      error_callback: () => fail('Autorise la fenêtre Google puis réessaie.'),
+      error_callback: err => fail(authMessage(err?.type)),
       callback: async result => {
         if (session !== s) return
+        clearTimeout(s.timeout)
+        if (result.error) return fail(authMessage(result.error))
         if (!result.access_token || !result.scope?.split(' ').includes(scope)) return fail('Autorisation Drive annulée ou incomplète.')
+        driveStatus.value = 'Google a accepté. Vérification du Drive…'
+        s.timeout = setTimeout(() => fail('Connexion trop longue après autorisation. Vérifie le réseau et réessaie.'), 30000)
         s.token = result.access_token
         expiry = setTimeout(() => fail('Autorisation expirée. Reconnecte Google Drive.'), result.expires_in * 1000)
         try {
@@ -83,14 +110,20 @@ export function connectDrive(client) {
           if (!info.user?.permissionId) return fail('Compte Drive non reconnu.')
           s.key = await fingerprint(owner.uid + ':' + info.user.permissionId)
           check(s)
+          driveStatus.value = 'Association au compte Boum…'
           if (!await owner.bind(s.key, client)) return fail('Ce compte Boum est déjà lié à un autre Drive. Choisis le même compte Google.')
           check(s)
           const quota = info.storageQuota
           s.space = quota?.limit ? ' · ' + ((quota.limit - quota.usage) / 1e9).toFixed(1) + ' Go libres à la connexion' : ''
+          clearTimeout(s.timeout)
           driveConnected.value = true
           driveBusy.value = false
           syncDrive()
-        } catch { fail('Connexion impossible. Vérifie le réseau, le compte Boum et l’activation de Drive API.') }
+        } catch (e) {
+          if (e.code === 'permission-denied') fail('Boum a refusé l’association. Vérifie ton compte et ton accès famille.')
+          else if (e.name === 'Error') fail(e.message)
+          else fail('Connexion interrompue après autorisation. Vérifie le réseau puis réessaie.')
+        }
       }
     }).requestAccessToken({ prompt: 'select_account' })
   } catch { fail('Vérifie l’identifiant OAuth Web de Boum.') }

@@ -1244,3 +1244,35 @@ test('Mode éco, la vidéo de secours est libérée après le démarrage audio',
   await page.waitForFunction(() => p.mode.value === 'native' && p.playing.value && __boum.audio.currentTime > 0)
   assert.equal(await page.locator('#yt-host iframe').count(), 0)
 })
+
+test('Drive, refus Google, fenêtre bloquée et absence de réponse permettent de réessayer', async t => {
+  const page = await setup(t)
+  const statuses = await page.evaluate(async () => {
+    const d = await import('/src/lib/drive.js')
+    const stop = d.watchDrive({uid:'test', active:()=>true, listen:()=>()=>{}})
+    let client, timeout
+    const original = window.setTimeout
+    window.setTimeout = (fn, ms, ...args) => {
+      if (ms === 120000) { timeout = fn; return }
+      return original(fn, ms, ...args)
+    }
+    window.google = { accounts: { oauth2: { initTokenClient(opts) {
+      client = opts
+      return { requestAccessToken() {} }
+    } } } }
+    const start = () => d.connectDrive('123-test.apps.googleusercontent.com')
+    const statuses = []
+    for (const fail of [() => client.callback({error:'access_denied'}), () => client.error_callback({type:'popup_failed_to_open'}), () => timeout()]) {
+      start()
+      fail()
+      statuses.push([d.driveBusy.value, d.driveStatus.value])
+    }
+    window.setTimeout = original
+    stop()
+    return statuses
+  })
+  assert.ok(statuses.every(([busy]) => !busy))
+  assert.match(statuses[0][1], /access_denied/)
+  assert.match(statuses[1][1], /Fenêtre bloquée/)
+  assert.match(statuses[2][1], /Aucune réponse/)
+})
