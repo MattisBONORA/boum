@@ -195,7 +195,7 @@ export const ytKey = () => (settings.value.ytKey || familyKey() || YT_KEY || '')
 export const ytEnabled = () => !!ytKey() && settings.value.fullPlayback !== false
 // Une clé sert à chercher, jamais à lire une vidéo déjà trouvée.
 export const fullPlayback = () => settings.value.fullPlayback !== false
-export const ytShowVideo = () => !!settings.value.ytVideo
+export const ytShowVideo = () => !energySaver.value && !!settings.value.ytVideo
 
 let cancelApi
 function loadApi() {
@@ -628,7 +628,15 @@ export function releaseWarm(all = false) {
       try { sl.player?.stopVideo() } catch {}
     }
     if (all || sl.warm?.state === 'loading') stopWarm(sl)
+    // stopVideo laisse vivre le document et les minuteries du relais.
+    if (all && energySaver.value && sl.readyP && sl.player !== fading?.oldP) resetPlayer(sl)
   }
+}
+
+// Attendre la lecture audio effective pour conserver le lecteur de secours
+// si le téléphone refuse la piste. Ne jamais fermer une vidéo en cours.
+export function releaseIdleVideo() {
+  if (energySaver.value && !expected && !ytVisible.value && A().readyP) resetPlayer(A())
 }
 
 export function warmState(id) {
@@ -1006,7 +1014,10 @@ document.addEventListener('visibilitychange', () => {
   if (host && ytSlot.value) follow()
   if (energySaver.value && ytContent.value) refreshMonitor()
 })
-energySaver.subscribe(() => refreshMonitor())
+energySaver.subscribe(() => {
+  refreshMonitor()
+  if (host) { follow(); sendSession(A()) }
+})
 ytContent.subscribe(() => {
   if (energySaver.value) refreshMonitor()
   if (host) follow()

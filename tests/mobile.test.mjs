@@ -1203,3 +1203,44 @@ test('Drive privé, échange dans les deux sens, retrait local et mauvais compte
   await phone.waitForFunction(() => drive.driveStatus.value.includes('autre Drive'))
   assert.equal(files.length, 2)
 })
+
+test('Lecteur éco noir et jaune, file à la demande et retour sans interrompre le son', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { mountPlayer } = await import('/tests/ui-fixture.jsx')
+    store.settings.value = { ...store.settings.value, ytVideo: true }
+    p.playList(list)
+    p.nowOpen.value = true
+    mountPlayer()
+  })
+  await page.waitForFunction(() => p.nextReady.value)
+  await page.evaluate(() => yt.setEnergySaver(true))
+  await page.waitForSelector('.eco-player')
+  assert.equal(await page.locator('.np-bg,.yt-slot,.np-panel,.np-blob').count(), 0)
+  assert.equal(await page.locator('#yt-host iframe').count(), 1)
+  assert.equal(await page.evaluate(() => yt.ytShowVideo()), false)
+  for (const [width,height] of [[390,844],[320,568],[844,390]]) {
+    await page.setViewportSize({width,height})
+    const pause = await page.locator('.eco-play').boundingBox()
+    assert.ok(pause.y > 0 && pause.y + pause.height < height)
+    await page.locator('.eco-queue').click()
+    await page.waitForSelector('.np-panel .qrow')
+    assert.ok(await page.locator('.np-panel').evaluate(el => el.clientHeight > 60))
+    await page.locator('.eco-queue').click()
+  }
+  await page.locator('.eco-head .icon-btn').first().click()
+  assert.equal(await page.locator('.np').count(), 0)
+  await page.evaluate(() => { p.nowOpen.value = true })
+  await page.locator('.eco-exit').click()
+  await page.waitForSelector('.np.open .yt-slot')
+  assert.deepEqual(await page.evaluate(() => [p.playing.value,active().id,store.settings.value.ytVideo]), [true,'video0',true])
+})
+
+test('Mode éco, la vidéo de secours est libérée après le démarrage audio', async t => {
+  const page = await setup(t)
+  await nativeFixture(page)
+  await page.evaluate(() => yt.setEnergySaver(true))
+  await page.click('button')
+  await page.waitForFunction(() => p.mode.value === 'native' && p.playing.value && __boum.audio.currentTime > 0)
+  assert.equal(await page.locator('#yt-host iframe').count(), 0)
+})

@@ -367,6 +367,7 @@ audio.addEventListener('playing', () => {
     nativeBackup = false
     completeStart(curVideo.value)
   }
+  yt.releaseIdleVideo()
   updateMediaSession(current.value)
   positionState()
 })
@@ -1102,7 +1103,10 @@ function resumePreparations() {
 }
 let nextTimer
 yt.energySaver.subscribe(on => {
-  if (on && !deferId) yt.releaseWarm(true)
+  if (on && !deferId) {
+    yt.releaseWarm(true)
+    if (engine === 'audio' && playing.value) yt.releaseIdleVideo()
+  }
   else if (!on) scheduleNext()
 })
 effect(() => {

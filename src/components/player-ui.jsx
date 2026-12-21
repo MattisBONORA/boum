@@ -10,7 +10,7 @@ import {
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
-import { energySaver, ytSlot, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
+import { energySaver, setEnergySaver, ytSlot, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile, isHandheld } from '../lib/util.js'
 import { go } from '../lib/router.js'
@@ -207,11 +207,15 @@ function useTrackSwipe() {
   }
 }
 
+function MiniProgress() {
+  const pct = !pendingTrack.value && dur.value ? (pos.value / dur.value) * 100 : 0
+  return <div class="mini-prog"><i style={{ width: pct + '%' }} /></div>
+}
+
 export function MiniPlayer() {
   const swipe = useTrackSwipe()
   const t = displayedTrack.value
-  if (!t) return null
-  const pct = !pendingTrack.value && dur.value ? (pos.value / dur.value) * 100 : 0
+  if (!t || (energySaver.value && nowOpen.value)) return null
   return (
     <div class="mini" {...swipe} onClick={() => (nowOpen.value = true)}>
       <Artwork src={t.artwork} />
@@ -223,7 +227,7 @@ export function MiniPlayer() {
         <PlayBtn size={26} />
         <IconBtn icon="skip-forward-fill" size={24} label="Suivant" tip={nextReady.value ? 'Suivant · prêt, sans pub' : 'Suivant'} onClick={() => next()} class={nextReady.value ? 'ready-next' : ''} />
       </div>
-      <div class="mini-prog"><i style={{ width: pct + '%' }} /></div>
+      <MiniProgress />
     </div>
   )
 }
@@ -541,13 +545,50 @@ function Queue() {
 
 // ---------- Lecteur plein écran ----------
 function NowBackground({ art }) {
-  if (energySaver.value) return <div class="np-bg" style={{ background: 'linear-gradient(160deg, #242430, #09090d 76%)' }} />
   return (
     <div class="np-bg">
       {art && <><img src={art} class="np-blob a" alt="" /><img src={art} class="np-blob b" alt="" /><img src={art} class="np-blob c" alt="" /></>}
       <div class="np-shade" />
     </div>
   )
+}
+
+// Ce lecteur est démonté dès sa fermeture. La file et ses images ne
+// sont créées que sur demande. Seul Scrub suit la position du morceau.
+function EcoPlayer({ track, swipe }) {
+  const [queueOpen, setQueueOpen] = useState(false)
+  const firstY = useRef(null)
+  const close = () => { nowOpen.value = false }
+  return <section class="np open eco-player" aria-label="Lecteur éco">
+    <div class="eco-head"
+      onTouchStart={e => { firstY.current = e.touches[0].clientY }}
+      onTouchEnd={e => { if (firstY.current != null && e.changedTouches[0].clientY - firstY.current > 70) close() }}>
+      <IconBtn icon="caret-down-bold" label="Réduire le lecteur" onClick={close} />
+      <button class="eco-exit" onClick={() => setEnergySaver(false)} aria-label="Quitter le mode éco">
+        <Icon name="lightning-fill" size={16} />Éco <span>· Quitter</span>
+      </button>
+      <IconBtn icon="dots-three-bold" label="Options du titre" onClick={e => openTrackMenu(e, track)} />
+    </div>
+    {queueOpen ? <div class="np-panel"><Queue /></div> :
+      <div class="eco-cover" {...swipe}><Artwork src={track.artwork} eager /></div>}
+    <div class="eco-info" {...swipe}>
+      <h2 class="ellipsis">{track.title}</h2>
+      <div class="ellipsis">{track.artist}</div>
+    </div>
+    <div class="np-scrub">
+      <Scrub>{(time, duration) => <div class="np-times">
+        <span>{fmtTime(time)}</span><ModePill /><span>−{fmtTime(Math.max(0, (duration || track.duration || 0) - time))}</span>
+      </div>}</Scrub>
+    </div>
+    <div class="np-controls">
+      <IconBtn icon="skip-back-fill" size={32} label="Précédent" onClick={prev} class="np-skip" />
+      <PlayBtn size={38} cls="eco-play" />
+      <IconBtn icon="skip-forward-fill" size={32} label="Suivant" onClick={() => next()} class="np-skip" />
+    </div>
+    <button class="eco-queue" aria-expanded={queueOpen} onClick={() => setQueueOpen(!queueOpen)}>
+      <Icon name={queueOpen ? 'caret-down-bold' : 'queue'} size={19} />{queueOpen ? 'Retour au titre' : 'À suivre'}
+    </button>
+  </section>
 }
 
 export function NowPlaying() {
@@ -559,7 +600,8 @@ export function NowPlaying() {
   const slotRef = useRef()
   const isYt = mode.value === 'yt' && ytVisible.value
   const mobile = isMobile()
-  const showClip = isYt && !pendingTrack.value && !ytAd.value && !(mobile && panel.value) &&
+  const eco = energySaver.value
+  const showClip = !eco && isYt && !pendingTrack.value && !ytAd.value && !(mobile && panel.value) &&
     (ytManual.value || (ytContent.value && !!settings.value.ytVideo))
   useLayoutEffect(() => {
     if (open && showClip && slotRef.current) ytSlot.value = slotRef.current
@@ -573,6 +615,7 @@ export function NowPlaying() {
   }, [open])
   useEffect(() => { if (!open) setDragY(0) }, [open])
   if (!t) return null
+  if (eco) return open ? <EcoPlayer track={t} swipe={swipe} /> : null
   const liked = !!likes.value[t.id]
   const pnl = panel.value
   const desktopPanel = open && !mobile ? (pnl || 'lyrics') : null

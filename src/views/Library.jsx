@@ -208,7 +208,7 @@ function Downloads() {
       <BackBar />
       <PageTitle>Sur cet appareil</PageTitle>
       <ImportBox />
-      {user.value && isFamilyMember() && <DriveBox key={user.value.uid} />}
+      {user.value && isFamilyMember() && <DriveBox key={'drive-' + user.value.uid} />}
       <TransferBox key={user.value?.uid} />
       {est?.quota > 0 && (
         <div style={{ margin: '18px 2px 0' }}>

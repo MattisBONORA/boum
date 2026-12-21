@@ -173,7 +173,7 @@ export function ExtRow() {
     return (
       <>
         <Row icon="lightning-fill" color="#e2a126" title="Économie d’énergie"
-          hint="Sur ce téléphone uniquement. Désactive le préchargement vidéo et allège l’affichage. Le titre suivant peut mettre plus longtemps à démarrer.">
+          hint="Lecteur noir et jaune, commandes essentielles, sans clip ni préchargement automatique sur ce téléphone. Le titre suivant peut démarrer moins vite.">
           <Switch checked={energySaver.value} onChange={setEnergySaver} label="Économie d’énergie" />
         </Row>
         <Row icon="puzzle-piece" color={outdated ? '#ff9f0a' : '#30d158'} title="Passe-pubs mobile"

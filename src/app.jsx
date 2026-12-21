@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { lazy as lazy0, Suspense } from 'preact/compat'
 import { Component } from 'preact'
 
@@ -145,6 +145,17 @@ function TabBar() {
   )
 }
 
+function ResponsiveTopBar() {
+  const [small, setSmall] = useState(() => matchMedia('(max-width: 899px)').matches)
+  useEffect(() => {
+    const mq = matchMedia('(max-width: 899px)')
+    const update = () => setSmall(mq.matches)
+    mq.addEventListener('change', update)
+    return () => mq.removeEventListener('change', update)
+  }, [])
+  return small && energySaver.value ? null : <TopBar />
+}
+
 export function App() {
   const scroll = useRef()
   useEffect(() => { setScroller(scroll.current) }, [])
@@ -158,7 +169,7 @@ export function App() {
     <div class={`app ${displayedTrack.value ? 'has-player' : ''} ${isStandalone() ? 'installed' : ''} ${energySaver.value ? 'eco' : ''} ${r.name === 'swipe' ? 'swipe-on' : ''}`}>
       <Sidebar />
       <div class="main">
-        <TopBar />
+        <ResponsiveTopBar />
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
           <main class={`content ${r.name === 'swipe' ? 'swipe-mode' : ''}`} ref={scroll}>
             <Safe key={r.key || r.name + '/' + r.params.join('/')}><Suspense fallback={<Loading />}><View key={r.name + '/' + r.params.join('/')} /></Suspense></Safe>
