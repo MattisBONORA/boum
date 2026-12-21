@@ -374,8 +374,13 @@ audio.addEventListener('pause', () => { if (engine === 'audio' && audio.paused &
 audio.addEventListener('waiting', () => { if (!stale && !isPrimer() && engine === 'audio' && !audio.paused) loading.value = true })
 audio.addEventListener('timeupdate', () => {
   if (isPrimer() || engine !== 'audio' || stale) return
-  pos.value = audio.currentTime
-  tickListen(audio.currentTime)
+  const t = audio.currentTime
+  tickListen(t)
+  // Les statistiques suivent chaque événement, l’interface seulement
+  // quand la seconde change (encore moins souvent écran éteint).
+  if (yt.energySaver.value && playing.value && !audio.paused && !audio.seeking &&
+      Math.abs(t - pos.value) < (document.hidden ? 5 : 0.95)) return
+  pos.value = t
   positionState()
 })
 audio.addEventListener('durationchange', () => { if (!isPrimer() && engine === 'audio' && isFinite(audio.duration)) dur.value = audio.duration })
@@ -862,6 +867,7 @@ export function seek(s) {
   s = Math.max(0, Math.min(s, dur.value || s))
   lastT = s
   pos.value = s
+  if (yt.energySaver.value) persist()
   if (stale) return
   lastPS = 0
   positionState()
@@ -980,7 +986,7 @@ let lastPS = 0
 function positionState() {
   if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return
   const now = Date.now()
-  if (now - lastPS < 1000) return
+  if (now - lastPS < (yt.energySaver.value ? 10000 : 1000)) return
   lastPS = now
   try {
     if (dur.value > 0 && pos.value <= dur.value) navigator.mediaSession.setPositionState({ duration: dur.value, position: pos.value, playbackRate: 1 })
@@ -999,12 +1005,15 @@ if ('mediaSession' in navigator) {
 playing.subscribe((p) => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = p ? 'playing' : 'paused' })
 
 // ---------- Reprise après fermeture ----------
+let lastSave = 0
 function savePosition() {
+  lastSave = Date.now()
   db.kvSet('player', { queue: queue.value.slice(0, 300), qi: qi.value, pos: pos.value, shuffle: shuffleOn.value, repeat: repeat.value, audioOnly: audioOnly.value })
 }
 const persist = debounce(savePosition, 800)
 document.addEventListener('visibilitychange', () => {
   if (!current.value) return
+  if (yt.energySaver.value && engine === 'audio' && !stale && !isPrimer() && audio.getAttribute('src')) pos.value = audio.currentTime
   if (document.hidden) {
     savePosition()
     cancelHoverRequest()
@@ -1013,7 +1022,21 @@ document.addEventListener('visibilitychange', () => {
   lastPS = 0
   positionState()
 })
-pos.subscribe(() => persist())
+// En mode éco, un intervalle entre deux mesures supérieur au délai
+// de persist() faisait réécrire toute la file à chaque mesure.
+pos.subscribe(() => {
+  if (!yt.energySaver.value || !playing.value) persist()
+  else if (Date.now() - lastSave >= 30000) savePosition()
+})
+function checkpoint() {
+  if (!yt.energySaver.value || !current.value) return
+  if (engine === 'audio' && !stale && !isPrimer() && audio.getAttribute('src')) pos.value = audio.currentTime
+  lastPS = 0
+  positionState()
+  savePosition()
+}
+playing.subscribe(on => { if (!on && !stale && !loading.value) checkpoint() })
+addEventListener('pagehide', checkpoint)
 
 export async function initPlayer() {
   const s = await db.kvGet('player')

@@ -386,8 +386,10 @@ export function saveBlindTest(game) {
 }
 
 // ---------- Fichiers (hors connexion) ----------
-export async function saveBlob(id, blob) {
-  await db.putBlob(id, blob)
+export async function saveBlob(id, blob, onlyNew = false) {
+  try { await db.putBlob(id, blob, onlyNew) } catch (e) {
+    if (!onlyNew || e.name !== 'ConstraintError') throw e
+  }
   const s = new Set(offline.value); s.add(id); offline.value = s
 }
 export async function deleteBlob(id) {

@@ -1,3 +1,4 @@
+import { watchDrive } from './drive.js'
 import { signal } from '@preact/signals'
 import { FIREBASE } from '../config.js'
 import { onChange, allRecords, mergeRemote, markClean, tracks, settings, setSharedPlaylists, setFamilyPlaylistIO } from './store.js'
@@ -318,6 +319,7 @@ export function shareVideo(trackId, data) {
   })
 }
 
+let stopDrive
 function start(uid) {
   if (uidCur === uid) return
   stop()
@@ -340,9 +342,28 @@ function start(uid) {
     syncError.value = err.code === 'permission-denied' ? 'Accès refusé par le serveur' : 'Synchronisation interrompue'
   })
   unsubChange = onChange(() => schedulePush())
+  const ref = fsM.doc(fs, 'users', uid, 'cloud', 'drive')
+  const active = () => uidCur === uid && auth.currentUser?.uid === uid && user.value?.uid === uid && isFamilyMember()
+  stopDrive = watchDrive({
+    uid, active,
+    listen: fn => fsM.onSnapshot(ref, snap => {
+      if (active() && !snap.metadata.hasPendingWrites) fn(snap.data())
+    }, () => {}),
+    bind: (key, client) => fsM.runTransaction(fs, async tx => {
+      const old = (await tx.get(ref)).data()
+      if (!active() || (old?.key && (old.key !== key || old.client !== client))) return false
+      if (!old) tx.set(ref, { key, client })
+      return true
+    }),
+    notify: () => {
+      if (active()) fsM.updateDoc(ref, { revision: fsM.increment(1) }).catch(() => {})
+    }
+  })
 }
 
 function stop() {
+  stopDrive?.()
+  stopDrive = null
   unsubSnap?.(); unsubChange?.()
   unsubSnap = unsubChange = null
   uidCur = null

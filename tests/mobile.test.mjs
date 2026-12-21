@@ -1114,3 +1114,92 @@ test('Économie d’énergie locale, aucun relais automatique et retour au préc
   await page.waitForFunction(() => p.nextReady.value)
   assert.deepEqual(await page.evaluate(() => [events, localStorage.getItem('boum-mobile-eco')]), [['video0', 'video1'], '0'])
 })
+
+test('Pub mobile, aucun faux bouton Ignorer ni rectangle vidéo', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => (await import('/tests/ui-fixture.jsx')).mountControls())
+  await page.click('button')
+  await page.waitForFunction(() => window.active()?.id)
+  await page.evaluate(() => { active().getVideoData = () => ({ video_id: 'pub' }); window.__boumAd(true) })
+  await page.waitForTimeout(5500)
+  assert.equal(await page.evaluate(() => yt.ytAd.value), true)
+  assert.equal(await page.locator('.sound-prompt, #yt-host.tap, #yt-host.docked').count(), 0)
+  assert.equal(await page.locator('#yt-host.ghost').count(), 1)
+})
+
+test('Barre installée, zone système réservée une fois et dernier titre accessible', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    await import('/tests/ui-fixture.jsx')
+    document.body.innerHTML = '<div class="app installed has-player" style="--sb:34px;--st:47px"><div class="main"><div class="content"><div style="height:1800px"></div><div id="last">Fin</div></div></div><div class="mini"></div><nav class="tabbar"></nav></div>'
+  })
+  for (const [width, height] of [[390,844],[320,568],[844,390]]) {
+    await page.setViewportSize({width,height})
+    const result = await page.evaluate(() => {
+      const el = s => document.querySelector(s)
+      el('.content').scrollTop = 5000
+      const box = s => el(s).getBoundingClientRect()
+      return [box('.tabbar').height - 34, box('.mini').height, box('.tabbar').top - box('.mini').bottom, box('#last').bottom <= box('.mini').top]
+    })
+    assert.deepEqual(result, [width === 390 ? 49 : 44, 54, 4, true])
+  }
+})
+
+test('Drive privé, échange dans les deux sens, retrait local et mauvais compte', async t => {
+  const pc = await setup(t, true)
+  const phone = await setup(t)
+  const files = []
+  let account
+  for (const [page, i] of [[pc, 0], [phone, 1]]) {
+    await page.exposeFunction('bindDrive', key => (account ||= key) === key)
+    // WebKit ne fournit pas postDataBuffer() pour un Blob multipart.
+    let uploadBody
+    await page.exposeFunction('captureUpload', body => { uploadBody = body })
+    await page.route('https://www.googleapis.com/**', async route => {
+      const req = route.request()
+      const url = new URL(req.url())
+      const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization,content-type' }
+      if (req.method() === 'OPTIONS') return route.fulfill({ headers })
+      if (url.pathname.endsWith('/about')) return route.fulfill({ headers, json: { user: { permissionId: req.headers().authorization } } })
+      if (req.method() === 'POST') {
+        const parts = uploadBody.split('--' + req.headers()['content-type'].split('boundary=')[1])
+        const info = JSON.parse(parts[1].split('\r\n\r\n')[1])
+        const bytes = parts[2].split('\r\n\r\n')[1].slice(0, -2)
+        const f = { ...info, id: String(files.length), size: bytes.length, bytes }
+        files.push(f)
+        return route.fulfill({ headers, json: f })
+      }
+      if (url.searchParams.get('alt')) return route.fulfill({ headers, body: files[url.pathname.split('/').pop()].bytes })
+      return route.fulfill({ headers, json: { files } })
+    })
+    await page.evaluate(async i => {
+      const request = window.fetch
+      window.fetch = async (url, opts) => {
+        if (opts?.body instanceof Blob) await captureUpload(await opts.body.text())
+        return request(url, opts)
+      }
+      window.drive = await import('/src/lib/drive.js')
+      window.google = { accounts: { oauth2: { initTokenClient: opts => ({
+        requestAccessToken: () => opts.callback({ scope: opts.scope, expires_in: 3600, access_token: window.token || 'demo' })
+      }) } } }
+      drive.watchDrive({ uid: 'demo', active: () => true, bind: key => bindDrive(key), listen: () => () => {}, notify: () => {} })
+      store.addToLibrary(list.slice(0, 2))
+      await store.saveBlob(list[i].id, new Blob(['audio' + i], { type: 'audio/mpeg' }))
+      window.startDrive = () => drive.connectDrive('123-test.apps.googleusercontent.com')
+      startDrive()
+    }, i)
+    await page.waitForFunction(() => drive.driveStatus.value.includes('sur Drive'))
+  }
+  assert.equal(files.length, 2)
+  await pc.evaluate(() => drive.syncDrive())
+  for (const page of [pc, phone]) {
+    assert.deepEqual(await page.evaluate(() => Promise.all(list.slice(0, 2).map(async t => (await store.getBlob(t.id)).text()))), ['audio0', 'audio1'])
+  }
+  await phone.evaluate(async () => { await store.deleteBlob(list[0].id); await drive.syncDrive() })
+  assert.equal(await phone.evaluate(() => store.offline.value.size), 1)
+  await phone.evaluate(() => drive.syncDrive(true))
+  assert.equal(await phone.evaluate(() => store.offline.value.size), 2)
+  await phone.evaluate(() => { drive.disconnectDrive(); window.token = 'other'; startDrive() })
+  await phone.waitForFunction(() => drive.driveStatus.value.includes('autre Drive'))
+  assert.equal(files.length, 2)
+})

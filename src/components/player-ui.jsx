@@ -10,7 +10,7 @@ import {
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
-import { energySaver, ytSlot, ytSkip, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
+import { energySaver, ytSlot, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile, isHandheld } from '../lib/util.js'
 import { go } from '../lib/router.js'
@@ -78,7 +78,7 @@ if (!isHandheld()) for (const ev of ['pointerdown', 'keydown']) addEventListener
 // Sur mobile, une demande de geste ne doit jamais afficher le clip toute seule.
 export function SoundPrompt() {
   if (ytManual.value || ytUnlock.value || !isHandheld()) return null
-  if (ytSkip.value) return <button class="btn btn-fill sound-prompt" onClick={() => { ytManual.value = true }}>Afficher le bouton Ignorer</button>
+  if (ytAd.value) return null
   if (!audioNeedsTap.value && !ytNeedsTap.value) return null
   if (ytNeedsTap.value && ytRetryTap.value) return <button class="btn btn-fill sound-prompt" onClick={() => { ytManual.value = true }}>Ouvrir le lecteur pour activer le son</button>
   return <button class="btn btn-fill sound-prompt" onClick={resumeSound}>
@@ -88,6 +88,7 @@ export function SoundPrompt() {
 
 function ModePill() {
   if (pendingTrack.value) return <span class="mode-pill" role="status">En préparation…</span>
+  if (ytAd.value) return <span class="mode-pill" role="status">Pub en cours…</span>
   if (loading.value) return <span class="mode-pill">Chargement…</span>
   if (!mode.value) return null
   if (mode.value === 'preview' && quotaOutNow() && current.value && excerptOnly(current.value)) {
@@ -101,7 +102,11 @@ function ModePill() {
 // Minuteur de sommeil : la musique s'arrête toute seule.
 function SleepBtn() {
   const [, tick] = useState(0)
-  useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 20000); return () => clearInterval(i) }, [])
+  useEffect(() => {
+    if (sleepAt.value <= 0 || !nowOpen.value) return
+    const i = setInterval(() => tick(x => x + 1), energySaver.value ? 60000 : 20000)
+    return () => clearInterval(i)
+  }, [sleepAt.value, nowOpen.value, energySaver.value])
   const s = sleepAt.value
   const left = s > 0 ? Math.max(1, Math.round((s - Date.now()) / 60e3)) : 0
   const open = (e) => {
@@ -212,7 +217,7 @@ export function MiniPlayer() {
       <Artwork src={t.artwork} />
       <div class="mini-txt">
         <div class="mini-title ellipsis">{!pendingTrack.value && mode.value === 'preview' && <span class="x30">30 s</span>}{t.title}</div>
-        <div class="mini-sub ellipsis">{pendingTrack.value && 'En préparation… · '}{t.artist}</div>
+        <div class="mini-sub ellipsis">{pendingTrack.value ? 'En préparation… · ' : ytAd.value ? 'Pub en cours… · ' : ''}{t.artist}</div>
       </div>
       <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex' }}>
         <PlayBtn size={26} />

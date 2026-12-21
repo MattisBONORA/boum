@@ -16,7 +16,6 @@ export const ytVisible = signal(false) // un titre YouTube est chargé
 export const ytNeedsTap = signal(false) // iPhone : premier lancement à toucher
 export const ytSlot = signal(null) // emplacement de la pochette dans le grand lecteur
 export const ytAd = signal(false) // une pub est en cours (masquée)
-export const ytSkip = signal(false) // pub longue : on montre le bouton « Ignorer » de YouTube
 // Détection de la session en cours, jamais déduite d'une visite précédente.
 export const ytExtVer = signal('')
 export const ytChecking = signal(false)
@@ -362,8 +361,7 @@ let lastMove = 0
 let monitorTimer = null
 let userPaused = false // pause demandée par toi : on ne relance rien
 let lastNudge = 0
-// Pub longue (plus de 31 s) : on relance le clip pour en tirer une plus courte (3 fois au plus),
-// puis on montre le bouton « Ignorer » de YouTube.
+// Pub longue (plus de 31 s) : on relance le clip pour en tirer une plus courte (3 fois au plus).
 const LONG_AD = 31
 const MAX_REROLLS = 3
 let rerolls = 0
@@ -424,7 +422,6 @@ function setAd(on) {
   ytAd.value = on
   try { if (on) P()?.mute?.() } catch {}
   adSince = on ? Date.now() : 0
-  if (!on) ytSkip.value = false
   handlers.ad?.(on)
 }
 
@@ -479,7 +476,6 @@ function confirmContent(x) {
     p.setVolume(vol)
     p.unMute()
   } catch {}
-  ytSkip.value = false
   ytManual.value = false
   ytAd.value = false
   adSince = 0
@@ -527,7 +523,7 @@ function monitor() {
       if (silent !== ytNeedsTap.value) checkSound()
     }
   }
-  if (!document.hidden && (Date.now() - loadedAt < 150000 || ytAd.value)) logDiag(x, 'A')
+  if (!document.hidden && (!energySaver.value || !ytContent.value) && (Date.now() - loadedAt < 150000 || ytAd.value)) logDiag(x, 'A')
   stuck = x.st === 1 && !x.moved ? stuck + 1 : 0
   // Juste après une avance dans le titre, seuls les signes sûrs (autre vidéo, barre de pub) comptent.
   const seeking = confirmed && Date.now() - seekAt < 3000
@@ -566,15 +562,12 @@ function monitor() {
       lastNudge = Date.now()
       try { player.playVideo() } catch {}
     }
-    // Sur mobile, recharger une pub relance souvent le décompte. Laisser
-    // le bouton natif accessible si le script est absent ou n'avance plus.
-    if (mobile && ((!A().extOrigin && Date.now() - adSince > 5000) || Date.now() - lastMove > 8000)) ytSkip.value = true
     if (!mobile && !A().extOrigin && x.adLen > LONG_AD && (x.raw ?? x.t) < x.adLen - 4 && Date.now() - rerollAt > 4000) {
       if (rerolls < MAX_REROLLS) {
         rerolls++
         rerollAt = Date.now()
         try { player.mute(); player.loadVideoById({ videoId: expected, startSeconds: startAt }) } catch {}
-      } else if (!ytSkip.value && (x.raw ?? x.t) > 3) ytSkip.value = true
+      }
     }
     // Garde-fou : jamais muet indéfiniment si plus rien ne ressemble à une pub.
     const strong = x.sig.some((s) => s === 'id' || s === 'dur' || s === 'pdur')
@@ -783,7 +776,7 @@ function crossfade(oldP, newP, ms = FADE_MS) {
 
 let loadedAt = 0
 function ensureMonitor() {
-  if (!monitorTimer) monitorTimer = setInterval(monitor, energySaver.value && ytContent.value ? 850 : 400)
+  if (!monitorTimer) monitorTimer = setInterval(monitor, energySaver.value && ytContent.value ? (document.hidden ? 1500 : 1000) : 400)
 }
 function startMonitor() {
   stuck = okTicks = adTicks = 0
@@ -836,7 +829,6 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     startAt = w.start || 0
     userPaused = false
     rerolls = 0
-    ytSkip.value = false
     ytAd.value = false
     adSince = 0
     ytNeedsTap.value = false
@@ -880,7 +872,6 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     confirmed = false
     userPaused = false
     rerolls = 0
-    ytSkip.value = false
     ytContent.value = false
     ytManual.value = false
     ytNeedsTap.value = false
@@ -915,7 +906,6 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
   confirmed = false
   userPaused = false
   rerolls = 0
-  ytSkip.value = false
   ytAd.value = false
   adSince = 0
   ytNeedsTap.value = false
@@ -960,7 +950,6 @@ export function ytStop(rebuild = false) {
   ytManual.value = false
   ytNeedsTap.value = false
   ytAd.value = false
-  ytSkip.value = false
   A().extAd = false
   A().extEndAt = 0
   sendSession(A())
@@ -978,26 +967,22 @@ function follow() {
     if (!host) return
     const el = ytSlot.value
     const live = ytVisible.value
-    const skip = live && ytAd.value && ytSkip.value && ytManual.value
     const show = live && !ytAd.value && (ytManual.value || (ytContent.value && ytShowVideo()))
     const docked = show && el?.isConnected
     const unlock = live && ytNeedsTap.value && ytUnlock.value && !ytAd.value && !ytManual.value
-    const card = skip || (show && !docked && ytManual.value)
+    const card = show && !docked && ytManual.value
     host.classList.toggle('unlock', unlock)
     const needed = live || warmSig.value.some(w => w.state === 'loading')
     host.classList.toggle('on', needed)
     host.classList.toggle('docked', !!docked)
     host.classList.toggle('tap', !!card)
     host.classList.toggle('ghost', needed && !docked && !card && !unlock)
-    const cap = host.querySelector('.yt-cap')
-    const txt = skip ? 'Touche « Ignorer » si disponible' : 'Touche pour lancer la lecture intégrale'
-    if (cap && cap.textContent !== txt) cap.textContent = txt
     if (docked) {
       const r = el.getBoundingClientRect()
       Object.assign(host.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' })
     } else host.style.left = host.style.top = host.style.width = host.style.height = ''
     // Seule la vidéo calée sur la pochette suit les animations de l'interface.
-    if (docked) raf = requestAnimationFrame(tick)
+    if (docked && !document.hidden) raf = requestAnimationFrame(tick)
   }
   tick()
 }
@@ -1009,7 +994,6 @@ ytNeedsTap.subscribe((v) => {
   if (host) { follow(); sendSession(A()) }
 })
 ytAd.subscribe(() => host && follow())
-ytSkip.subscribe(() => host && follow())
 settings.subscribe(() => { if (host) { follow(); sendSession(A()) } })
 ytVisible.subscribe((v) => { if (v) ensureHost(); if (host) follow() })
 function refreshMonitor() {
@@ -1018,6 +1002,10 @@ function refreshMonitor() {
   monitorTimer = null
   ensureMonitor()
 }
+document.addEventListener('visibilitychange', () => {
+  if (host && ytSlot.value) follow()
+  if (energySaver.value && ytContent.value) refreshMonitor()
+})
 energySaver.subscribe(() => refreshMonitor())
 ytContent.subscribe(() => {
   if (energySaver.value) refreshMonitor()

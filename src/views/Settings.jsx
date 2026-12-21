@@ -310,7 +310,7 @@ export function Settings() {
         <h3>Ma musique</h3>
         <div class="set-card">
           <Row icon="upload-simple" color="#0a84ff" title="Importer des fichiers audio" hint="Lecture complète, hors connexion, écran verrouillé" onClick={pickFiles}><Icon name="caret-right" size={16} class="dim2" /></Row>
-          <a href={href('library/downloads')} class="set-row"><div class="set-ic" style={{ background: '#30d158' }}><Icon name="arrow-circle-down-fill" size={18} /></div><div class="set-title">Sur cet appareil</div><Icon name="caret-right" size={16} class="dim2" /><div class="hint">{plural(offline.value.size, 'titre disponible hors connexion', 'titres disponibles hors connexion')} · Transférer mes sons</div></a>
+          <a href={href('library/downloads')} class="set-row"><div class="set-ic" style={{ background: '#30d158' }}><Icon name="arrow-circle-down-fill" size={18} /></div><div class="set-title">Sur cet appareil</div><Icon name="caret-right" size={16} class="dim2" /><div class="hint">{plural(offline.value.size, 'titre disponible hors connexion', 'titres disponibles hors connexion')} · Google Drive et transferts</div></a>
           <Row icon="export" color="#8e8e93" title="Sauvegarder mes données" hint={`${plural(libraryTracks.value.length, 'titre', 'titres')}, ${plural(playlistList.value.length, 'playlist', 'playlists')}, ${plural(plays.value.length, 'écoute', 'écoutes')}`} onClick={() => downloadFile(`boum-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`, exportBackup(), 'application/json')}><Icon name="caret-right" size={16} class="dim2" /></Row>
           <Row icon="download-simple" color="#8e8e93" title="Restaurer une sauvegarde" onClick={restore}><Icon name="caret-right" size={16} class="dim2" /></Row>
         </div>

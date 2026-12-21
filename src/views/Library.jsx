@@ -11,6 +11,7 @@ import { norm, plural } from '../lib/util.js'
 import { openSheet } from '../components/menus.jsx'
 import { toast } from '../components/toast.js'
 import * as deezer from '../lib/sources/deezer.js'
+import { DriveBox } from './DriveBox.jsx'
 import { TransferBox } from './TransferBox.jsx'
 import { parseLink } from '../lib/sources/links.js'
 
@@ -207,6 +208,7 @@ function Downloads() {
       <BackBar />
       <PageTitle>Sur cet appareil</PageTitle>
       <ImportBox />
+      {user.value && isFamilyMember() && <DriveBox key={user.value.uid} />}
       <TransferBox key={user.value?.uid} />
       {est?.quota > 0 && (
         <div style={{ margin: '18px 2px 0' }}>

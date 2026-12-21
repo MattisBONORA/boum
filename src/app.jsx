@@ -29,7 +29,9 @@ import { Icon, Artwork, Loading } from './components/ui.jsx'
 import { Overlays, registerSheet } from './components/menus.jsx'
 import { SoundPrompt, TopBar, MiniPlayer, NowPlaying, SidePanel, Karaoke } from './components/player-ui.jsx'
 import { playlistList, playlistTracks, likedTracks, ready } from './lib/store.js'
-import { nowOpen } from './lib/player.js'
+import { nowOpen, displayedTrack } from './lib/player.js'
+import { energySaver } from './lib/youtube.js'
+import { isStandalone } from './lib/util.js'
 import { APP_NAME } from './config.js'
 import { Home } from './views/Home.jsx'
 import { Search } from './views/Search.jsx'
@@ -133,9 +135,9 @@ function TabBar() {
         const on = n === key || (key === 'library' && libLike && n !== 'library' ? false : false) || (key === 'home' && (n === 'recap' || n === 'stats' || n === 'settings'))
         const active = n === key || (key === 'home' && ['recap', 'stats', 'settings', 'mix'].includes(n)) || (key === 'explore' && n === 'genre')
         return (
-          <a class={`tab ${active ? 'on' : ''}`} href={href(to)} onClick={(e) => { if (active && n !== 'mix') { e.preventDefault(); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) } }}>
+          <a aria-label={label} class={`tab ${active ? 'on' : ''}`} href={href(to)} onClick={(e) => { if (active && n !== 'mix') { e.preventDefault(); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) } }}>
             <Icon name={active ? ic + '-fill' : ic} size={26} />
-            <span>{label}</span>
+            <span>{key === 'library' ? 'Biblio' : label}</span>
           </a>
         )
       })}
@@ -153,7 +155,7 @@ export function App() {
   const r = route.value
   const View = VIEWS[r.name] || Home
   return (
-    <div class={`app ${r.name === 'swipe' ? 'swipe-on' : ''}`}>
+    <div class={`app ${displayedTrack.value ? 'has-player' : ''} ${isStandalone() ? 'installed' : ''} ${energySaver.value ? 'eco' : ''} ${r.name === 'swipe' ? 'swipe-on' : ''}`}>
       <Sidebar />
       <div class="main">
         <TopBar />
