@@ -722,7 +722,10 @@ function deferUntilReady(t, run) {
   }
   // Vidéo pas encore en mémoire : on la cherche pendant que le titre en cours continue.
   if (known) go(known)
-  else yt.findVideo(t).then(go, finish)
+  else {
+    if (isHandheld()) yt.prepareApi(true)
+    yt.findVideo(t).then(go, finish)
+  }
   return true
 }
 
@@ -853,6 +856,7 @@ export function toggleAudioOnly() {
 }
 
 export function resumeSound() {
+  if (audioNeedsTap.value) yt.rememberSoundChoice()
   requestPlayback()
   if (!volume.value) setVolume(1)
   if (engine === 'yt') yt.enableSound(true)

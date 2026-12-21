@@ -577,7 +577,7 @@ test('Le bouton Actif exige la réponse du script dans la bonne iframe et dispar
   assert.equal(await activeBtn.count(), 0)
   await page.evaluate(() => p.playList(list))
   await activeBtn.waitFor()
-  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.10')
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.11')
   await page.route('https://www.youtube.com/embed/empty', (route) => route.fulfill({ contentType: 'text/html', body: '<body></body>' }))
   await page.evaluate(() => new Promise(resolve => {
     const frame = active().frame
@@ -662,14 +662,14 @@ test('Deux pubs de suite, la vitesse revient à la normale après chaque coupure
   assert.deepEqual(await page.evaluate(() => events), ['video0'])
 })
 
-async function nativeFixture(page, fail = false) {
+async function nativeFixture(page, fail = false, delayed = false) {
   const data = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(preview)).arrayBuffer())))
   const expires = Math.floor(Date.now() / 1000) + 3600
   await page.route('https://www.youtube.com/embed/**', route => route.fulfill({
     contentType: 'text/html', body: embed.replace('const v =', `
       const supports = HTMLMediaElement.prototype.canPlayType
       HTMLMediaElement.prototype.canPlayType = function(type) { return type === 'audio/mp4' ? 'probably' : supports.call(this, type) }
-      window.ytInitialPlayerResponse = {
+      window.${delayed ? 'pendingAudio' : 'ytInitialPlayerResponse'} = {
         videoDetails: { videoId: 'Exemple0001' }, playabilityStatus: { status: 'OK' },
         streamingData: { adaptiveFormats: [
           { mimeType: 'audio/mp4', signatureCipher: 'indisponible' },
@@ -1055,15 +1055,15 @@ test('Safari bloqué en mémoire tampon, le même titre repart sans recherche', 
 test('Un ancien script propose la mise à jour vers le fichier mobile versionné', async t => {
   const page = await setup(t)
   await page.route('https://www.youtube.com/embed/**', route => route.fulfill({
-    contentType: 'text/html', body: embed.replace("const VER = '1.10'", "const VER = '1.6'")
+    contentType: 'text/html', body: embed.replace("const VER = '1.11'", "const VER = '1.6'")
   }))
   await page.evaluate(async () => {
     await (await import('/tests/ui-fixture.jsx')).mountExtension()
     p.playList(list.slice(0, 1))
   })
   await page.getByRole('button', { name: 'Mettre à jour le passe-pubs mobile' }).waitFor()
-  const link = page.getByRole('link', { name: 'Installer la version 1.10' })
-  assert.match(await link.getAttribute('href'), /boum-1\.10\.user\.js$/)
+  const link = page.getByRole('link', { name: 'Installer la version 1.11' })
+  assert.match(await link.getAttribute('href'), /boum-1\.11\.user\.js$/)
   assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.6')
 })
 
@@ -1545,4 +1545,142 @@ test('Après la pub mobile, reprise du bon titre resté en pause sans recharger'
   await page.waitForFunction(() => p.playing.value && yt.ytContent.value, null, {timeout: 4000})
   assert.deepEqual(await page.evaluate(() => events), ['video0'])
   t.diagnostic('Avec pause après pub simulée, lancement en ' + Math.round(await page.evaluate(() => p.lastStart.value.full)) + ' ms')
+})
+
+test('Session mobile, un toucher puis reprise sans bouton sur le relais, même au retour', async t => {
+  const page = await setup(t)
+  await page.addStyleTag({ path:'src/styles/player.css' })
+  await page.evaluate(() => {
+    yt.ytVolume(1)
+    window.allowSound = false
+    YT.Player.prototype.isMuted = function () { return this.muted }
+    YT.Player.prototype.unMute = function () {
+      this.attempts = (this.attempts || 0) + 1
+      if (this.id === 'video0' ? allowSound : this.attempts > 1) this.muted = false
+    }
+    p.playList(list.slice(0,2))
+  })
+  await page.waitForSelector('#yt-host.unlock')
+  const frame = page.frames().find(f => f.url().includes('/embed/'))
+  await frame.evaluate(() => { v.play = async () => {} })
+  await page.evaluate(() => { window.allowSound = true })
+  await frame.getByText('Activer le son').click()
+  await page.waitForFunction(() => p.nextReady.value && p.playing.value)
+  const left = await page.evaluate(() => +localStorage.getItem('boum-mobile-sound-until') - Date.now())
+  assert.ok(left > 7190000 && left <= 7200000)
+  await page.evaluate(() => {
+    window.prompts = 0
+    yt.ytNeedsTap.subscribe(v => { if (v) prompts++ })
+    document.dispatchEvent(new Event('visibilitychange'))
+    p.next()
+  })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value && active().id === 'video1')
+  assert.deepEqual(await page.evaluate(() => [prompts, active().muted, events]), [0,false,['video0','video1']])
+})
+
+test('Session mobile, la préférence survit au rechargement, expire et laisse le bouton en cas de refus', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => yt.rememberSoundChoice())
+  await page.reload()
+  await page.evaluate(async () => {
+    window.yt = await import('/src/lib/youtube.js')
+    window.count = 0
+    window.YT = {Player: class {
+      constructor(id,opts) { this.ev=opts.events; setTimeout(() => this.ev.onReady(),0) }
+      getPlayerState(){return this.id ? 1 : -1}
+      getVideoData(){return {video_id:this.id}}
+      loadVideoById({videoId}){this.id=videoId;this.t=0;this.ev.onStateChange({data:1})}
+      getDuration(){return 200}
+      getCurrentTime(){return this.t+=0.1}
+      mute(){} isMuted(){return true} unMute(){count++} setVolume(){} stopVideo(){}
+    }}
+    yt.ytVolume(1)
+    yt.ytLoad('video0',0,200)
+  })
+  await page.waitForFunction(() => yt.ytNeedsTap.value)
+  assert.equal(await page.evaluate(() => count),2)
+  await page.evaluate(() => {
+    yt.ytStop()
+    const now = Date.now()
+    Date.now = () => now + 7200001
+    window.count = 0
+    yt.ytLoad('video1',0,200)
+  })
+  await page.waitForFunction(() => yt.ytNeedsTap.value)
+  assert.equal(await page.evaluate(() => count),1)
+})
+
+test('Nouveau titre mobile, une seule requête pour une version studio exacte', async t => {
+  const page = await setup(t)
+  const calls = []
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const url = new URL(route.request().url())
+    calls.push(url.pathname.split('/').pop())
+    return route.fulfill({ json:{items:[{id:{videoId:'videoNew'},snippet:{title:'Titre 0',channelTitle:'Boum - Topic',liveBroadcastContent:'none'}}]} })
+  })
+  await page.evaluate(() => p.playList([{...list[0],yt:null}]))
+  await page.waitForFunction(() => yt.ytContent.value && p.playing.value)
+  assert.deepEqual(calls,['search'])
+  assert.deepEqual(await page.evaluate(() => events),['videoNew'])
+  t.diagnostic('Nouveau titre exact, lecteur simulé en ' + Math.round(await page.evaluate(() => p.lastStart.value.full)) + ' ms')
+})
+
+test('Passe-pubs mobile, détecte la dernière plage déjà chargée sans requête', async t => {
+  const page = await setup(t)
+  await page.route('https://www.youtube.com/embed/**', route => route.fulfill({contentType:'text/html',
+    body:embed.replace('length: 1, start: () => 0, end: () => 40','length: 2, start: i => i ? 37 : 0, end: i => i ? 40 : 2')}))
+  await page.evaluate(() => { window.__boumAdHold=true; p.playList(list.slice(0,1)) })
+  await page.waitForFunction(() => yt.ytExtVer.value && active()?.id)
+  const frame=page.frames().find(f => f.url().includes('/embed/'))
+  await frame.evaluate(() => v.parentElement.classList.add('ad-showing'))
+  await frame.waitForFunction(() => v.currentTime > 39, null, {timeout:3000})
+  assert.equal(await page.evaluate(() => active().muted),true)
+})
+
+test('Passe-pubs mobile, avance dans la plage autorisée avec une marge de six secondes', async t => {
+  const page = await setup(t)
+  await page.route('https://www.youtube.com/embed/**', route => route.fulfill({ contentType:'text/html',
+    body:embed.replace('end: () => 40 } }','end: () => 3 } }, seekable: {value:{length:1,start:()=>0,end:()=>40}}') }))
+  await page.evaluate(() => { window.__boumAdHold=true; p.playList(list.slice(0,1)) })
+  await page.waitForFunction(() => yt.ytExtVer.value && active()?.id)
+  const frame = page.frames().find(f => f.url().includes('/embed/'))
+  await frame.evaluate(() => { v.currentTime = 0.4; v.parentElement.classList.add('ad-showing') })
+  await frame.waitForFunction(() => v.currentTime === 34, null, {timeout:3000})
+  assert.equal(await page.evaluate(() => active().muted),true)
+})
+
+test('Passe-pubs mobile, la piste publique tardive arrive pendant la première coupure', async t => {
+  const page = await setup(t)
+  await nativeFixture(page, false, true)
+  await page.evaluate(() => { window.__boumAdHold=true; p.playList(list) })
+  await page.waitForFunction(() => yt.ytExtVer.value && active()?.id)
+  const frame = page.frames().find(f => f.url().includes('/embed/'))
+  await frame.evaluate(() => v.parentElement.classList.add('ad-showing'))
+  await page.waitForFunction(() => yt.ytAd.value)
+  await frame.evaluate(() => { window.ytInitialPlayerResponse = window.pendingAudio })
+  await page.waitForFunction(() => p.mode.value === 'native' && p.playing.value, null, {timeout:5000})
+  assert.deepEqual(await page.evaluate(() => [events, previews, __boum.audio.volume]),[['Exemple0001'],0,0])
+})
+
+test('Session mobile, refus de démarrage avant confirmation puis reprise muette sans deuxième toucher', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    yt.ytVolume(1)
+    yt.rememberSoundChoice()
+    window.prompts = 0
+    yt.ytNeedsTap.subscribe(v => { if (v) prompts++ })
+    YT.Player.prototype.playVideo = function () {
+      if (!this.retried) {
+        this.retried = true
+        this.state(2)
+        this.events.onAutoplayBlocked()
+      } else {
+        window.firstMuted = this.muted
+        this.state(1)
+      }
+    }
+    p.playList(list.slice(0,1))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  assert.deepEqual(await page.evaluate(() => [firstMuted, prompts, events]),[true,0,['video0']])
 })

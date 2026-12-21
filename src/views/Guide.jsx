@@ -71,7 +71,7 @@ export function Guide() {
     </Steps>
     <Steps title="Batterie, son et chargement lent">
       <>Sur téléphone, active <b>Réglages → Lecture → Économie d’énergie</b>. Le lecteur devient noir et jaune. Garde Boum visible pour préparer le suivant dans les 30 dernières secondes. Active « Lecture automatique » pour enchaîner.</>
-      <>Si tu n’entends rien, touche « Tester » dans Lecture. Vérifie le volume multimédia et la sortie Bluetooth. Si les deux notes passent, reviens au morceau et touche « Activer le son » si proposé.</>
+      <>Si tu n’entends rien, touche « Tester » dans Lecture. Vérifie le volume multimédia et la sortie Bluetooth. Si les deux notes passent, reviens au morceau et touche « Activer le son » si proposé. Boum retient ce choix deux heures sur ce navigateur. Si le téléphone refuse la reprise, un nouveau toucher reste nécessaire.</>
       <>Si un titre est lent, regarde les temps sous « Passe-pubs mobile ». Compare un titre connu et un nouveau. Pour demander de l’aide, indique le navigateur et les durées, sans envoyer de clé ni de mot de passe.</>
       <>Pour identifier une musique sur iPhone, suis les étapes « Reconnaître un son » plus bas dans les réglages. Elles expliquent comment créer le raccourci Shazam.</>
     </Steps>

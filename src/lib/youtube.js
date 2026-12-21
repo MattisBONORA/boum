@@ -144,7 +144,11 @@ addEventListener('message', (e) => {
   }
   if (sl !== A() || !expected) return
   if (d.type === 'end' && Number.isFinite(d.ms)) lastAdMs.value = d.ms
-  if (d.type === 'sound-on' && confirmed && !ytAd.value && !userPaused && ytNeedsTap.value) enableSound()
+  if (d.type === 'sound-on' && !ytAd.value && !userPaused && ytNeedsTap.value) {
+    rememberSoundChoice()
+    if (!confirmed) ytNeedsTap.value = false
+    enableSound()
+  }
   if (d.type === 'media') handlers.media?.(d.action, d.time)
   else if (!['diag', 'ev', 'cfg'].includes(d.type)) {
     extLast = d.type + (d.d ? ':' + d.d : '')
@@ -158,6 +162,27 @@ let handlers = {}
 let vol = 100
 
 const mobile = isHandheld()
+// Seule l’intention est conservée. Le navigateur décide de l’autorisation
+// pour chaque lecteur, et rien ne démarre à la réouverture de la page.
+const soundKey = 'boum-mobile-sound-until'
+const soundDuration = 2 * 60 * 60 * 1000
+let soundUntil = 0
+let retryFor = -1
+let startRetryFor = -1
+function readSoundChoice() {
+  if (!mobile) return
+  try { soundUntil = Number(localStorage.getItem(soundKey)) || 0 } catch {}
+}
+readSoundChoice()
+export function rememberSoundChoice() {
+  if (!mobile) return
+  soundUntil = Date.now() + soundDuration
+  try { localStorage.setItem(soundKey, String(soundUntil)) } catch {}
+}
+function canRestoreSound() {
+  return mobile && vol > 0 && !ytNeedsTap.value && (!ytContent.value || P()?.getPlayerState?.() === 1) &&
+    Date.now() < soundUntil && !A().extAd && !userPaused && !ytAd.value
+}
 const ecoKey = 'boum-mobile-eco'
 export const energySaver = signal(false)
 if (mobile) {
@@ -278,7 +303,23 @@ function ensurePlayer(sl, videoId) {
             if (sl.readyP === request && sl.warm?.state === 'loading') failWarm(sl, sl.warm)
             return
           }
-          if (sl.readyP === request && expected && !userPaused && !ytAd.value) ytNeedsTap.value = true
+          if (sl.readyP === request && expected && !userPaused && !ytAd.value) {
+            if (confirmed && canRestoreSound()) checkSound()
+            else if (!confirmed && canRestoreSound() && startRetryFor !== loadId) {
+              // Le premier démarrage muet peut être refusé avant même
+              // la confirmation. Ne jamais ouvrir le son à cette étape.
+              const id = startRetryFor = loadId
+              setTimeout(() => {
+                if (id !== loadId || sl !== A() || userPaused || confirmed || sl.extAd || ytAd.value) return
+                try {
+                  if (sl.player.getPlayerState() !== 1) {
+                    sl.player.mute()
+                    sl.player.playVideo()
+                  }
+                } catch { ytNeedsTap.value = true }
+              }, 120)
+            } else ytNeedsTap.value = true
+          }
         },
         onStateChange: (e) => {
           if (sl.readyP !== request) return
@@ -435,6 +476,22 @@ function checkSound() {
     const blocked = vol > 0 && (p.isMuted?.() || p.getVolume?.() === 0)
     const state = p.getPlayerState?.()
     if (state === 3 || state === 0) return
+    // La première commande peut arriver avant que le relais ait pris
+    // la main. Une tentative bornée par titre, sans simuler un toucher.
+    if ((blocked || state === 2) && canRestoreSound() && retryFor !== request) {
+      retryFor = request
+      const sl = A()
+      try {
+        p.setVolume(vol)
+        p.unMute()
+        if (state === 2) p.playVideo()
+        if (sl.extOrigin) sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
+          source: 'boum', type: 'resume-sound', id: expected, volume: vol
+        }, sl.extOrigin)
+      } catch {}
+      soundTimer = setTimeout(check, 320)
+      return
+    }
     ytNeedsTap.value = !!blocked || state !== 1
     ytContent.value = !ytNeedsTap.value
     if (ytContent.value) {
@@ -451,6 +508,7 @@ function checkSound() {
 export function enableSound(manual = false) {
   if (!expected || ytAd.value) return
   if (manual && ytNeedsTap.value) {
+    rememberSoundChoice()
     const request = loadId
     setTimeout(() => {
       if (request === loadId && ytNeedsTap.value && !ytAd.value && !userPaused) ytRetryTap.value = true
@@ -473,6 +531,8 @@ function confirmContent(x) {
   stuck = adTicks = 0
   try {
     if (x.t - startAt < 4 && x.t - startAt > 0.3) p.seekTo(startAt, true)
+  } catch {}
+  try {
     p.setVolume(vol)
     p.unMute()
   } catch {}
@@ -1021,6 +1081,10 @@ function refreshMonitor() {
   ensureMonitor()
 }
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && mobile) {
+    readSoundChoice()
+    if (expected && confirmed && canRestoreSound() && (!ytContent.value || P()?.isMuted?.())) checkSound()
+  }
   if (host && ytSlot.value) follow()
   if (energySaver.value && ytContent.value) refreshMonitor()
 })
@@ -1131,7 +1195,9 @@ async function api(path, params, timeout = 10000) {
 
 // Durée, contenu sous licence et pays bloqués de quelques vidéos (1 unité de quota).
 async function details(ids, timeout) {
-  const r = await api('videos', { part: 'snippet,contentDetails,status', id: ids.join(',') }, timeout)
+  const params = { part: 'snippet,contentDetails,status', id: ids.join(',') }
+  if (mobile) params.fields = 'items(id,snippet(title,channelTitle),contentDetails(duration,licensedContent,regionRestriction),status(embeddable,privacyStatus))'
+  const r = await api('videos', params, timeout)
   const out = {}
   for (const v of r.items || []) {
     const rr = v.contentDetails?.regionRestriction
@@ -1173,11 +1239,23 @@ function rate(c, t, i = 0) {
 const usable = (c) => !c.fake && !c.blocked && c.titleOk
 
 // Les vidéos candidates pour un titre, de la meilleure à la moins bonne (recherche : 100 unités).
-export async function searchVideos(t) {
+export async function searchVideos(t, fast = false) {
   if (!ytKey()) throw new Error('Ajoute ta clé YouTube dans Réglages')
   const q = `${String(t.artist || '').split(',')[0]} ${t.title}`
-  const r = await api('search', { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' })
+  const params = { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' }
+  if (mobile) params.fields = 'items(id/videoId,snippet(title,channelTitle,liveBroadcastContent))'
+  const r = await api('search', params)
   const items = (r.items || []).filter((it) => it.id?.videoId)
+  if (!items.length) return []
+  // Une seule version studio au nom exact sur la chaîne Topic de
+  // l’artiste, déjà filtrée par pays et intégrable. En cas d’ambiguïté
+  // garder la comparaison des durées et des licences.
+  if (fast && mobile && !t.version && t.artist && t.title) {
+    const candidates = items.map((it, i) => rate({ id: it.id.videoId, title: unesc(it.snippet.title), channel: unesc(it.snippet.channelTitle) }, t, i))
+    const exact = candidates.filter((c, i) => usable(c) && items[i].snippet.liveBroadcastContent === 'none' &&
+      norm(c.channel) === norm(t.artist + ' - Topic') && norm(c.title) === norm(t.title))
+    if (exact.length === 1 && candidates[0] === exact[0]) return candidates
+  }
   let det = {}
   try { det = await details(items.map((it) => it.id.videoId), mobile ? 1500 : undefined) } catch {}
   return items
@@ -1278,7 +1356,7 @@ async function lookupVideo(t) {
   // On garde aussi les bonnes versions suivantes : « Mauvaise version » passe à la suivante sans
   // nouvelle recherche. Les versions signalées ne sont plus jamais reprises.
   const bad = new Set(String(saved.ytBad || t.ytBad || '').split(',').filter(Boolean))
-  const list = (await searchVideos(t)).filter((c) => usable(c) && !bad.has(c.id))
+  const list = (await searchVideos(t, true)).filter((c) => usable(c) && !bad.has(c.id))
   const fresh = knownVideo(t)
   if (fresh) return fresh
   const best = list[0]

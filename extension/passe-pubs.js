@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.10
+// Boum · passe-pubs 1.11
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.10'
+  const VER = '1.11'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -53,7 +53,7 @@
         if (!active || !unlock || inAd || inAdNow(playerEl()) || !watched) return
         const video = watched
         try {
-          if (!demandSound) { await video.play(); return }
+          if (!demandSound) { await video.play(); if (active && watched === video && !inAd) say('sound-on'); return }
           video.muted = false
           if (!video.volume) video.volume = 1
           await video.play()
@@ -86,6 +86,7 @@
   // Pas de déchiffrement, de clé ni de requête à un service intermédiaire.
   let wanted = ''
   let offered = ''
+  let nextOffer = 0
   function offerAudio() {
     if (!mobile || !wanted || wanted === offered) return
     try {
@@ -124,9 +125,22 @@
     if (d.type === 'cfg' && d.cfg && typeof d.cfg === 'object') {
       for (const k of Object.keys(cfg)) if (k in d.cfg) cfg[k] = d.cfg[k]
       say('cfg', { cfg: { ...cfg } })
+    } else if (mobile && d.type === 'resume-sound') {
+      // Même élément média, uniquement sur le titre confirmé par Boum.
+      const p = playerEl()
+      const v = watched
+      if (!active || inAd || !v || !p?.contains(v) || inAdNow(p) || !(d.volume > 0 && d.volume <= 100)) return
+      try {
+        if (!d.id || p.getVideoData?.()?.video_id !== d.id) return
+        requestPlayback()
+        v.volume = d.volume / 100
+        v.muted = false
+        if (v.paused) v.play().catch(() => {})
+      } catch {}
     } else if (mobile && d.type === 'track') {
       wanted = /^[a-zA-Z0-9_-]{11}$/.test(d.id) ? d.id : ''
       offered = ''
+      nextOffer = Date.now() + 200
       if (wanted) offerAudio()
     } else if (mobile && d.type === 'session') {
       mediaSession(d)
@@ -261,6 +275,13 @@
       timer = setInterval(tick, mobile ? 110 : 160)
     }
 
+    // La réponse du nouveau titre arrive parfois APRÈS loadedmetadata.
+    // Réutiliser le contrôle déjà actif pendant la pub, sans requête réseau.
+    if (mobile && wanted && wanted !== offered && now >= nextOffer) {
+      nextOffer = now + (now - adStart < 1500 ? 350 : 1500)
+      offerAudio()
+    }
+
     // Plusieurs pubs peuvent se suivre : chacune a sa durée.
     const key = v && isFinite(v.duration) && v.duration > 0 ? v.duration.toFixed(2) : ''
     if (key && key !== adKey) {
@@ -301,15 +322,33 @@
         }
       }
     }
-    const end = Math.min(v.duration, loadedEnd(v))
-    // Pub très longue (certaines durent 20 min) : un seul grand saut près de la fin, puis petits sauts.
-    if (cfg.jump && cfg.far > 0 && !farDone && v.currentTime > 0.2 && v.duration - end > cfg.far + 15) {
-      farDone = true
-      lastJump = now
-      jumps++
-      try { v.currentTime = v.duration - cfg.far } catch { return }
-      say('far', { d: Math.round(v.duration), to: +(v.duration - cfg.far).toFixed(1) })
-      return
+    let end = Math.min(v.duration, loadedEnd(v))
+    // Certains téléphones ont déjà chargé la fin dans une plage séparée.
+    // Ne jamais sauter dans un trou ni demander de données supplémentaires.
+    if (mobile && v.buffered.length > 1) {
+      const last = v.buffered.length - 1
+      const tail = Math.min(v.duration, v.buffered.end(last))
+      if (tail >= v.duration - 0.1 && tail - cfg.margin > v.buffered.start(last) + 0.2) end = Math.max(end, tail)
+    }
+    // Si le téléphone autorise une avance au-delà du tampon, éviter de
+    // charger chaque segment. Garder six secondes de marge pour la transition.
+    // Une seule tentative par pub, puis retour aux plages déjà chargées.
+    if (cfg.jump && cfg.far > 0 && !farDone && v.currentTime > 0.2) {
+      let target = v.duration - end > cfg.far + 15 ? v.duration - cfg.far : 0
+      if (mobile && v.duration - end > 12) {
+        const tail = v.duration - 6
+        for (let i = 0; i < v.seekable.length; i++) {
+          if (v.seekable.start(i) <= tail && v.seekable.end(i) >= tail) { target = tail; break }
+        }
+      }
+      if (target > v.currentTime) {
+        farDone = true
+        lastJump = now
+        jumps++
+        try { v.currentTime = target } catch { return }
+        say('far', { d: Math.round(v.duration), to: +target.toFixed(1) })
+        return
+      }
     }
     const target = end - cfg.margin
     if (cfg.jump && target > v.currentTime + 0.5 && now - lastJump >= 60) {
