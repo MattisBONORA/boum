@@ -76,8 +76,9 @@
 .artist-row .art { width: 48px; }
 .artist-row .grow { flex: 1; overflow: hidden; }
 .new-pl-card .card-art { display: grid; place-items: center; aspect-ratio: 1; background: var(--surface); color: var(--accent); box-shadow: none; border: 1px dashed var(--sep-strong); }
-.storage-bar { height: 8px; border-radius: 6px; background: var(--surface-2); overflow: hidden; margin: 8px 0 6px; }
-.storage-bar i { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+.offline-storage { margin: 20px 2px 0; font-size: 15px; }
+.offline-storage details { margin-top: 6px; line-height: 1.5; }
+.offline-storage summary { cursor: pointer; color: var(--accent); }
 .import-drop { border: 1.5px dashed var(--sep-strong); border-radius: 16px; padding: 22px; display: flex; align-items: center; gap: 16px; transition: border-color .2s, background .2s; }
 .import-drop.over { border-color: var(--accent); background: rgba(var(--accent-rgb), .08); }
 .import-drop .grow { flex: 1; }

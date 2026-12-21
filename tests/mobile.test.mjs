@@ -1160,7 +1160,7 @@ test('Drive privé, échange dans les deux sens, retrait local et mauvais compte
       const url = new URL(req.url())
       const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization,content-type' }
       if (req.method() === 'OPTIONS') return route.fulfill({ headers })
-      if (url.pathname.endsWith('/about')) return route.fulfill({ headers, json: { user: { permissionId: req.headers().authorization } } })
+      if (url.pathname.endsWith('/about')) return route.fulfill({ headers, json: { user: { permissionId: req.headers().authorization }, storageQuota: { limit: '500000000000', usage: '76000000000' } } })
       if (req.method() === 'POST') {
         const parts = uploadBody.split('--' + req.headers()['content-type'].split('boundary=')[1])
         const info = JSON.parse(parts[1].split('\r\n\r\n')[1])
@@ -1189,6 +1189,9 @@ test('Drive privé, échange dans les deux sens, retrait local et mauvais compte
       startDrive()
     }, i)
     await page.waitForFunction(() => drive.driveStatus.value.includes('sur Drive'))
+    const status = await page.evaluate(() => drive.driveStatus.value)
+    assert.ok(status.includes('sur Drive · ' + (i + 1) * 6 + ' o.'))
+    assert.ok(status.includes('compte Google à la connexion · 424 Go'))
   }
   assert.equal(files.length, 2)
   await pc.evaluate(() => drive.syncDrive())
@@ -1275,4 +1278,19 @@ test('Drive, refus Google, fenêtre bloquée et absence de réponse permettent d
   assert.match(statuses[0][1], /access_denied/)
   assert.match(statuses[1][1], /Fenêtre bloquée/)
   assert.match(statuses[2][1], /Aucune réponse/)
+})
+
+test('Stockage, 70 Mo de données du site et zéro audio après suppression', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    Object.defineProperty(navigator, 'storage', { value: { estimate: async () => ({usage: 70e6, quota: 11e9}) } })
+    store.addToLibrary(list.slice(0, 1))
+    await store.saveBlob(list[0].id, new Blob([new Uint8Array(1200000)], {type:'audio/mpeg'}))
+    await (await import('/tests/ui-fixture.jsx')).mountDownloads()
+  })
+  await page.getByText('Audio hors connexion · 1,2 Mo').waitFor()
+  await page.evaluate(() => store.deleteBlob(list[0].id))
+  await page.getByText('Audio hors connexion · 0 o').waitFor()
+  await page.locator('.offline-storage summary').click()
+  assert.match(await page.locator('.offline-storage details').innerText(), /70 Mo au total/)
 })

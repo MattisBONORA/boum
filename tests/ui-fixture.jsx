@@ -25,3 +25,10 @@ export async function mountExtension() {
   const { ExtRow } = await import('../src/views/Settings.jsx')
   render(<ExtRow />, document.body.appendChild(document.createElement('div')))
 }
+
+export async function mountDownloads() {
+  const { Library } = await import('../src/views/Library.jsx')
+  const { route } = await import('../src/lib/router.js')
+  route.value = { name: 'library', params: ['downloads'], query: {}, key: 'library/downloads' }
+  render(<Library />, document.body.appendChild(document.createElement('div')))
+}

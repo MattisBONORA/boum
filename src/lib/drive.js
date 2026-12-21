@@ -2,6 +2,7 @@
 // Firebase ne reçoit que l'identifiant public du client, une empreinte
 // du compte Drive et un signal de changement. Aucun jeton ni fichier.
 import { signal } from '@preact/signals'
+import { fmtBytes, plural } from './util.js'
 import { db } from './db.js'
 import { tracks, offline, saveBlob } from './store.js'
 
@@ -114,7 +115,9 @@ export function connectDrive(client) {
           if (!await owner.bind(s.key, client)) return fail('Ce compte Boum est déjà lié à un autre Drive. Choisis le même compte Google.')
           check(s)
           const quota = info.storageQuota
-          s.space = quota?.limit ? ' · ' + ((quota.limit - quota.usage) / 1e9).toFixed(1) + ' Go libres à la connexion' : ''
+          s.space = quota?.limit && quota.usage != null
+            ? ' Espace libre du compte Google à la connexion · ' + fmtBytes(Math.max(0, quota.limit - quota.usage)) + '.'
+            : ''
           clearTimeout(s.timeout)
           driveConnected.value = true
           driveBusy.value = false
@@ -130,7 +133,7 @@ export function connectDrive(client) {
 }
 
 async function listFiles(s) {
-  const files = new Map()
+  const files = new Map(), sizes = new Map()
   let pageToken
   do {
     const q = new URLSearchParams({ spaces: 'appDataFolder', q: "trashed = false and name contains '" + s.key + "-'",
@@ -138,11 +141,13 @@ async function listFiles(s) {
     if (pageToken) q.set('pageToken', pageToken)
     const result = await (await request(s, 'drive/v3/files?' + q)).json()
     for (const f of result.files) {
-      if (f.name.startsWith(s.key + '-') && /^[\w-]+$/.test(f.id)) files.set(f.name.slice(s.key.length + 1), f)
+      if (!f.name.startsWith(s.key + '-') || !/^[\w-]+$/.test(f.id)) continue
+      files.set(f.name.slice(s.key.length + 1), f)
+      sizes.set(f.id, Number(f.size))
     }
     pageToken = result.nextPageToken
   } while (pageToken)
-  return files
+  return { files, sizes }
 }
 
 async function upload(s, id, blob) {
@@ -174,7 +179,7 @@ export async function syncDrive(manual = false) {
   try {
     if (paused()) return
     driveStatus.value = 'Vérification de Drive…'
-    const files = await listFiles(s)
+    const { files, sizes } = await listFiles(s)
     const receipts = 'drive:' + s.key
     const seen = new Map(await db.kvGet(receipts) || [])
     s.waiting = new Set()
@@ -193,6 +198,7 @@ export async function syncDrive(manual = false) {
       const file = await upload(s, id, blob)
       check(s)
       files.set(id, file)
+      sizes.set(file.id, Number(file.size))
       s.owner.notify()
     }
     for (const [id, file] of files) {
@@ -212,7 +218,8 @@ export async function syncDrive(manual = false) {
     check(s)
     await db.kvSet(receipts, [...seen])
     check(s)
-    driveStatus.value = files.size + (files.size > 1 ? ' fichiers' : ' fichier') + ' sur Drive' + s.space
+    const total = [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    driveStatus.value = plural(sizes.size, 'fichier', 'fichiers') + ' Boum sur Drive · ' + fmtBytes(total) + '.' + s.space
   } catch (e) {
     if (s === session) driveStatus.value = e.name === 'QuotaExceededError' ? 'Espace insuffisant sur cet appareil.' :
       e.name === 'Error' ? e.message : 'Transfert interrompu. Réessaie.'

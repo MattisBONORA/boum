@@ -16,7 +16,7 @@ export function DriveBox() {
   }, [valid])
   return <section class="transfer-box">
     <h3>Google Drive{driveConnected.value && ' · Connecté'}</h3>
-    <p class="dim small">Connecte le même Drive sur tes appareils. Boum copie automatiquement tes fichiers hors connexion dans son espace privé sur Drive et récupère les fichiers manquants. Les liens de streaming restent des liens.</p>
+    <p class="dim small">Chaque membre connecte son propre compte Google. Boum synchronise tes fichiers hors connexion entre tes appareils. Retirer un fichier ici conserve sa copie sur Drive. Les liens de streaming restent des liens.</p>
     {!driveClient.value && <>
       <label class="small">ID client OAuth Web de Boum
         <input class="input" style={{ fontSize: 16, marginTop: 6 }} placeholder="…apps.googleusercontent.com" disabled={busy} value={custom} onInput={e => setCustom(e.target.value)} />

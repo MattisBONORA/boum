@@ -6,8 +6,8 @@ import { isFamilyMember, user } from '../lib/sync.js'
 import { playList } from '../lib/player.js'
 import { href, go, route } from '../lib/router.js'
 import { importFiles } from '../lib/sources/local.js'
-import { storageEstimate } from '../lib/db.js'
-import { norm, plural } from '../lib/util.js'
+import { offlineStorage, storageEstimate } from '../lib/db.js'
+import { fmtBytes, norm, plural } from '../lib/util.js'
 import { openSheet } from '../components/menus.jsx'
 import { toast } from '../components/toast.js'
 import * as deezer from '../lib/sources/deezer.js'
@@ -201,8 +201,17 @@ function Downloads() {
   const [est, setEst] = useState(null)
   const off = offline.value
   const list = Object.values(tracks.value).filter((t) => off.has(t.id)).sort((a, b) => (b.added || 0) - (a.added || 0))
-  useEffect(() => { storageEstimate().then(setEst) }, [off.size])
-  const gb = (b) => (b / 1e9).toFixed(b > 1e10 ? 0 : 2).replace('.', ',') + ' Go'
+  useEffect(() => {
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const [audio, browser] = await Promise.all([
+        offlineStorage(() => cancelled).catch(() => null), storageEstimate()
+      ])
+      if (!cancelled) setEst({ audio, browser, off })
+    }, 250)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [off])
+  const audio = est?.off === off ? est.audio : null
   return (
     <div class="view">
       <BackBar />
@@ -210,12 +219,15 @@ function Downloads() {
       <ImportBox />
       {user.value && isFamilyMember() && <DriveBox key={'drive-' + user.value.uid} />}
       <TransferBox key={user.value?.uid} />
-      {est?.quota > 0 && (
-        <div style={{ margin: '18px 2px 0' }}>
-          <div class="dim small">{gb(est.used)} utilisés sur cet appareil · encore {gb(Math.max(0, est.quota - est.used))} possibles (place libre que le navigateur laisse à Boum ici, rien n’est réservé)</div>
-          <div class="storage-bar"><i style={{ width: Math.max(1, (est.used / est.quota) * 100) + '%' }} /></div>
-        </div>
-      )}
+      <div class="offline-storage">
+        <strong>Audio hors connexion · {audio ? fmtBytes(audio.bytes) : est?.off === off ? 'taille indisponible' : 'calcul…'}</strong>
+        {audio?.count > list.length && <p class="small">{plural(audio.count - list.length, 'fichier sans titre associé', 'fichiers sans titre associé')}</p>}
+        {est?.browser.quota > 0 && <details class="dim small">
+          <summary>Stockage du site dans ce navigateur</summary>
+          Environ {fmtBytes(est.browser.used)} au total, fichiers audio, cache, pochettes et autres données du site compris.
+          Le navigateur estime qu’il reste {fmtBytes(Math.max(0, est.browser.quota - est.browser.used))} disponibles pour le site.
+        </details>}
+      </div>
       {list.length ? (
         <Section title={plural(list.length, 'titre hors connexion', 'titres hors connexion')}>
           <div class="lib-tools">
@@ -225,7 +237,7 @@ function Downloads() {
           <TrackList tracks={list} />
         </Section>
       ) : (
-        <Empty icon="arrow-circle-down" title="Rien sur cet appareil" text="Importe tes fichiers, ou télécharge des titres Audius : ils se liront sans connexion, même écran verrouillé." />
+        <Empty icon="arrow-circle-down" title={audio?.count ? 'Aucun titre associé' : 'Aucun titre hors connexion'} text="Importe tes fichiers, ou télécharge des titres Audius : ils se liront sans connexion, même écran verrouillé." />
       )}
     </div>
   )

@@ -48,6 +48,22 @@ export const db = {
   }
 }
 
+// Un curseur évite de charger tous les fichiers en mémoire, notamment
+// les anciennes copies WebKit enregistrées sous forme d’ArrayBuffer.
+export async function offlineStorage(cancelled = () => false) {
+  const d = await dbp
+  let cursor = await d.transaction('blobs').store.openCursor()
+  let bytes = 0, count = 0
+  while (cursor) {
+    if (cancelled()) return null
+    const file = cursor.value
+    bytes += file.size ?? file.bytes.byteLength
+    count++
+    cursor = await cursor.continue()
+  }
+  return { bytes, count }
+}
+
 export async function storageEstimate() {
   try {
     const e = await navigator.storage.estimate()
