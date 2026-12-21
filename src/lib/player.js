@@ -735,12 +735,25 @@ function deferUntilReady(t, run) {
     if (!id || id === '-') { finish(); return }
     yt.prioritizeVideo(id)
     const g = knownGaps(id)
-    yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover')
+    const prepare = () => yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover', true)
+    let retried = false
+    prepare()
     const transfer = () => {
       if (deferId !== token || yt.warmState(id) === 'loading') return
       if (yt.warmAdFailed(id) && playing.value) {
+        // Une seule reprise sur un lecteur neuf, sans nouvelle recherche.
+        if (!retried && !document.hidden) {
+          retried = true
+          prepare()
+          if (yt.warmState(id) === 'loading') return
+        }
         cancelDefer()
-        toast('La préparation a échoué. Le morceau actuel continue.')
+        const generation = loadToken
+        toast('Préparation interrompue. Le morceau actuel continue.', {
+          ms: 6000, action: { label: 'Réessayer', run: () => {
+            if (generation === loadToken && !deferId) playNow(t)
+          } }
+        })
         return
       }
       finish()

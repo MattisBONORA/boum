@@ -766,10 +766,10 @@ export function prioritizeVideo(id) {
   }
 }
 
-export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
+export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = false) {
   if (!id || id === expected || document.hidden || (directAudio(id) && (!ytShowVideo() || backgroundAudio.value))) return
   const has = warmOf(id)
-  if (has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < 30000) return
+  if (!requested && has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < 30000) return
   if (has && has.warm.state !== 'failed') {
     // Survoler le suivant (ou une autre ligne de la même vidéo) le laisse
     // prioritaire. Si la file change, réutiliser le titre déjà chargé.
@@ -781,12 +781,13 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
     }
     return
   }
-  const sl = relays().find(s => !s.warm && s.previous === id) || relayFor(role)
+  const sl = has || relays().find(s => !s.warm && s.previous === id) || relayFor(role)
   if (!sl) return
   if (fading && sl.player === fading.oldP) finishFade()
   const reuse = sl.previous === id && !sl.extAd
   sl.previous = null
   stopWarm(sl)
+  if (has && sl.frame) resetPlayer(sl)
   const w = sl.warm = { id, start, dur, role, state: 'loading', ok: 0, prev: null, since: Date.now(), lastMove: Date.now(), hadAd: false }
   logEvent('prépare ' + id + (role === 'hover' ? ' (survol)' : ''))
   setWarmSig()
@@ -831,6 +832,8 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
   w.begin = () => {
     if (!alive() || w.started) return
     w.started = true
+    // Le chargement de l’iframe ne compte pas comme un blocage de la lecture.
+    w.lastMove = Date.now()
     try {
       // Un retour au morceau précédent ne nécessite pas une nouvelle
       // vidéo si le lecteur contient toujours le bon titre en pause.

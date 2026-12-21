@@ -1,3 +1,4 @@
+import { MobileHandoff } from './mobile-handoff.jsx'
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from './ui.jsx'
@@ -240,6 +241,7 @@ function Background() {
         <span>Priorité à l’arrière-plan · {backgroundAudio.value ? 'activée' : 'désactivée'}</span>
       </button>}
       {isHandheld() && <p class="dim small">Garde toute la file et privilégie le lecteur du téléphone sans égaliseur. En l’absence de piste séparée, un flux MP4 peut utiliser plus de données. Le mode éco exclut ce flux.</p>}
+      {isHandheld() && !local && href && <MobileHandoff key={t.id} track={t} url={href} />}
       {mode.value === 'yt' && pipAvailable.value && ytContent.value && !pipActive.value && <>
         <button class="openin-btn" onClick={() => { showMiniPlayerButton(); closeSheet() }}><Icon name="play-circle-fill" size={20} /><span>Utiliser la mini-fenêtre</span></button>
         <p class="dim small">Touche ensuite « Mini-fenêtre » en haut de l’écran pour changer d’app. Le verrouillage peut interrompre la vidéo.</p>

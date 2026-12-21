@@ -467,7 +467,7 @@ test('Arrière-plan retrouve le lien familial et bascule sur le flux Audius choi
   await page.click('button')
   await page.waitForFunction(() => active()?.id === 'Famille1234' && !active().muted)
   await page.evaluate(async () => { (await import('/tests/ui-fixture.jsx')).openBackground() })
-  const link = page.locator('a[href*="www.youtube.com/watch"]')
+  const link = page.locator('a[href^="https://www.youtube.com/watch"]')
   assert.match(await link.getAttribute('href'), /watch\?v=Famille1234/)
   await page.getByText('Chercher sur Audius · sans crédit').click()
   await page.getByText('Version audio').click()
@@ -1830,4 +1830,53 @@ test('Fond mobile, le bouton Lecture du système atteint la vidéo même si Boum
   await page.waitForFunction(() => active().st === 1)
   assert.equal(await frame.evaluate(() => window.calls),1)
   assert.deepEqual(await page.evaluate(() => events),['video0'])
+})
+
+test('Relais externe mobile, lien public et file sans recherche, annulation sans coupure', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: text => { window.copied = text } } })
+    list[0].yt = 'Exemple0001'
+    list[2].yt = 'Exemple0003'
+    p.playList(list)
+  })
+  await page.waitForFunction(() => p.playing.value)
+  await page.evaluate(async () => { (await import('/tests/ui-fixture.jsx')).openBackground() })
+  const link = page.getByText(ios ? 'Ouvrir dans Brave' : 'Ouvrir dans NewPipe', { exact: true })
+  const href = decodeURIComponent(await link.locator('..').getAttribute('href'))
+  assert.ok(href.startsWith(ios ? 'brave://open-url?url=https://www.youtube.com/watch?v=Exemple0001' : 'intent://www.youtube.com/watch?v=Exemple0001'))
+  if (!ios) assert.ok(href.includes('package=org.schabi.newpipe;'))
+  await page.locator('summary').filter({ hasText: 'copier les liens' }).click()
+  await page.getByText('Copier les liens connus de la file').click()
+  assert.deepEqual(await page.evaluate(() => copied.split('\n').map(l => new URL(l).searchParams.get('v'))), ['Exemple0001', 'Exemple0003'])
+  await page.evaluate(() => document.addEventListener('click', e => e.preventDefault(), true))
+  await link.click()
+  assert.equal(await page.evaluate(() => p.playing.value), true)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.waitForFunction(() => !p.playing.value, null, { timeout: 3000 })
+})
+
+test('Relais en erreur pendant une coupure, reprise unique sans perdre le titre actuel', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const read = YT.Player.prototype.getVideoData
+    window.block = true
+    YT.Player.prototype.getVideoData = function () {
+      return block && this.id === 'video4' ? { video_id: 'coupure' } : read.call(this)
+    }
+    window.relay = () => __boumYt.slots.find(s => s.warm?.id === 'video4')
+    p.playList(list)
+  })
+  await page.waitForFunction(() => p.playing.value)
+  await page.evaluate(() => p.playNow(list[4]))
+  await page.waitForFunction(() => relay()?.warm.hadAd, null, { timeout: 4000 })
+  await page.evaluate(() => relay().player.events.onError({ data: 5 }))
+  await page.waitForFunction(() => events.filter(v => v === 'video4').length === 2, null, { timeout: 4000 })
+  assert.deepEqual(await page.evaluate(() => [active().id, p.playing.value, p.pendingTrack.value.id]), ['video0', true, 'dz:4'])
+  await page.evaluate(() => { block = false })
+  await page.waitForFunction(() => active().id === 'video4' && p.playing.value, null, { timeout: 4000 })
+  assert.equal(await page.evaluate(() => events.filter(v => v === 'video4').length), 2)
 })
