@@ -66,6 +66,8 @@ export function Guide() {
     <Steps title="Écoute hors connexion, transfert et sauvegarde">
       <>Choisis <b>Réglages → Ma musique → Importer des fichiers audio</b>. Sélectionne tes fichiers dans Téléchargements ou Fichiers. Vérifie leur présence dans « Sur cet appareil ».</>
       <>Sans Drive, ouvre « Sur cet appareil » des deux côtés avec le même compte et le même Wi-Fi. Touche <b>Envoyer</b> sur la source. Saisis le code à huit chiffres sur l’autre appareil et touche <b>Recevoir</b>. Garde les pages ouvertes.</>
+      <>Dans <b>Réglages → Lecture</b>, active « Priorité à l’arrière-plan » puis lance un titre. Boum essaie le lecteur audio du téléphone et garde ta file intacte. L’égaliseur est suspendu pour les pistes lues ainsi. Pour éviter les flux MP4 plus lourds, active aussi le mode éco.</>
+      <>Si la vidéo reste nécessaire, touche <b>Arrière-plan</b> dans le grand lecteur. Si « Utiliser la mini-fenêtre » apparaît, touche ce bouton puis « Mini-fenêtre » en haut de l’écran avant de changer d’app. Cette option ne garantit pas la lecture en veille.</>
       <>Essaie un fichier importé en mode avion puis verrouille l’écran. C’est le moyen le plus fiable pour écouter sans réseau. Les lecteurs intégrés peuvent s’arrêter en arrière-plan.</>
       <>Avant d’effacer les données du navigateur, utilise « Sauvegarder mes données » et conserve aussi tes fichiers audio séparément. Pour réimporter les données, choisis « Restaurer une sauvegarde » puis le fichier .json.</>
     </Steps>

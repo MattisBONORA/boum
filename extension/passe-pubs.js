@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.11
+// Boum · passe-pubs 1.12
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.11'
+  const VER = '1.12'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -64,11 +64,51 @@
     if (!soundButton.isConnected) document.body.append(soundButton)
     say('unlock-ready')
   }
+  // Le geste doit avoir lieu dans la fenêtre qui possède la vidéo.
+  let miniButton, miniTimer
+  function reportMini(error = false) {
+    if (!active || !mobile) return
+    const v = watched
+    let available = false
+    try {
+      available = !!v && !v.disablePictureInPicture && !!(
+        (document.pictureInPictureEnabled && v.requestPictureInPicture) ||
+        (v.webkitSetPresentationMode && v.webkitSupportsPresentationMode?.('picture-in-picture')))
+    } catch {}
+    const open = !!v && (document.pictureInPictureElement === v || v.webkitPresentationMode === 'picture-in-picture')
+    say('pip-state', { available, open, prompt: !!miniButton?.isConnected, error })
+  }
+  function hideMini() {
+    clearTimeout(miniTimer)
+    miniButton?.remove()
+  }
+  function showMini() {
+    if (!active || !demandSound || !watched || unlock || inAd || !document.body) return
+    hideMini()
+    const v = watched
+    miniButton = document.createElement('button')
+    miniButton.textContent = 'Mini-fenêtre'
+    miniButton.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:2147483647;border:0;background:#ff5c39;color:white;font:600 16px system-ui'
+    miniButton.onclick = async () => {
+      if (!active || watched !== v || inAd || inAdNow(playerEl())) return
+      hideMini()
+      try {
+        if (document.pictureInPictureEnabled && v.requestPictureInPicture) await v.requestPictureInPicture()
+        else v.webkitSetPresentationMode('picture-in-picture')
+        reportMini()
+      } catch { reportMini(true) }
+    }
+    document.body.append(miniButton)
+    reportMini()
+    miniTimer = setTimeout(() => { hideMini(); reportMini() }, 14000)
+  }
   function mediaSession(d) {
     active = !!d.active
     unlock = active && !!d.unlock
     demandSound = !!d.confirmed
+    if (!active || unlock || !demandSound) hideMini()
     updateSoundButton()
+    reportMini()
     if (active) requestPlayback()
     const session = navigator.mediaSession
     if (!session) return
@@ -77,13 +117,24 @@
     } catch {}
     for (const action of ['play', 'pause', 'nexttrack', 'previoustrack', 'seekto']) {
       try {
-        session.setActionHandler(action, active ? (e) => say('media', { action, time: e.seekTime }) : null)
+        session.setActionHandler(action, active ? (e) => {
+          if (!active) return
+          // Le système réveille parfois cette fenêtre avant la page Boum.
+          // Profiter de la vraie commande Lecture sur le média en pause.
+          if (action === 'play' && demandSound && watched?.paused && !watched.ended &&
+              !inAd && !inAdNow(playerEl()) && playerEl()?.contains(watched)) {
+            requestPlayback()
+            try { watched.play().catch(() => {}) } catch {}
+          }
+          say('media', { action, time: e?.seekTime })
+        } : null)
       } catch {}
     }
   }
 
   // Le lecteur peut proposer une piste audio publique à côté de la vidéo.
   // Pas de déchiffrement, de clé ni de requête à un service intermédiaire.
+  let combined = false
   let wanted = ''
   let offered = ''
   let nextOffer = 0
@@ -99,11 +150,18 @@
       const info = response?.videoDetails
       if (info?.videoId !== wanted || info.isPrivate || info.isLive || response.playabilityStatus?.status !== 'OK') return
       const audio = document.createElement('audio')
+      const playable = f => f.url && !f.signatureCipher && !f.cipher && !f.drmFamilies?.length &&
+        !f.licenseInfos?.length && (!f.audioTrack || f.audioTrack.audioIsDefault) && audio.canPlayType(f.mimeType)
       const available = (response.streamingData?.adaptiveFormats || []).filter(f =>
-        f.url && !f.signatureCipher && !f.cipher && !f.drmFamilies?.length && !f.licenseInfos?.length &&
-        f.mimeType?.startsWith('audio/') && (!f.audioTrack || f.audioTrack.audioIsDefault) &&
-        audio.canPlayType(f.mimeType))
-      const track = available.find(f => f.mimeType.startsWith('audio/mp4')) || available[0]
+        f.mimeType?.startsWith('audio/') && playable(f))
+      let track = available.find(f => f.mimeType.startsWith('audio/mp4')) || available[0]
+      // En dernier recours, le lecteur audio du téléphone sait parfois lire
+      // le son du petit MP4 public fourni tel quel avec le morceau.
+      if (!track && combined && !navigator.connection?.saveData) {
+        track = (response.streamingData?.formats || []).filter(f =>
+          f.height > 0 && f.height <= 360 && /^video\/mp4;.*\bmp4a\.40\./i.test(f.mimeType) && playable(f))
+          .sort((a,b) => a.bitrate - b.bitrate)[0]
+      }
       if (!track) return
       const url = new URL(track.url)
       if (url.protocol !== 'https:' || !url.hostname.endsWith('.googlevideo.com') || url.pathname !== '/videoplayback') return
@@ -125,6 +183,8 @@
     if (d.type === 'cfg' && d.cfg && typeof d.cfg === 'object') {
       for (const k of Object.keys(cfg)) if (k in d.cfg) cfg[k] = d.cfg[k]
       say('cfg', { cfg: { ...cfg } })
+    } else if (mobile && d.type === 'pip') {
+      showMini()
     } else if (mobile && d.type === 'resume-sound') {
       // Même élément média, uniquement sur le titre confirmé par Boum.
       const p = playerEl()
@@ -138,10 +198,19 @@
         if (v.paused) v.play().catch(() => {})
       } catch {}
     } else if (mobile && d.type === 'track') {
+      combined = d.combined === true
       wanted = /^[a-zA-Z0-9_-]{11}$/.test(d.id) ? d.id : ''
       offered = ''
       nextOffer = Date.now() + 200
       if (wanted) offerAudio()
+      // Sur les démarrages rapides la réponse arrive parfois après
+      // « playing ». Trois vérifications locales au maximum, sans réseau.
+      const id = wanted
+      if (id && !offered) {
+        for (const ms of [300, 1200, 3200]) setTimeout(() => {
+          if (wanted === id && !offered && !inAd && (active || !document.hidden)) offerAudio()
+        }, ms)
+      }
     } else if (mobile && d.type === 'session') {
       mediaSession(d)
     } else if (d.type === 'reload-ext') {
@@ -201,6 +270,8 @@
   // continuer le média, conserver uniquement la session du lecteur audible.
   if (mobile) document.addEventListener('visibilitychange', (event) => {
     if (document.hidden && active && !inAd && watched && !watched.paused && !watched.muted) {
+      offerAudio()
+      requestPlayback()
       event.stopImmediatePropagation()
     }
   }, true)
@@ -229,10 +300,15 @@
     if (watched === v) return
     normalSpeed(watched)
     watched = v
+    hideMini()
+    reportMini()
     updateSoundButton()
     if (mobile) v.playsInline = true
     if (seen.has(v)) return
     seen.add(v)
+    if (mobile) for (const name of ['loadedmetadata', 'enterpictureinpicture', 'leavepictureinpicture', 'webkitpresentationmodechanged']) {
+      v.addEventListener(name, () => { if (v === watched) reportMini() })
+    }
     for (const event of ['progress', 'canplay', 'durationchange', 'seeked']) {
       v.addEventListener(event, () => onProgress(v))
     }
@@ -267,6 +343,7 @@
     }
     if (!inAd) {
       inAd = true
+      hideMini()
       adStart = now
       jumps = 0
       lastJump = 0

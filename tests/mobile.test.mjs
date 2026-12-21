@@ -21,7 +21,7 @@ after(async () => { await browser?.close(); await server.close() })
 
 // Vraie iframe d'une autre origine, contenu local. Aucune clé, aucun compte ni réseau externe.
 const script = readFileSync('public/boum.user.js', 'utf8').replace('http://localhost:5173', origin)
-const embed = `<html><body><div class="html5-video-player"><video></video></div>
+const embed = `<html><meta charset="utf-8"><body><div class="html5-video-player"><video></video></div>
   <script>
     const v = document.querySelector('video')
     Object.defineProperties(v, {
@@ -577,7 +577,7 @@ test('Le bouton Actif exige la réponse du script dans la bonne iframe et dispar
   assert.equal(await activeBtn.count(), 0)
   await page.evaluate(() => p.playList(list))
   await activeBtn.waitFor()
-  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.11')
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.12')
   await page.route('https://www.youtube.com/embed/empty', (route) => route.fulfill({ contentType: 'text/html', body: '<body></body>' }))
   await page.evaluate(() => new Promise(resolve => {
     const frame = active().frame
@@ -1055,15 +1055,15 @@ test('Safari bloqué en mémoire tampon, le même titre repart sans recherche', 
 test('Un ancien script propose la mise à jour vers le fichier mobile versionné', async t => {
   const page = await setup(t)
   await page.route('https://www.youtube.com/embed/**', route => route.fulfill({
-    contentType: 'text/html', body: embed.replace("const VER = '1.11'", "const VER = '1.6'")
+    contentType: 'text/html', body: embed.replace("const VER = '1.12'", "const VER = '1.6'")
   }))
   await page.evaluate(async () => {
     await (await import('/tests/ui-fixture.jsx')).mountExtension()
     p.playList(list.slice(0, 1))
   })
   await page.getByRole('button', { name: 'Mettre à jour le passe-pubs mobile' }).waitFor()
-  const link = page.getByRole('link', { name: 'Installer la version 1.11' })
-  assert.match(await link.getAttribute('href'), /boum-1\.11\.user\.js$/)
+  const link = page.getByRole('link', { name: 'Installer la version 1.12' })
+  assert.match(await link.getAttribute('href'), /boum-1\.12\.user\.js$/)
   assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.6')
 })
 
@@ -1683,4 +1683,151 @@ test('Session mobile, refus de démarrage avant confirmation puis reprise muette
   })
   await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
   assert.deepEqual(await page.evaluate(() => [firstMuted, prompts, events]),[true,0,['video0']])
+})
+
+test('Fond mobile, une piste publiée après le démarrage reprend au même endroit', async t => {
+  const page = await setup(t)
+  await nativeFixture(page, false, true)
+  await page.evaluate(() => { p.setBackgroundAudio(true); p.playList(list) })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  await page.evaluate(() => p.seek(3))
+  const frame = page.frames().find(f => f.url().includes('/embed/'))
+  await frame.evaluate(() => {
+    window.ytInitialPlayerResponse = window.pendingAudio
+    v.dispatchEvent(new Event('loadedmetadata'))
+  })
+  await page.waitForFunction(() => p.mode.value === 'native' && p.playing.value && __boum.audio.currentTime >= 3)
+  assert.deepEqual(await page.evaluate(() => [yt.ytVisible.value,__boum.audio.volume,__boum.audio.crossOrigin,events]),[false,0,null,['Exemple0001']])
+})
+
+test('Fond mobile, le clip passe en audio au verrouillage sans changer le réglage vidéo', async t => {
+  const page = await setup(t)
+  await nativeFixture(page)
+  await page.evaluate(() => { store.settings.value = {...store.settings.value,ytVideo:true}; p.playList(list) })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value && p.hasDirectAudio(list[0]))
+  await page.evaluate(() => {
+    p.seek(2)
+    Object.defineProperty(document,'hidden',{value:true,configurable:true})
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.waitForFunction(() => p.playing.value && p.mode.value === 'native' && __boum.audio.currentTime >= 2)
+  assert.deepEqual(await page.evaluate(() => [store.settings.value.ytVideo,yt.ytVisible.value,p.audioOnly.value]),[true,false,false])
+  await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')) })
+  assert.equal(await page.evaluate(() => p.mode.value),'native')
+})
+
+test('Fond mobile, une pause volontaire reste en pause même si le flux arrive', async t => {
+  const page = await setup(t)
+  await nativeFixture(page,false,true)
+  await page.evaluate(() => p.playList(list))
+  await page.waitForFunction(() => yt.ytContent.value && p.playing.value)
+  await page.evaluate(() => p.pause())
+  const frame = page.frames().find(f => f.url().includes('/embed/'))
+  await frame.evaluate(() => { window.ytInitialPlayerResponse=window.pendingAudio; v.dispatchEvent(new Event('loadedmetadata')) })
+  await page.waitForFunction(() => p.hasDirectAudio(list[0]))
+  await page.evaluate(() => { Object.defineProperty(document,'hidden',{value:true}); document.dispatchEvent(new Event('visibilitychange')) })
+  await page.waitForTimeout(300)
+  assert.deepEqual(await page.evaluate(() => [p.playing.value,p.mode.value,__boum.audio.paused]),[false,'yt',true])
+})
+
+test('Fond mobile, mini-fenêtre dans le lecteur actif avec un vrai toucher', async t => {
+  const page = await setup(t)
+  await page.route('https://www.youtube.com/embed/**', route => route.fulfill({ contentType:'text/html', body:embed.replace('window.actions = {}',`
+    Object.defineProperty(document,'pictureInPictureEnabled',{value:true})
+    v.requestPictureInPicture = async () => {
+      Object.defineProperty(document,'pictureInPictureElement',{value:v})
+      v.dispatchEvent(new Event('enterpictureinpicture'))
+    }
+    window.actions = {}`) }))
+  await page.evaluate(async () => { await import('/tests/ui-fixture.jsx');p.playList(list.slice(0,1)) })
+  await page.waitForFunction(() => yt.pipAvailable.value && yt.ytContent.value)
+  await page.evaluate(async () => (await import('/tests/ui-fixture.jsx')).openBackground())
+  await page.getByText('Utiliser la mini-fenêtre').click()
+  await page.waitForSelector('#yt-host.unlock')
+  const frame = page.frames().find(f => f.url().includes('/embed/'))
+  await frame.getByText('Mini-fenêtre',{exact:true}).click()
+  await page.waitForFunction(() => yt.pipActive.value && !document.querySelector('#yt-host.unlock'))
+  assert.equal(await page.evaluate(() => p.playing.value),true)
+})
+
+test('Fond mobile, la préparation en cours est conservée à la mise en veille', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const data = YT.Player.prototype.getVideoData
+    window.ad = true
+    YT.Player.prototype.getVideoData = function () { return ad && this.id === 'video1' ? {video_id:'ad'} : data.call(this) }
+    p.playList(list)
+  })
+  await page.waitForFunction(() => events.includes('video1') && yt.warmState('video1') === 'loading')
+  await page.evaluate(() => {
+    Object.defineProperty(document,'hidden',{value:true,configurable:true})
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.ad=false
+  })
+  await page.waitForFunction(() => p.nextReady.value)
+  await page.evaluate(() => p.next())
+  await page.waitForFunction(() => p.playing.value && p.qi.value === 1)
+  assert.deepEqual(await page.evaluate(() => events),['video0','video1'])
+})
+
+test('Fond mobile, le petit MP4 avec son est réservé au mode choisi et exclu en économie', async t => {
+  const page = await setup(t)
+  const requests = await nativeFixture(page,false,true)
+  await page.evaluate(() => p.playList(list))
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  const frame = page.frames().find(f => f.url().includes('/embed/'))
+  await frame.evaluate(() => {
+    const canPlay = HTMLMediaElement.prototype.canPlayType
+    HTMLMediaElement.prototype.canPlayType = function(m) { return m.startsWith('video/mp4') ? 'probably' : canPlay.call(this,m) }
+    const data = pendingAudio.streamingData
+    const base = {mimeType:'video/mp4; codecs="avc1.42001E, mp4a.40.2"',height:360,bitrate:250000,url:data.adaptiveFormats[1].url}
+    data.adaptiveFormats = []
+    data.formats = [{...base,signatureCipher:'x',bitrate:100,url:base.url+'&bad=1'}, {...base,height:720,bitrate:200,url:base.url+'&bad=2'},base]
+    window.ytInitialPlayerResponse = pendingAudio
+    v.dispatchEvent(new Event('loadedmetadata'))
+  })
+  await page.evaluate(() => {
+    const canPlay = HTMLMediaElement.prototype.canPlayType
+    HTMLMediaElement.prototype.canPlayType = function(m) { return m.startsWith('video/mp4') ? 'probably' : canPlay.call(this,m) }
+    yt.setEnergySaver(true)
+    p.setBackgroundAudio(true)
+  })
+  await page.waitForTimeout(300)
+  assert.equal(requests.length,0)
+  await page.evaluate(() => { p.setBackgroundAudio(false); yt.setEnergySaver(false); p.setBackgroundAudio(true) })
+  await page.waitForFunction(() => p.playing.value && p.mode.value === 'native' && __boum.audio.currentTime > 0)
+  assert.ok(requests.length > 0 && !requests.some(u => u.includes('&bad=')))
+  assert.deepEqual(await page.evaluate(() => [localStorage.getItem('boum-background-audio'),p.audioOnly.value,__boum.audio.volume]), ['1',false,0])
+  assert.equal(await page.evaluate(() => { yt.setEnergySaver(true); return p.hasDirectAudio(list[0]) }),false)
+})
+
+test('Fond mobile, le lecteur du téléphone conserve la position et la file après activation', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    await store.saveBlob(list[0].id, await (await fetch(preview)).blob())
+    await import('/tests/ui-fixture.jsx')
+    p.playList(list.slice(0,2))
+  })
+  await page.waitForFunction(() => p.playing.value && __boum.audio.currentTime > 0.4)
+  await page.evaluate(async () => { p.seek(3); (await import('/tests/ui-fixture.jsx')).openBackground() })
+  await page.getByRole('button',{name:/Priorité à l’arrière-plan/}).click()
+  await page.waitForFunction(() => p.playing.value && __boum.audio.crossOrigin === null && __boum.audio.currentTime >= 3)
+  assert.deepEqual(await page.evaluate(() => [p.backgroundAudio.value, p.qi.value, p.queue.value.length,p.audioOnly.value,__boum.audio.volume]), [true,0,2,false,0])
+})
+
+test('Fond mobile, le bouton Lecture du système atteint la vidéo même si Boum se croit en lecture', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => p.playList(list.slice(0,1)))
+  await page.waitForFunction(() => yt.ytContent.value && p.playing.value && yt.ytExtVer.value)
+  const frame = page.frames().find(f => f.url().includes('/embed/'))
+  await frame.waitForFunction(() => actions.play)
+  await page.evaluate(() => {
+    Object.defineProperty(document,'hidden',{value:true})
+    document.dispatchEvent(new Event('visibilitychange'))
+    active().st=2
+  })
+  await frame.evaluate(() => { window.calls=0; v.play=async () => { window.calls++ }; actions.play({}) })
+  await page.waitForFunction(() => active().st === 1)
+  assert.equal(await frame.evaluate(() => window.calls),1)
+  assert.deepEqual(await page.evaluate(() => events),['video0'])
 })

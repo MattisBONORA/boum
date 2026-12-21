@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals'
-import { acceptAudio, directAudio } from './mobile-audio.js'
+import { backgroundAudio, energySaver, canUseCombined, acceptAudio, directAudio } from './mobile-audio.js'
 import { YT_KEY } from '../config.js'
 import { settings, setSetting, upsertTrack, tracks } from './store.js'
 import { norm, isIOS, isHandheld } from './util.js'
@@ -10,6 +10,19 @@ import { family, familyKey, sharedVideo, shareVideo, famVideos } from './sync.js
 export const ytContent = signal(false)
 export const ytManual = signal(false)
 export const ytUnlock = signal(false)
+export const pipAvailable = signal(false)
+export const pipActive = signal(false)
+const pipPrompt = signal(false)
+let pipTimer
+function clearPip() {
+  clearTimeout(pipTimer)
+  pipPrompt.value = pipAvailable.value = pipActive.value = false
+}
+export function showMiniPlayerButton() {
+  const sl = A()
+  if (!mobile || !sl.extOrigin || !pipAvailable.value || !ytContent.value || ytAd.value) return
+  sl.frame.querySelector('iframe')?.contentWindow?.postMessage({ source: 'boum', type: 'pip' }, sl.extOrigin)
+}
 export const ytRetryTap = signal(false)
 export const lastWarmMs = signal(null)
 export const ytVisible = signal(false) // un titre YouTube est chargé
@@ -27,6 +40,7 @@ const setWarmSig = () => { warmSig.value = slots.filter((s) => s !== A() && s.wa
 let probeTimer
 let probeSlot
 function clearProbe() {
+  clearPip()
   clearTimeout(probeTimer)
   probeSlot = null
   ytChecking.value = false
@@ -62,10 +76,14 @@ export const lastAdMs = signal(null)
 let extLast = ''
 let mediaTrack = null
 
+export function requestPhoneAudio() {
+  if (mobile) for (const sl of slots) askForAudio(sl)
+}
 function askForAudio(sl) {
   const id = sl === A() ? expected : sl.warm?.id
-  if (!mobile || !sl.extOrigin || !id || ytShowVideo() || directAudio(id)) return
-  sl.frame.querySelector('iframe')?.contentWindow?.postMessage({ source: 'boum', type: 'track', id }, sl.extOrigin)
+  if (!mobile || !sl.extOrigin || !id || directAudio(id)) return
+  const combined = canUseCombined()
+  sl.frame.querySelector('iframe')?.contentWindow?.postMessage({ source: 'boum', type: 'track', id, combined }, sl.extOrigin)
 }
 
 function sendSession(sl) {
@@ -108,9 +126,10 @@ addEventListener('message', (e) => {
   if (sl.extOrigin !== e.origin) return
   if (d.type === 'audio') {
     const id = sl === A() ? expected : sl.warm?.id
-    if (!mobile || !id || d.id !== id || ytShowVideo() || !acceptAudio(id, d.url, d.mime)) return
-    if (sl !== A()) finishWarm(sl, sl.warm, true)
-    else if (!userPaused && !ytContent.value) handlers.audio?.(id, startAt)
+    if (!mobile || !id || d.id !== id || !acceptAudio(id, d.url, d.mime)) return
+    if (sl !== A()) {
+      if (!ytShowVideo() || backgroundAudio.value || document.hidden) finishWarm(sl, sl.warm, true)
+    } else if (!userPaused) handlers.audio?.(id, startAt)
     return
   }
   if (d.type === 'unlock-ready' && sl === A() && ytNeedsTap.value && !ytAd.value && !userPaused) {
@@ -143,6 +162,15 @@ addEventListener('message', (e) => {
     }
   }
   if (sl !== A() || !expected) return
+  if (mobile && d.type === 'pip-state') {
+    pipAvailable.value = !!d.available
+    pipActive.value = !!d.open
+    clearTimeout(pipTimer)
+    pipPrompt.value = !!d.prompt && ytContent.value && !ytAd.value
+    if (pipPrompt.value) pipTimer = setTimeout(() => { pipPrompt.value = false }, 15000)
+    if (d.error) handlers.pipError?.()
+    return
+  }
   if (d.type === 'end' && Number.isFinite(d.ms)) lastAdMs.value = d.ms
   if (d.type === 'sound-on' && !ytAd.value && !userPaused && ytNeedsTap.value) {
     rememberSoundChoice()
@@ -184,7 +212,7 @@ function canRestoreSound() {
     Date.now() < soundUntil && !A().extAd && !userPaused && !ytAd.value
 }
 const ecoKey = 'boum-mobile-eco'
-export const energySaver = signal(false)
+export { energySaver }
 if (mobile) {
   try { energySaver.value = localStorage.getItem(ecoKey) === '1' } catch {}
 }
@@ -456,6 +484,7 @@ window.boumDiag = () => { if (diag.length) return diag.slice(); try { return JSO
 function setAd(on) {
   if (ytAd.value === on) return
   if (on) {
+    pipPrompt.value = false
     ytContent.value = false
     ytNeedsTap.value = false
   }
@@ -738,7 +767,7 @@ export function prioritizeVideo(id) {
 }
 
 export async function ytWarm(id, start = 0, dur = 0, role = 'next') {
-  if (!id || id === expected || document.hidden || directAudio(id)) return
+  if (!id || id === expected || document.hidden || (directAudio(id) && (!ytShowVideo() || backgroundAudio.value))) return
   const has = warmOf(id)
   if (has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < 30000) return
   if (has && has.warm.state !== 'failed') {
@@ -1014,6 +1043,7 @@ export function ytVolume(v) {
   if (!ytAd.value && confirmed) P()?.setVolume?.(vol)
 }
 export function ytStop(rebuild = false) {
+  clearPip()
   finishFade()
   ++loadId
   clearTimeout(soundTimer)
@@ -1045,9 +1075,9 @@ function follow() {
     if (!host) return
     const el = ytSlot.value
     const live = ytVisible.value
-    const show = live && !ytAd.value && (ytManual.value || (ytContent.value && ytShowVideo()))
+    const show = live && !pipPrompt.value && !ytAd.value && (ytManual.value || (ytContent.value && ytShowVideo()))
     const docked = show && el?.isConnected
-    const unlock = live && ytNeedsTap.value && ytUnlock.value && !ytAd.value && !ytManual.value
+    const unlock = live && ((ytNeedsTap.value && ytUnlock.value) || pipPrompt.value) && !ytAd.value && !ytManual.value
     const card = show && !docked && ytManual.value
     host.classList.toggle('unlock', unlock)
     const needed = live || warmSig.value.some(w => w.state === 'loading')
@@ -1067,6 +1097,7 @@ function follow() {
 warmSig.subscribe(() => host && follow())
 ytSlot.subscribe(() => host && follow())
 ytUnlock.subscribe(() => host && follow())
+pipPrompt.subscribe(() => host && follow())
 ytNeedsTap.subscribe((v) => {
   if (!v) { ytUnlock.value = false; ytRetryTap.value = false }
   if (host) { follow(); sendSession(A()) }
@@ -1092,7 +1123,8 @@ energySaver.subscribe(() => {
   refreshMonitor()
   if (host) { follow(); sendSession(A()) }
 })
-ytContent.subscribe(() => {
+ytContent.subscribe(ready => {
+  if (ready && mobile) sendSession(A())
   if (energySaver.value) refreshMonitor()
   if (host) follow()
 })

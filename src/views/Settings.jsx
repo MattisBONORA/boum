@@ -2,7 +2,7 @@ import { Guide } from './Guide.jsx'
 import { version as scriptVersion } from '../../extension/manifest.json'
 import { useEffect, useState } from 'preact/hooks'
 import { profiles, profile, boost, chooseMix, mixActive } from '../lib/equalizer.js'
-import { testSound, lastStart, mode } from '../lib/player.js'
+import { backgroundAudio, setBackgroundAudio, testSound, lastStart, mode } from '../lib/player.js'
 import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
@@ -174,6 +174,10 @@ export function ExtRow() {
     const url = ios ? 'https://apps.apple.com/app/id1463298887' : 'https://addons.mozilla.org/android/addon/tampermonkey/'
     return (
       <>
+        <Row icon="speaker-high" color="#30b0c7" title="Priorité à l’arrière-plan"
+          hint="Sur ce téléphone, privilégie la lecture sans égaliseur. Un flux MP4 léger peut être utilisé à défaut de piste séparée, sauf en mode éco. La lecture en veille dépend de la source.">
+          <Switch checked={backgroundAudio.value} onChange={setBackgroundAudio} label="Priorité à l’arrière-plan" />
+        </Row>
         <Row icon="lightning-fill" color="#e2a126" title="Économie d’énergie"
           hint="Lecteur noir et jaune, commandes essentielles, sans clip. Boum prépare le prochain titre YouTube dans les 30 dernières secondes si l’app reste visible et la connexion le permet.">
           <Switch checked={energySaver.value} onChange={setEnergySaver} label="Économie d’énergie" />
@@ -239,7 +243,7 @@ export function ExtRow() {
 export function MixSettings() {
   const key = profile.value
   const active = mixActive.value && key !== 'original'
-  const state = active ? 'Mix actif' : energySaver.value ? 'Son d’origine en mode éco' :
+  const state = active ? 'Mix actif' : backgroundAudio.value ? 'Son d’origine · priorité à l’arrière-plan' : energySaver.value ? 'Son d’origine en mode éco' :
     mode.value === 'yt' ? 'Lecteur YouTube intégré · son d’origine' :
     mode.value && key !== 'original' ? 'Son d’origine · prochain titre compatible' : 'Sur cet appareil'
   return <div class="set-group">

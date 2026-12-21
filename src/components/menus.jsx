@@ -4,7 +4,7 @@ import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast, closeToast } from './toast.js'
 import { go, href } from '../lib/router.js'
 import { playNext, addToQueue, playList, removeFromQueue, current, pendingTrack, replay } from '../lib/player.js'
-import { ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
+import { pipActive, pipAvailable, showMiniPlayerButton, ytContent, ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
   removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists, tracks, canDeleteShared
@@ -14,10 +14,10 @@ import { canDownload, download, removeDownload } from '../lib/downloads.js'
 import { family, isFamilyMember, people, sendTrack, myUid } from '../lib/sync.js'
 import { search as searchAudio } from '../lib/sources/audius.js'
 import { directAudio } from '../lib/mobile-audio.js'
-import { videoOf, usePhoneAudio, audioOnly, toggleAudioOnly, hasDirectAudio, handoff, audioMatch, selectAudioMatch, localId, pos, mode, curVideo } from '../lib/player.js'
+import { backgroundAudio, setBackgroundAudio, videoOf, usePhoneAudio, audioOnly, toggleAudioOnly, hasDirectAudio, handoff, audioMatch, selectAudioMatch, localId, pos, mode, curVideo } from '../lib/player.js'
 import { slim, getBlob } from '../lib/store.js'
 import { platformLinks, parseLink } from '../lib/sources/links.js'
-import { isMobile, fmtTime, downloadFile } from '../lib/util.js'
+import { isHandheld, isMobile, fmtTime, downloadFile } from '../lib/util.js'
 
 export const menu = signal(null)
 export const sheet = signal(null)
@@ -210,10 +210,10 @@ function Background() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   if (!t) return null
-  const id = curVideo.value || videoOf(t)
+  const id = t.src === 'soundcloud' ? null : curVideo.value || videoOf(t)
   const local = localId(t)
   const match = audioMatch(t)
-  const direct = hasDirectAudio(t)
+  const direct = ['file', 'stream', 'native'].includes(mode.value) || hasDirectAudio(t)
   const canSwitch = mode.value === 'yt' && !!directAudio(id)
   const lookup = async () => {
     setBusy(true)
@@ -233,12 +233,21 @@ function Background() {
     <p class="dim sheet-text">{canSwitch
       ? 'Une piste audio est disponible. Tu peux reprendre au même endroit et verrouiller ton écran.'
       : direct ? 'Le lecteur audio du téléphone est actif. Tu peux changer d’app ou verrouiller ton écran. Audio seul saute les titres sans piste audio disponible.'
-      : 'Le téléphone peut suspendre la vidéo au verrouillage. Pour continuer en audio, associe ton fichier ou choisis une version gratuite sur Audius.'}</p>
+      : 'Le téléphone peut interrompre ce lecteur au verrouillage. Tu peux associer un fichier ou chercher le titre sur Audius.'}</p>
     <div class="openin">
+      {isHandheld() && <button class="openin-btn" aria-pressed={backgroundAudio.value} onClick={() => setBackgroundAudio(!backgroundAudio.value)}>
+        <Icon name={backgroundAudio.value ? 'check-circle-fill' : 'speaker-high'} size={20} />
+        <span>Priorité à l’arrière-plan · {backgroundAudio.value ? 'activée' : 'désactivée'}</span>
+      </button>}
+      {isHandheld() && <p class="dim small">Garde toute la file et privilégie le lecteur du téléphone sans égaliseur. En l’absence de piste séparée, un flux MP4 peut utiliser plus de données. Le mode éco exclut ce flux.</p>}
+      {mode.value === 'yt' && pipAvailable.value && ytContent.value && !pipActive.value && <>
+        <button class="openin-btn" onClick={() => { showMiniPlayerButton(); closeSheet() }}><Icon name="play-circle-fill" size={20} /><span>Utiliser la mini-fenêtre</span></button>
+        <p class="dim small">Touche ensuite « Mini-fenêtre » en haut de l’écran pour changer d’app. Le verrouillage peut interrompre la vidéo.</p>
+      </>}
       {canSwitch && <button class="openin-btn" onClick={() => { usePhoneAudio(); closeSheet() }}><Icon name="speaker-high" size={20} /><span>Continuer en audio à {fmtTime(time)}</span></button>}
       {direct && <button class="openin-btn" onClick={() => { toggleAudioOnly(); closeSheet() }}><Icon name="speaker-high" size={20} /><span>{audioOnly.value ? 'Quitter le mode Audio seul' : 'Enchaîner en audio seul'}</span></button>}
       {local && <LocalFileLink key={local} id={local} track={t} />}
-      {!local && ['deezer', 'youtube'].includes(t.src) && <>
+      {!local && ['deezer', 'youtube', 'soundcloud'].includes(t.src) && <>
         <button class="openin-btn" onClick={() => { closeSheet(); chooseFile(t) }}><Icon name="upload-simple" size={20} /><span>Associer mon fichier audio</span></button>
         {match
           ? <button class="openin-btn" onClick={() => { selectAudioMatch(t, null); closeSheet() }}>Retirer la version Audius</button>
@@ -254,7 +263,7 @@ function Background() {
       {!local && <>
         <p class="dim small">Dans une autre app, relance la lecture si nécessaire. L’écoute écran verrouillé dépend de ton abonnement, notamment Premium sur YouTube.</p>
         {href && <a class="openin-btn youtube" href={href} target="_blank" rel="noopener noreferrer" onClick={leave}><Icon name="youtube-logo" size={20} /><span>Ouvrir sur YouTube{time > 0 ? ' à ' + fmtTime(time) : ''}</span></a>}
-        {links.filter((l) => ['apple', 'spotify', 'youtube', 'deezer'].includes(l.id)).map((l) =>
+        {links.filter((l) => ['apple', 'spotify', 'youtube', 'deezer'].includes(l.id) || (t.src === 'soundcloud' && l.id === 'soundcloud')).map((l) =>
           <a class={`openin-btn ${l.id}`} key={l.id} href={l.url} target="_blank" rel="noopener noreferrer" onClick={leave}><Icon name={l.icon} size={20} /><span>{l.url.includes('/search') ? 'Chercher dans ' : 'Ouvrir dans '}{l.name}</span></a>)}
       </>}
     </div>

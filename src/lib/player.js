@@ -10,7 +10,7 @@ import * as jamendo from './sources/jamendo.js'
 import * as archive from './sources/archive.js'
 import { startSoundCloud, stopSoundCloud, scCommand } from './sources/soundcloud.js'
 import * as yt from './youtube.js'
-import { directAudio, forgetAudio } from './mobile-audio.js'
+import { backgroundAudio, directAudio, forgetAudio } from './mobile-audio.js'
 import { gaps, knownGaps, introEnd } from './sources/segments.js'
 import { toast } from '../components/toast.js'
 
@@ -86,7 +86,20 @@ function selectPlayer(el) {
   if (el === original) restMix()
 }
 
+// Un lecteur relié à Web Audio peut être suspendu par iOS. Conserver
+// alors la même balise native pour toute la file, sans filtrer les titres.
+export { backgroundAudio }
+export function setBackgroundAudio(on) {
+  if (!isHandheld()) return
+  backgroundAudio.value = !!on
+  try { localStorage.setItem('boum-background-audio', on ? '1' : '0') } catch {}
+  if (on) yt.requestPhoneAudio()
+  if (!on || !playing.value || stale) return
+  if (engine === 'audio' && audio === mixed && !audio.paused) retryOriginal()
+  else if (engine === 'yt' && !deferId) usePhoneAudio()
+}
 function useMix() {
+  if (isHandheld() && (backgroundAudio.value || document.hidden)) return false
   return !yt.energySaver.value && profile.value !== 'original' && prepareMix(mixed, retryOriginal)
 }
 
@@ -284,8 +297,9 @@ async function load(start = 0, bypassAudio = false, requestedAt = performance.no
   const prepared = local && nextFileId === local && nextFile
   // Lors d'un enchaînement direct, remplacer src dans la même action sans
   // décharger le lecteur audio entre les deux pistes sur l'écran verrouillé.
-  const replace = !!prepared || (!!pre && !!directAudio(pre) && (!yt.ytShowVideo() || audioOnly.value))
-  stopAll(!!pre && yt.canPromote(pre) && !directAudio(pre), replace)
+  const stream = t && !local && !bypassAudio && streamSource(t)
+  const replace = !!prepared || !!stream || (!!pre && !!directAudio(pre) && preferPhoneAudio())
+  stopAll(!!pre && yt.canPromote(pre) && (!directAudio(pre) || !preferPhoneAudio()), replace)
   curGaps.value = []
   curVideo.value = null
   if (!t) { stale = false; return }
@@ -309,7 +323,7 @@ async function load(start = 0, bypassAudio = false, requestedAt = performance.no
   try {
     if (prepared) src = fileSource(prepared)
     else if (known) src = { kind: 'yt', id: known, mode: 'yt' }
-    else src = (!local && !bypassAudio && streamSource(t)) || await resolve(t, token, bypassAudio)
+    else src = stream || await resolve(t, token, bypassAudio)
   } catch (e) {
     if (token !== loadToken) return
     stopAll()
@@ -367,18 +381,22 @@ function startVideo(t, id, start = 0) {
 
 // Garder le lecteur intégré en pause pendant le démarrage du flux.
 // Si le serveur refuse le lien ou tarde à répondre, reprendre la même vidéo.
+function preferPhoneAudio() {
+  return !yt.ytShowVideo() || audioOnly.value || backgroundAudio.value || document.hidden
+}
 function startNative(id, start, backup = false) {
   const url = directAudio(id)
-  if (!url || (!backup && yt.ytShowVideo() && !audioOnly.value)) return false
+  if (!url || (!backup && !preferPhoneAudio())) return false
   nativeBackup = backup
+  loading.value = true
   if (backup) yt.ytPause()
   else yt.ytStop()
-  yt.releaseWarm(true)
+  if (!backup || !playing.value) yt.releaseWarm(true)
   engine = 'audio'
   mode.value = 'native'
   playing.value = false
   const token = loadToken
-  playAudio(url, start)
+  playAudio(url, start, isHandheld() && (document.hidden || backgroundAudio.value))
   clearTimeout(nativeTimer)
   nativeTimer = setTimeout(() => {
     if (token === loadToken && mode.value === 'native' && loading.value && !audioNeedsTap.value) audioFailed()
@@ -390,7 +408,7 @@ export function usePhoneAudio() {
   const id = curVideo.value
   if (!id || engine !== 'yt' || !directAudio(id)) return
   cancelDefer()
-  startNative(id, pos.value, true)
+  startNative(id, yt.ytContent.value ? yt.ytTime() : pos.value, true)
 }
 
 function playAudio(url, start = 0, plain = false) {
@@ -405,6 +423,13 @@ function playAudio(url, start = 0, plain = false) {
   audio.play().catch((e) => {
     if (token !== loadToken || attempt !== audioAttempt || e.name === 'AbortError') return
     if (e.name === 'NotAllowedError') {
+      if (mode.value === 'native' && nativeBackup && document.hidden && yt.ytVisible.value) {
+        stopAudio()
+        nativeBackup = false
+        engine = mode.value = 'yt'
+        yt.ytPlay()
+        return
+      }
       playing.value = loading.value = false
       audioNeedsTap.value = true
     } else audioFailed()
@@ -546,8 +571,13 @@ function completeStart(id) {
 }
 
 yt.on({
+  pipError() { toast('Mini-fenêtre refusée par le navigateur. Essaie une piste audio dans Arrière-plan.') },
   audio(id, start) {
-    if (!stale && engine === 'yt' && curVideo.value === id && !playing.value) startNative(id, start, true)
+    if (stale || engine !== 'yt' || curVideo.value !== id || !preferPhoneAudio() || deferId || yt.pipActive.value) return
+    // Le flux peut arriver après le début du morceau. Ne pas revenir au
+    // début, réveiller un morceau en pause ou interrompre un choix en attente.
+    if (playing.value && yt.ytContent.value) startNative(id, yt.ytTime(), true)
+    else if (!yt.ytContent.value && loading.value) startNative(id, start, true)
   },
   started(id) {
     if (stale || engine !== 'yt' || !id || curVideo.value !== id) return
@@ -567,7 +597,7 @@ yt.on({
   },
   media(action, time) {
     if (engine !== 'yt') return
-    if (action === 'play') play()
+    if (action === 'play') systemPlay()
     if (action === 'pause') pause()
     if (action === 'nexttrack') next()
     if (action === 'previoustrack') prev()
@@ -688,7 +718,7 @@ function deferUntilReady(t, run) {
   if (!t || document.hidden || !playing.value || loading.value || !navigator.onLine || !yt.fullPlayback()) return false
   if (!goesToYt(t) || localId(t)) return false
   const known = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
-  if (known === '-' || (known && (directAudio(known) || yt.warmState(known) === 'ready'))) return false
+  if (known === '-' || (known && ((directAudio(known) && preferPhoneAudio()) || yt.warmState(known) === 'ready'))) return false
   cancelHoverRequest()
   const token = { t, at: performance.now() }
   deferId = token
@@ -885,6 +915,19 @@ export function toggle() {
   if (audio.paused && audio === mixed) prepareMix(mixed, retryOriginal)
   if (audio.paused) audio.play().catch((e) => { audioNeedsTap.value = e.name === 'NotAllowedError' })
   else audio.pause()
+}
+// L’écran verrouillé peut demander la reprise avant que le navigateur
+// ait livré l’événement de pause. Une commande Lecture ne doit pas basculer en pause.
+function systemPlay() {
+  if (!current.value) return
+  requestPlayback()
+  if (stale) return play()
+  if (engine === 'yt') return yt.ytPlay()
+  if (engine === 'soundcloud') return scCommand('play')
+  if (audio.paused && !isPrimer() && audio.getAttribute('src')) {
+    if (audio === mixed) prepareMix(mixed, retryOriginal)
+    audio.play().catch(e => { if (e.name === 'NotAllowedError') audioNeedsTap.value = true })
+  }
 }
 export const play = () => { if (!playing.value && !loading.value) toggle() }
 export const pause = () => {
@@ -1093,7 +1136,7 @@ function positionState() {
 }
 if ('mediaSession' in navigator) {
   const set = (a, fn) => { try { navigator.mediaSession.setActionHandler(a, fn) } catch {} }
-  set('play', () => play())
+  set('play', () => systemPlay())
   set('pause', () => pause())
   set('previoustrack', () => prev())
   set('nexttrack', () => next())
@@ -1112,11 +1155,17 @@ function savePosition() {
 const persist = debounce(savePosition, 800)
 document.addEventListener('visibilitychange', () => {
   if (!current.value) return
-  if (yt.energySaver.value && engine === 'audio' && !stale && !isPrimer() && audio.getAttribute('src')) pos.value = audio.currentTime
+  if ((yt.energySaver.value || isHandheld()) && engine === 'audio' && !stale && !isPrimer() && audio.getAttribute('src')) pos.value = audio.currentTime
   if (document.hidden) {
     savePosition()
     cancelHoverRequest()
-    if (!deferId) yt.releaseWarm()
+    const keepNext = isHandheld() && playing.value && !navigator.connection?.saveData
+    if (isHandheld() && playing.value && !deferId && !stale && engine === 'yt' && yt.ytContent.value && !yt.pipActive.value) {
+      usePhoneAudio()
+    }
+    // Finir la préparation déjà engagée du prochain titre sur mobile.
+    // Aucun nouveau lecteur masqué n’est créé à la mise en veille.
+    if (!deferId && !keepNext) yt.releaseWarm()
   } else { resumePreparations(); scheduleNext() }
   lastPS = 0
   positionState()
@@ -1240,7 +1289,7 @@ function prepareNext() {
     return
   }
   const t = ni != null ? queue.value[ni] : null
-  if (!t || audioOnly.value || !goesToYt(t) || localId(t) || nativeFor(t)) return
+  if (!t || audioOnly.value || !goesToYt(t) || localId(t) || (nativeFor(t) && preferPhoneAudio())) return
   if ((yt.energySaver.value && !ecoWindow.value) || navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
   let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   if (!id && !searchedNext.has(t.id) && yt.ytKey() && yt.searchesLeft() > 10) {
