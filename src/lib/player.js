@@ -8,6 +8,7 @@ import * as deezer from './sources/deezer.js'
 import * as audius from './sources/audius.js'
 import * as jamendo from './sources/jamendo.js'
 import * as archive from './sources/archive.js'
+import { startSoundCloud, stopSoundCloud, scCommand } from './sources/soundcloud.js'
 import * as yt from './youtube.js'
 import { directAudio, forgetAudio } from './mobile-audio.js'
 import { gaps, knownGaps, introEnd } from './sources/segments.js'
@@ -47,7 +48,7 @@ const hoverSearch = signal(null)
 const nextSearch = signal(null)
 export function prepState(t) {
   if (t && hasDirectAudio(t)) return 'direct'
-  if (!t) return null
+  if (!t || t.src === 'soundcloud') return null
   const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   const w = id && yt.warmSig.value.find((x) => x.id === id && x.state !== 'failed')
   if (w) return w.state
@@ -138,7 +139,7 @@ export function testSound() {
 // Durées de la dernière lecture complète, uniquement en mémoire dans cet onglet.
 export const lastStart = signal(null)
 let timing = null
-const MODE_LABEL = { file: 'Sur l’appareil', yt: 'Lecture intégrale', preview: 'Extrait 30 s' }
+const MODE_LABEL = { soundcloud: 'SoundCloud', file: 'Sur l’appareil', yt: 'Lecture intégrale', preview: 'Extrait 30 s' }
 const SRC_NAME = { audius: 'Audius', jamendo: 'Jamendo', archive: 'Internet Archive' }
 export const modeLabel = computed(() => {
   if (mode.value === 'native') return 'Audio intégral'
@@ -204,7 +205,7 @@ export function selectAudioMatch(t, id) {
     load()
   }
 }
-const nativeFor = (t) => t && isHandheld() && directAudio(yt.knownVideo(t))
+const nativeFor = (t) => t && t.src !== 'soundcloud' && isHandheld() && directAudio(yt.knownVideo(t))
 export const hasDirectAudio = (t) => !!localId(t) || (navigator.onLine && t?.src !== 'local' && (DIRECT.includes(t?.src) || !!audioMatch(t) || !!nativeFor(t)))
 function streamSource(t) {
   if (!navigator.onLine) return null
@@ -224,8 +225,10 @@ async function resolve(t, token, bypassAudio) {
   if (!navigator.onLine) throw new Error('Hors connexion : ce titre n’est pas téléchargé')
   const stream = !bypassAudio && streamSource(t)
   if (stream) return stream
+  if (t.src === 'soundcloud') return { kind: 'soundcloud', mode: 'soundcloud' }
   if (t.src === 'youtube') return { kind: 'yt', id: t.yt, mode: 'yt' }
   if (yt.fullPlayback()) {
+    if (isHandheld()) yt.prepareApi(true)
     try {
       const id = yt.knownVideo(t) || await yt.findVideo(t)
       if (id) return { kind: 'yt', id, mode: 'yt' }
@@ -317,7 +320,29 @@ async function load(start = 0, bypassAudio = false, requestedAt = performance.no
   stale = false
   mode.value = src.mode
   lastT = start
-  if (src.kind === 'yt') {
+  if (src.kind === 'soundcloud') {
+    engine = 'soundcloud'
+    startSoundCloud(t, start, {
+      volume: () => volume.value,
+      ready: () => { loading.value = false },
+      play: () => { playing.value = true; loading.value = false; updateMediaSession(t) },
+      pause: () => { playing.value = false },
+      duration: seconds => { dur.value = seconds; positionState() },
+      time: seconds => {
+        if (!Number.isFinite(seconds)) return
+        tickListen(seconds)
+        if (Math.abs(seconds - pos.value) < (yt.energySaver.value ? 1 : 0.3)) return
+        pos.value = seconds
+        positionState()
+      },
+      end: trackEnded,
+      error: () => {
+        playing.value = loading.value = false
+        stale = true
+        toast('SoundCloud ne peut pas lire ce titre ici.')
+      }
+    })
+  } else if (src.kind === 'yt') {
     startVideo(t, src.id, start)
   } else {
     engine = 'audio'
@@ -328,6 +353,7 @@ async function load(start = 0, bypassAudio = false, requestedAt = performance.no
 }
 
 function startVideo(t, id, start = 0) {
+  if (timing && timing.beforePlayer == null) timing.beforePlayer = performance.now() - timing.at
   curVideo.value = id
   const g = knownGaps(id)
   curGaps.value = g || []
@@ -386,6 +412,7 @@ function playAudio(url, start = 0, plain = false) {
 }
 
 function stopAll(keepYt = false, replacing = false) {
+  stopSoundCloud()
   stopAudio(replacing)
   if (!keepYt) yt.ytStop()
   loading.value = false
@@ -511,7 +538,7 @@ function completeStart(id) {
     replacedVideo = null
   }
   yt.ytFailure.value = ''
-  if (timing) lastStart.value = { full: performance.now() - timing.at }
+  if (timing) lastStart.value = { full: performance.now() - timing.at, beforePlayer: timing.beforePlayer }
   timing = null
   // Éviter un état transitoire « en pause » qui détruirait les relais suspendus.
   playing.value = true
@@ -635,13 +662,13 @@ export const videoOf = (t) => yt.knownVideo(t) || (yt.recentMiss(t) ? '-' : null
 // Ce titre jouera-t-il en extrait de 30 s ? (pas de bonne vidéo, ou plus de recherche aujourd'hui)
 export function excerptOnly(t) {
   if (!t || !navigator.onLine || DIRECT.includes(t.src) || localId(t) || audioMatch(t)) return false
-  if (t.src === 'youtube') return false
+  if (t.src === 'youtube' || t.src === 'soundcloud') return false
   if (!yt.fullPlayback()) return true
   const id = videoOf(t)
   return id === '-' || (!id && (!yt.ytKey() || yt.quotaOutNow()))
 }
 function goesToYt(t) {
-  if (!t || DIRECT.includes(t.src) || !navigator.onLine) return false
+  if (!t || t.src === 'soundcloud' || DIRECT.includes(t.src) || !navigator.onLine) return false
   if (localId(t) || audioMatch(t)) return false
   return t.src === 'youtube' ? !!t.yt : yt.fullPlayback()
 }
@@ -844,6 +871,7 @@ export function toggle() {
   if (loading.value && !playing.value) { handoff(); return }
   if (stale) { load(pos.value); return }
   requestPlayback()
+  if (engine === 'soundcloud') { scCommand(playing.value ? 'pause' : 'play'); return }
   if (engine === 'yt') {
     if (playing.value) { yt.ytPause(); playing.value = false; loading.value = false }
     else yt.ytPlay()
@@ -863,18 +891,26 @@ export const pause = () => {
 function rewindPaused() {
   flushListen()
   if (engine === 'yt') yt.ytPause()
+  else if (engine === 'soundcloud') scCommand('pause')
   else audio.pause()
   playing.value = false
   seek(0)
 }
 
+function repeatCurrent() {
+  seek(0)
+  if (engine === 'soundcloud') scCommand('play')
+  else if (engine === 'yt') yt.ytPlay()
+  else audio.play().catch(() => {})
+}
+
 export async function next(auto = false) {
   if (auto && deferId) { deferId.finish(); return }
-  if (auto && repeat.value === 'one') { seek(0); engine === 'yt' ? yt.ytPlay() : audio.play().catch(() => {}); return }
+  if (auto && repeat.value === 'one') { repeatCurrent(); return }
   // Lecture auto coupée : on ne passe pas au titre suivant tout seul. Le titre fini revient au début,
   // en pause ; avec « Répéter », il recommence.
   if (auto && !settings.value.autoplay) {
-    if (repeat.value !== 'off') { seek(0); engine === 'yt' ? yt.ytPlay() : audio.play().catch(() => {}); return }
+    if (repeat.value !== 'off') { repeatCurrent(); return }
     rewindPaused(); return
   }
   const pendingIndex = deferId && !auto ? queue.value.indexOf(deferId.t) : -1
@@ -928,7 +964,8 @@ export function seek(s) {
   if (stale) return
   lastPS = 0
   positionState()
-  if (engine === 'yt') yt.ytSeek(s)
+  if (engine === 'soundcloud') scCommand('seekTo', Math.round(s * 1000))
+  else if (engine === 'yt') yt.ytSeek(s)
   else if (audio.getAttribute('src')) audio.currentTime = s
 }
 
@@ -936,6 +973,7 @@ export function setVolume(v) {
   volume.value = v
   audio.volume = v
   yt.ytVolume(v)
+  if (engine === 'soundcloud') scCommand('setVolume', Math.round(v * 100))
 }
 
 export function playNext(list) {
@@ -1151,10 +1189,13 @@ export async function hoverPrep(t) {
   yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, role)
 }
 
+// Un seul changement à l’entrée ou à la sortie de la fenêtre, sans minuterie de plus.
+const ecoWindow = computed(() => yt.energySaver.value && dur.value > 0 && dur.value - pos.value <= 30)
+
 // Attendre la fin de la bascule avant de rendre la priorité aux relais.
 function resumePreparations() {
   if (deferId || !playing.value || loading.value || document.hidden) return
-  if (yt.energySaver.value) yt.releaseWarm(true)
+  if (yt.energySaver.value && !ecoWindow.value) yt.releaseWarm(true)
   else yt.prioritizeVideo(null)
 }
 let nextTimer
@@ -1167,6 +1208,11 @@ yt.energySaver.subscribe(on => {
 })
 effect(() => {
   if (!pendingTrack.value && !loading.value && playing.value) queueMicrotask(resumePreparations)
+})
+effect(() => {
+  if (!yt.energySaver.value) return
+  if (ecoWindow.value) scheduleNext()
+  else queueMicrotask(resumePreparations)
 })
 
 // Réagir à la file et au début de la lecture plutôt que réveiller le téléphone
@@ -1191,7 +1237,7 @@ function prepareNext() {
   }
   const t = ni != null ? queue.value[ni] : null
   if (!t || audioOnly.value || !goesToYt(t) || localId(t) || nativeFor(t)) return
-  if (yt.energySaver.value || navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
+  if ((yt.energySaver.value && !ecoWindow.value) || navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
   let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   if (!id && !searchedNext.has(t.id) && yt.ytKey() && yt.searchesLeft() > 10) {
     searchedNext.add(t.id)

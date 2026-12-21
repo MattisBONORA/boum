@@ -254,6 +254,7 @@ export function BlindTest() {
       if (m === 'family') {
         const rounds = await buildRounds(p.tracks, clip.current)
         const code = await createRoom({ theme: p.label || th.label, rounds })
+        setPool(p.tracks)
         setRoom(code)
         setStep('family')
         return
@@ -285,7 +286,7 @@ export function BlindTest() {
   const joinCode = route.value.query.join
   useEffect(() => { if (joinCode) join(joinCode) }, [joinCode])
   if (step === 'home') body = <Home preset={preset} onPick={pickMode} onJoin={join} clearPreset={() => { setPreset(null); go('blindtest') }} />
-  else if (step === 'family' && room) body = <FamilyGame key={room} code={room} clip={clip.current} onQuit={() => { setRoom(null); toHome() }} />
+  else if (step === 'family' && room) body = <FamilyGame key={room} code={room} pool={pool} onJoin={join} clip={clip.current} onQuit={() => { setRoom(null); toHome() }} />
   else if (step === 'setup') body = <PartySetup players={players} setPlayers={setPlayers} onBack={toHome} onNext={() => (preset ? start(preset, 'party') : setStep('theme'))} />
   else if (step === 'theme') body = <ThemePicker mode={mode} onStart={(t) => start(t)} onBack={() => setStep(mode === 'party' ? 'setup' : 'home')} />
   else if (step === 'loading') {

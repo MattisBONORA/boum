@@ -1367,3 +1367,182 @@ test('Mixage, flux sans autorisation CORS repris avec le lecteur natif', async t
   await page.waitForFunction(() => p.playing.value && __boum.audio.currentTime > .2)
   assert.deepEqual(await page.evaluate(() => [p.mode.value,__boum.audio.crossOrigin,__boum.audio.volume]), ['stream',null,0])
 })
+
+test('SoundCloud, recherche, ajout, commandes, file et aucune recherche YouTube', async t => {
+  const page = await setup(t)
+  await page.route('https://soundcloud.com/oembed**', route => route.fulfill({ json: {
+    title: 'Une piste by Boum', author_name: 'Boum',
+    html: '<iframe src="https://w.soundcloud.com/player/?visual=true&url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F293"></iframe>'
+  }}))
+  await page.route('https://w.soundcloud.com/player/**', route => route.fulfill({contentType:'text/html', body:'<p>Lecteur</p>'}))
+  await page.evaluate(async () => {
+    window.widgets = []
+    function Widget() {
+      const events = {}
+      const widget = {
+        events, bind: (name, fn) => { events[name] = fn }, unbind: name => delete events[name],
+        play: () => events.PLAY(), pause: () => events.PAUSE(),
+        setVolume: v => { widget.volume = v }, seekTo: v => { widget.at = v },
+        getDuration: cb => cb(198000)
+      }
+      widgets.push(widget)
+      queueMicrotask(() => events.READY())
+      return widget
+    }
+    Widget.Events = new Proxy({}, {get: (_, key) => key})
+    window.SC = {Widget}
+    await (await import('/tests/ui-fixture.jsx')).mountSoundCloud('Boum test')
+  })
+  const link = page.getByRole('link', {name:'Chercher sur SoundCloud'})
+  assert.equal(await link.getAttribute('href'), 'https://soundcloud.com/search/sounds?q=Boum%20test')
+  await page.getByRole('searchbox').fill('https://m.soundcloud.com/boum/test?utm_source=clipboard')
+  await page.getByRole('button', {name:'Ajouter et écouter'}).click()
+  await page.waitForFunction(() => p.playing.value && p.mode.value === 'soundcloud')
+  assert.ok(await page.locator('#soundcloud-player iframe').isVisible())
+  assert.deepEqual(await page.evaluate(() => [p.current.value.id, p.current.value.title, p.dur.value,
+    widgets[0].volume, !!store.tracks.value['sc:293'].added, p.excerptOnly(p.current.value), events]),
+    ['sc:293','Une piste',198,0,true,false,[]])
+  await page.getByRole('searchbox').fill('piste Boum')
+  await page.getByText('Dans ta bibliothèque', {exact:true}).waitFor()
+  await page.evaluate(() => { p.toggle(); p.seek(31) })
+  assert.deepEqual(await page.evaluate(() => [p.playing.value,widgets[0].at]), [false,31000])
+  await page.evaluate(() => {
+    p.toggle()
+    store.settings.value = {...store.settings.value, autoplay:true}
+    yt.setEnergySaver(true)
+    p.playNext({...p.current.value,id:'sc:294'})
+    widgets[0].events.FINISH()
+  })
+  await page.waitForFunction(() => widgets.length === 2 && p.playing.value)
+  await page.evaluate(() => widgets[1].events.ERROR())
+  await page.waitForFunction(() => !p.loading.value && !p.playing.value)
+  assert.deepEqual(await page.evaluate(() => [Object.keys(widgets[0].events), p.current.value.id, events, yt.ytQuota.value.s]), [[], 'sc:294', [], 0])
+  assert.equal(await page.locator('#soundcloud-player iframe').count(),0)
+})
+
+test('SoundCloud, liens publics uniquement et aucune injection du HTML oEmbed', async t => {
+  const page = await setup(t)
+  const result = await page.evaluate(async () => {
+    const { publicLink, resolveSoundCloud } = await import('/src/lib/sources/soundcloud.js')
+    window.fetch = async () => ({ok:true, json:async () => ({title:'Fake',html:'<iframe src="https://example.org/?url=https://api.soundcloud.com/tracks/1"></iframe>'})})
+    return [publicLink('https://soundcloud.com/artist/title/s-private'),publicLink('https://notsoundcloud.com/a/b'),
+      publicLink('https://on.soundcloud.com/ABC?si=123'),await resolveSoundCloud('https://soundcloud.com/a/b').then(() => true, () => false)]
+  })
+  assert.deepEqual(result,[null,null,'https://on.soundcloud.com/ABC',false])
+})
+
+test('Éco prépare uniquement le suivant dans les 30 dernières secondes', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => { yt.setEnergySaver(true); p.playList(list) })
+  await page.waitForFunction(() => p.playing.value)
+  await page.evaluate(() => p.seek(166))
+  await page.waitForTimeout(500)
+  assert.deepEqual(await page.evaluate(() => events), ['video0'])
+  await page.evaluate(() => p.seek(170))
+  await page.waitForFunction(() => p.nextReady.value)
+  assert.deepEqual(await page.evaluate(() => events), ['video0','video1'])
+  await page.evaluate(() => p.seek(40))
+  await page.waitForFunction(() => !yt.warmSig.value.length)
+  await page.evaluate(() => p.seek(180))
+  await page.waitForFunction(() => p.nextReady.value)
+  await page.evaluate(() => p.next())
+  await page.waitForFunction(() => p.current.value.id === list[1].id && p.playing.value)
+  assert.deepEqual(await page.evaluate(() => events), ['video0','video1','video1'])
+})
+
+test('Recherche conserve le clavier et la saisie entre deux lettres', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => (await import('/tests/ui-fixture.jsx')).mountApp('search?tab=soundcloud'))
+  const field = page.locator('.search-field input')
+  await field.focus()
+  await page.keyboard.type('n')
+  await page.waitForFunction(() => location.hash.includes('q=n'))
+  await page.waitForTimeout(150)
+  assert.ok(await field.evaluate(e => e === document.activeElement))
+  await page.keyboard.type('inho')
+  await page.waitForFunction(() => location.hash.includes('q=ninho'))
+  assert.equal(await field.inputValue(), 'ninho')
+})
+
+test('Blind familial, titres immédiats, artistes après 6 s et revanche', async t => {
+  const page = await setup(t)
+  await page.route('**/blindtest/Family.jsx*', async route => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace(/["']\/src\/lib\/sync.js[^"']*["']/, '"/family-fixture.js"')
+    await route.fulfill({ response, body })
+  })
+  await page.route('**/family-fixture.js', route => route.fulfill({ contentType: 'text/javascript', body: `
+    export const openRooms = {}, isFamilyMember = () => true, myUid = () => window.uid,
+      joinRoom = async () => {}, leaveRoom = joinRoom, answerRoom = joinRoom,
+      watchRoom = async (_, cb) => { window.setRoom = cb; cb(window.room); return () => {} },
+      watchPlayers = async (_, cb) => { cb([]); return () => {} },
+      createRoom = async data => { window.fresh = data; return 'NEXT' },
+      updateRoom = async (_, patch) => { window.patch = patch }
+  ` }))
+  await page.evaluate(async () => {
+    window.uid = 'host'
+    window.room = { host:'host', theme:'Rap', round:0, status:'play', phase:'listen', at:Date.now(),
+      rounds:list.slice(0,4).map(t => ({t, choices:list.slice(0,4)})) }
+    await (await import('/tests/ui-fixture.jsx')).mountFamily()
+  })
+  await page.locator('.bt-choice-title').first().waitFor()
+  assert.equal(await page.locator('.bt-choice-artist').count(), 0)
+  await page.waitForTimeout(5500)
+  assert.equal(await page.locator('.bt-choice-artist').count(), 0)
+  await page.locator('.bt-choice-artist').first().waitFor()
+  await page.evaluate(() => setRoom({...room, status:'end', phase:'end'}))
+  await page.getByText('Revanche', {exact:true}).click()
+  await page.waitForFunction(() => window.joined)
+  assert.deepEqual(await page.evaluate(() => [joined,patch.rematch,fresh.theme,fresh.rounds.length]), ['NEXT','NEXT','Rap',4])
+  await page.evaluate(async () => {
+    window.uid='other'; window.joined=null; window.room = {...room,status:'end',phase:'end',rematch:'NEXT'}
+    await (await import('/tests/ui-fixture.jsx')).mountFamily()
+  })
+  await page.getByText('Rejoindre la revanche').click()
+  assert.equal(await page.evaluate(() => joined), 'NEXT')
+})
+
+test('Réseau mobile, les détails bloqués ne retardent plus le titre de dix secondes', async t => {
+  const page = await setup(t)
+  let searches = 0
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    if (route.request().url().includes('/videos?')) return
+    searches++
+    return route.fulfill({ json: { items: [{ id:{videoId:'videoNew'}, snippet:{title:'Titre 0', channelTitle:'Boum - Topic'} }] } })
+  })
+  await page.evaluate(() => p.playList([{...list[0],yt:null}]))
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value, null, {timeout: 5000})
+  assert.equal(searches, 1)
+  assert.deepEqual(await page.evaluate(() => events), ['videoNew'])
+  t.diagnostic('Détails bloqués, lancement simulé en ' + Math.round(await page.evaluate(() => p.lastStart.value.full)) + ' ms')
+})
+
+test('Notice de réglages lisible sur petit écran et origine Drive correcte', async t => {
+  const page = await setup(t)
+  await page.setViewportSize({width:320,height:640})
+  await page.evaluate(async () => (await import('/tests/ui-fixture.jsx')).mountApp('settings'))
+  await page.locator('.guide > summary').click()
+  const chapters = page.locator('.guide details')
+  assert.equal(await chapters.count(),10)
+  for (const chapter of await chapters.all()) {
+    await chapter.locator('summary').click()
+    assert.ok(await chapter.locator('ol').isVisible())
+    assert.ok(await chapter.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  }
+  assert.ok((await page.locator('.guide').innerText()).includes('Blind test'))
+  assert.ok((await page.locator('.guide').textContent()).includes(origin + '/*'))
+})
+
+test('Après la pub mobile, reprise du bon titre resté en pause sans recharger', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => { window.__boumAdHold = true; p.playList(list.slice(0,1)) })
+  await page.waitForFunction(() => yt.ytExtVer.value && active()?.id)
+  const frame = page.frames().find(f => f.url().includes('/embed/'))
+  await frame.evaluate(() => v.parentElement.classList.add('ad-showing'))
+  await page.waitForFunction(() => yt.ytAd.value)
+  await page.evaluate(() => { active().state(2); window.__boumAdHold = false })
+  await frame.evaluate(() => v.parentElement.classList.remove('ad-showing'))
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value, null, {timeout: 4000})
+  assert.deepEqual(await page.evaluate(() => events), ['video0'])
+  t.diagnostic('Avec pause après pub simulée, lancement en ' + Math.round(await page.evaluate(() => p.lastStart.value.full)) + ' ms')
+})

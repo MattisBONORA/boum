@@ -1,3 +1,4 @@
+import { Guide } from './Guide.jsx'
 import { version as scriptVersion } from '../../extension/manifest.json'
 import { useEffect, useState } from 'preact/hooks'
 import { profiles, profile, boost, chooseMix, mixActive } from '../lib/equalizer.js'
@@ -174,7 +175,7 @@ export function ExtRow() {
     return (
       <>
         <Row icon="lightning-fill" color="#e2a126" title="Économie d’énergie"
-          hint="Lecteur noir et jaune, commandes essentielles, sans clip ni préchargement automatique sur ce téléphone. Le titre suivant peut démarrer moins vite.">
+          hint="Lecteur noir et jaune, commandes essentielles, sans clip. Boum prépare le prochain titre YouTube dans les 30 dernières secondes si l’app reste visible et la connexion le permet.">
           <Switch checked={energySaver.value} onChange={setEnergySaver} label="Économie d’énergie" />
         </Row>
         <Row icon="puzzle-piece" color={outdated ? '#ff9f0a' : '#30d158'} title="Passe-pubs mobile"
@@ -193,6 +194,7 @@ export function ExtRow() {
         <div class="set-text"><button class="btn btn-gray btn-sm" onClick={copyDiag}>Copier le journal de lecture</button></div>
         {delay && <div class="set-text">
           Dernière lecture YouTube · morceau complet en {seconds(delay.full)}.
+          {delay.beforePlayer != null && <div>Recherche et préparation avant le lecteur · {seconds(delay.beforePlayer)}. Démarrage du lecteur · {seconds(delay.full - delay.beforePlayer)}.</div>}
           {lastWarmMs.value != null && <div>Préparation du dernier titre · {seconds(lastWarmMs.value)}.</div>}
           {lastAdMs.value != null && <div>Dernière coupure publicitaire détectée · {seconds(lastAdMs.value)}.</div>}
         </div>}
@@ -255,7 +257,7 @@ export function MixSettings() {
         <Switch checked={boost.value} onChange={on => chooseMix(key, on)} label="Gain supplémentaire" />
       </Row>}
     </div>
-    <p class="dim small" style={{margin: '8px 4px'}}>Fichiers locaux et flux audio compatibles. Le lecteur YouTube intégré et les extraits gardent leur son d’origine. En mode éco, les nouveaux titres démarrent sans traitement.</p>
+    <p class="dim small" style={{margin: '8px 4px'}}>Fichiers locaux et flux audio compatibles. Les lecteurs intégrés YouTube et SoundCloud et les extraits gardent leur son d’origine. En mode éco, les nouveaux titres démarrent sans traitement.</p>
   </div>
 }
 
@@ -275,6 +277,7 @@ export function Settings() {
     <div class="view settings">
       <BackBar />
       <PageTitle>Réglages</PageTitle>
+      <Guide />
 
       <div class="set-group"><h3>Compte et synchronisation</h3><Account /></div>
       {syncEnabled && <div class="set-group"><h3>Famille</h3><Family /></div>}

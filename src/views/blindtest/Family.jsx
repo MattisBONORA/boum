@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork, Spinner, hoverProps } from '../../components/ui.jsx'
-import { openRooms, watchRoom, watchPlayers, updateRoom, joinRoom, leaveRoom, answerRoom, myUid, isFamilyMember } from '../../lib/sync.js'
+import { createRoom, openRooms, watchRoom, watchPlayers, updateRoom, joinRoom, leaveRoom, answerRoom, myUid, isFamilyMember } from '../../lib/sync.js'
 import { saveBlindTest, slim, likes, toggleLike } from '../../lib/store.js'
 import { playNow } from '../../lib/player.js'
 import { pickRounds, makeChoices } from './data.js'
@@ -55,8 +55,11 @@ export function FamilyCard({ onCreate, onJoin }) {
 }
 
 // ---------- La partie ----------
-export function FamilyGame({ code, clip, onQuit }) {
+export function FamilyGame({ code, clip, onQuit, onJoin, pool }) {
   const [room, setRoom] = useState(undefined)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const newCode = useRef(null)
   const [players, setPlayers] = useState([])
   const [picked, setPicked] = useState(null)
   const [elapsed, setElapsed] = useState(0)
@@ -127,6 +130,29 @@ export function FamilyGame({ code, clip, onQuit }) {
     answerRoom(code, r, { id: c.id, ok, pts, s: Math.round(s * 10) / 10 }, (mine?.score || 0) + pts).catch(() => {})
   }
 
+  // Un nouveau salon garde les scores précédents intacts. Seul l’hôte
+  // publie le lien de revanche, chacun rejoint depuis ses résultats.
+  const rematch = async () => {
+    if (busy) return
+    clip.unlock()
+    if (room.rematch) return onJoin(room.rematch)
+    if (!host) return
+    setBusy(true)
+    setError('')
+    try {
+      if (!newCode.current) {
+        const tracks = pool?.length ? pool : room.rounds.map(x => x.t)
+        const rounds = await buildRounds(tracks, clip, room.rounds.length)
+        newCode.current = await createRoom({ theme: room.theme, rounds })
+      }
+      await updateRoom(code, { rematch: newCode.current })
+      onJoin(newCode.current)
+    } catch {
+      setError('Impossible de préparer la revanche. Vérifie ta connexion et réessaie.')
+      setBusy(false)
+    }
+  }
+
   const quit = () => {
     clip.stop()
     if (host && room?.status !== 'end') updateRoom(code, { status: 'end', phase: 'end', closed: true }).catch(() => {})
@@ -140,12 +166,12 @@ export function FamilyGame({ code, clip, onQuit }) {
   // Fin de partie : on garde la partie dans l'historique du blind test
   useEffect(() => {
     if (room?.status !== 'end' || room?.closed || saved.current || !room?.rounds) return
-    saved.current = true
     const mine = players.find((p) => p.uid === me)
     if (!mine) return
+    saved.current = true
     const ans = Object.values(mine.answers || {})
     saveBlindTest({ mode: 'family', theme: room.theme, score: mine.score || 0, correct: ans.filter((a) => a.ok).length, total: room.rounds.length, players: ranked.map((p) => ({ name: p.name, score: p.score || 0 })) })
-  }, [room?.status])
+  }, [room?.status, players])
 
   if (room === undefined) return <div class="bt-loading"><div class="bt-loading-disc"><Spinner size={40} /></div><p>Connexion au salon {code}…</p></div>
   if (room === null || (room.closed && room.status === 'end')) return (
@@ -204,7 +230,12 @@ export function FamilyGame({ code, clip, onQuit }) {
           <div class="bt-res-verdict">{ranked[0]?.uid === me ? 'Tu as gagné !' : `${ranked[0]?.name || '?'} gagne !`}</div>
           <Scores big />
           {mine && <div class="bt-res-stats"><span><b>{Object.values(mine.answers || {}).filter((a) => a.ok).length}</b>/{room.rounds.length} trouvés</span></div>}
-          <div class="bt-res-actions"><button class="bt-next" onClick={onQuit}>Terminer</button></div>
+          {!host && !room.rematch && <p>Reste ici pour rejoindre la revanche dès que l’hôte la propose.</p>}
+          {error && <p role="alert">{error}</p>}
+          <div class="bt-res-actions">
+            {(host || room.rematch) && <button class="bt-next" disabled={busy} onClick={rematch}>{busy ? 'Préparation…' : room.rematch ? 'Rejoindre la revanche' : 'Revanche'}</button>}
+            <button class="btn btn-gray" disabled={busy} onClick={onQuit}>Terminer</button>
+          </div>
         </div>
         <section class="bt-section">
           <div class="bt-section-head"><h2>Les titres de la partie</h2></div>
@@ -238,7 +269,7 @@ export function FamilyGame({ code, clip, onQuit }) {
           <Disc track={round.t} revealed={reveal} spinning={listen} elapsed={elapsed} total={ROUND_S} />
           {reveal && <div class="bt-fam-answer"><b>{round.t.title}</b><span>{round.t.artist}</span></div>}
           {!reveal && gain != null && <div class={`bt-fam-gain ${gain ? 'ok' : 'ko'}`}>{gain ? `+${gain}` : 'Raté'}</div>}
-          <Choices choices={round.choices} answer={round.t} picked={reveal ? showPick || '__none__' : showPick} onPick={pick} disabled={!listen || !!picked} />
+          <Choices hideArtist={!reveal && (startedRound.current !== r || elapsed < 6)} choices={round.choices} answer={round.t} picked={reveal ? showPick || '__none__' : showPick} onPick={pick} disabled={!listen || !!picked} />
           {!reveal && <p class="dim small center">{answered}/{players.length} ont répondu</p>}
         </div>
         <Scores />

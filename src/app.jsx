@@ -29,7 +29,8 @@ import { Icon, Artwork, Loading } from './components/ui.jsx'
 import { Overlays, registerSheet } from './components/menus.jsx'
 import { SoundPrompt, TopBar, MiniPlayer, NowPlaying, SidePanel, Karaoke } from './components/player-ui.jsx'
 import { playlistList, playlistTracks, likedTracks, ready } from './lib/store.js'
-import { nowOpen, displayedTrack } from './lib/player.js'
+import { scMessage, publicLink } from './lib/sources/soundcloud.js'
+import { nowOpen, displayedTrack, current, mode } from './lib/player.js'
 import { energySaver } from './lib/youtube.js'
 import { isStandalone } from './lib/util.js'
 import { APP_NAME } from './config.js'
@@ -145,6 +146,15 @@ function TabBar() {
   )
 }
 
+export function SoundCloudDock() {
+  const visible = mode.value === 'soundcloud'
+  const link = visible && publicLink(current.value?.link || '')
+  return <div class="sc-dock" hidden={!visible}>
+    <div id="soundcloud-player" />
+    {scMessage.value && <div class="sc-notice" role="status">{scMessage.value} {link && <a target="_blank" rel="noopener noreferrer" href={link}>Ouvrir SoundCloud</a>}</div>}
+  </div>
+}
+
 function ResponsiveTopBar() {
   const [small, setSmall] = useState(() => matchMedia('(max-width: 899px)').matches)
   useEffect(() => {
@@ -170,9 +180,10 @@ export function App() {
       <Sidebar />
       <div class="main">
         <ResponsiveTopBar />
+        <SoundCloudDock />
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
           <main class={`content ${r.name === 'swipe' ? 'swipe-mode' : ''}`} ref={scroll}>
-            <Safe key={r.key || r.name + '/' + r.params.join('/')}><Suspense fallback={<Loading />}><View key={r.name + '/' + r.params.join('/')} /></Suspense></Safe>
+            <Safe key={r.name === 'search' ? 'search' : r.key || r.name + '/' + r.params.join('/')}><Suspense fallback={<Loading />}><View key={r.name + '/' + r.params.join('/')} /></Suspense></Safe>
           </main>
           <SidePanel />
         </div>

@@ -62,9 +62,9 @@ export function openTrackMenu(e, t, ctx = {}) {
     t.albumId?.startsWith('dz:') && { icon: 'vinyl-record', label: 'Aller à l’album', run: () => go('album/' + t.albumId) },
     t.artistId && !t.artistId.startsWith('lib:') && { icon: 'user', label: 'Aller à l’artiste', run: () => go('artist/' + t.artistId) },
     { icon: 'arrow-square-out', label: 'Ouvrir dans…', run: () => openSheet('openIn', { track: t }) },
-    !['local', 'audius', 'youtube', 'jamendo', 'archive'].includes(t.src) && { icon: 'warning', label: 'Mauvaise version (remix, live…)', run: () => reportBad(t) },
+    !['local', 'audius', 'youtube', 'jamendo', 'archive', 'soundcloud'].includes(t.src) && { icon: 'warning', label: 'Mauvaise version (remix, live…)', run: () => reportBad(t) },
     String((tracks.value[t.id] || t).ytBad || '') && { icon: 'arrow-u-up-left', label: 'Annuler « Mauvaise version »', run: () => { undoBadVersion(t); toast('Version d’origine remise', { icon: 'check-circle-fill' }); if (current.value?.id === t.id) replay() } },
-    !['local', 'audius', 'youtube', 'jamendo', 'archive'].includes(t.src) && { icon: 'youtube-logo', label: 'Changer de version…', run: () => openSheet('ytPick', { track: t }) },
+    !['local', 'audius', 'youtube', 'jamendo', 'archive', 'soundcloud'].includes(t.src) && { icon: 'youtube-logo', label: 'Changer de version…', run: () => openSheet('ytPick', { track: t }) },
     isFamilyMember() && people.value.length > 1 && { icon: 'paper-plane-tilt', label: 'Envoyer à quelqu’un de la famille', run: () => openSheet('sendTo', { track: t }) },
     { icon: 'share-network', label: 'Partager', run: () => shareTrack(t) }
   ].filter(Boolean)
@@ -225,7 +225,7 @@ function Background() {
   const vid = /^[a-zA-Z0-9_-]{11}$/.test(id || '') ? id : null
   const time = mode.value === 'yt' ? Math.floor(pos.value) : 0
   const href = vid && 'https://www.youtube.com/watch?v=' + vid + (time > 0 ? '&t=' + time + 's' : '')
-  const links = platformLinks({ ...t, yt: vid, link: t.src === 'deezer' && /^dz:\d+$/.test(t.id) ? 'https://www.deezer.com/track/' + t.id.slice(3) : '' })
+  const links = platformLinks({ ...t, yt: vid, link: t.src === 'soundcloud' ? t.link : t.src === 'deezer' && /^dz:\d+$/.test(t.id) ? 'https://www.deezer.com/track/' + t.id.slice(3) : '' })
   const leave = () => { handoff(); closeSheet() }
   return <>
     <h3 class="sheet-title">Arrière-plan</h3>

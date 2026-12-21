@@ -3,13 +3,14 @@ import { Section, Shelf, Card, ArtistCard, TrackList, Icon, Artwork, useAsync, E
 import { route, href, go, replace } from '../lib/router.js'
 import { libraryTracks, playlistList, addToLibrary, upsertTrack } from '../lib/store.js'
 import { playNow } from '../lib/player.js'
-import { norm, debounce } from '../lib/util.js'
+import { norm } from '../lib/util.js'
 import { db } from '../lib/db.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import * as jamendo from '../lib/sources/jamendo.js'
 import * as archive from '../lib/sources/archive.js'
 import { searchAll, ytEnabled, searchesLeft, searchesOut } from '../lib/youtube.js'
+import { resolveSoundCloud } from '../lib/sources/soundcloud.js'
 import { parseLink, oembed } from '../lib/sources/links.js'
 import { toast } from '../components/toast.js'
 
@@ -17,9 +18,42 @@ import { recentItems, clearRecent } from '../lib/recent.js'
 import { BrowseTiles } from './Explore.jsx'
 const recentKey = 'recent-searches'
 
+function SoundCloudResult({ url }) {
+  const { data, loading, error, reload } = useAsync(() => resolveSoundCloud(url), [url])
+  if (loading) return <div class="loading-page"><Spinner /></div>
+  if (error) return <ErrorBox error={error} retry={reload} />
+  return <Section title="SoundCloud" sub="Lecture avec le lecteur officiel, selon la disponibilité du titre.">
+    <TrackList tracks={[data]} />
+    <div class="sc-actions">
+      <Btn class="btn-sm" icon="play-fill" onClick={() => { addToLibrary(data); playNow(data) }}>Ajouter et écouter</Btn>
+      <Btn class="btn-sm" kind="gray" onClick={() => go('search?tab=catalog&q=' + encodeURIComponent(data.artist + ' ' + data.title))}>Chercher dans le catalogue</Btn>
+    </div>
+  </Section>
+}
+
+function SoundCloudSearch({ term }) {
+  const words = norm(term).split(/\s+/)
+  const saved = libraryTracks.value.filter(t => {
+    if (t.src !== 'soundcloud') return false
+    const name = norm(t.artist + ' ' + t.title)
+    return words.every(w => name.includes(w))
+  })
+  return <>
+    {saved.length > 0 && <Section title="Dans ta bibliothèque"><TrackList tracks={saved} /></Section>}
+    <div class="link-card">
+      <div class="link-card-ic"><Icon name="soundcloud-logo" size={24} /></div>
+      <div><b>SoundCloud</b><div class="dim small">Ouvre les résultats, copie le lien public du titre avec « Partager », puis colle-le dans la recherche de Boum.</div></div>
+      <Btn class="btn-sm" href={'https://soundcloud.com/search/sounds?q=' + encodeURIComponent(term)}>Chercher sur SoundCloud</Btn>
+    </div>
+  </>
+}
+
 function LinkResult({ link }) {
   const [busy, setBusy] = useState(false)
-  const label = { youtube: 'Lien YouTube', soundcloud: 'Lien SoundCloud', deezer: 'Lien Deezer', spotify: 'Lien Spotify', apple: 'Lien Apple Music', audius: 'Lien Audius' }[link.type]
+  if (link.type === 'soundcloud') return link.url
+    ? <SoundCloudResult key={link.url} url={link.url} />
+    : <Empty icon="link" title="Lien SoundCloud non reconnu" text="Colle le lien public d’un morceau individuel." />
+  const label = { youtube: 'Lien YouTube', deezer: 'Lien Deezer', spotify: 'Lien Spotify', apple: 'Lien Apple Music', audius: 'Lien Audius' }[link.type]
   const act = async () => {
     setBusy(true)
     try {
@@ -34,7 +68,7 @@ function LinkResult({ link }) {
         playNow(t)
         toast('Ajouté à ta bibliothèque')
       } else {
-        // SoundCloud / Spotify / Apple : on récupère le titre puis on le cherche dans le catalogue
+        // Spotify / Apple : on récupère le titre puis on le cherche dans le catalogue
         const d = await oembed(link.url).catch(() => null)
         const q = d ? (d.title || '').replace(/ by /i, ' ') : ''
         if (!q) throw new Error('Lien non reconnu')
@@ -191,12 +225,23 @@ export function Search() {
   const q0 = route.value.query.q || ''
   const [q, setQ] = useState(q0)
   const [tab, setTab] = useState(route.value.query.tab || 'catalog')
+  useEffect(() => { if (route.value.query.tab) setTab(route.value.query.tab) }, [route.value.query.tab])
   const [recent, setRecent] = useState([])
   const input = useRef()
   useEffect(() => { db.kvGet(recentKey).then((r) => setRecent(r || [])) }, [])
   useEffect(() => { setQ(route.value.query.q || '') }, [route.value.query.q])
   useEffect(() => { if (!q0 && matchMedia('(min-width: 900px)').matches) input.current?.focus() }, [])
-  const commit = useRef(debounce((v) => replace('search' + (v ? '?q=' + encodeURIComponent(v) : '')), 350)).current
+  const timer = useRef()
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const commit = (v, source = tab) => {
+    clearTimeout(timer.current)
+    const previous = route.peek()
+    timer.current = setTimeout(() => {
+      if (route.peek() !== previous) return
+      const suffix = source !== 'catalog' && !parseLink(v) ? '&tab=' + encodeURIComponent(source) : ''
+      replace('search' + (v ? '?q=' + encodeURIComponent(v) + suffix : ''))
+    }, 350)
+  }
   const saveRecent = (v) => {
     if (!v.trim()) return
     const r = [v.trim(), ...recent.filter((x) => x !== v.trim())].slice(0, 10)
@@ -208,15 +253,15 @@ export function Search() {
     <div class="view">
       <div class="page-title" style={{ paddingBottom: 6 }}><h1>Recherche</h1></div>
       <div class="search-bar">
-        <form class="search-field" onSubmit={(e) => { e.preventDefault(); commit(q); saveRecent(q); input.current?.blur() }}>
+        <form class="search-field" onSubmit={(e) => { e.preventDefault(); commit(q, tab); saveRecent(q); input.current?.blur() }}>
           <Icon name="magnifying-glass-bold" size={18} />
           <input ref={input} class="input" type="search" enterkeyhint="search" placeholder="Artistes, titres, albums, liens…" value={q}
-            onInput={(e) => { setQ(e.target.value); commit(e.target.value) }} onBlur={() => saveRecent(q)} />
+            onInput={(e) => { setQ(e.target.value); commit(e.target.value, tab) }} onBlur={() => saveRecent(q)} />
           {q && <button type="button" class="search-clear" onClick={() => { setQ(''); commit(''); input.current?.focus() }} aria-label="Effacer"><Icon name="x-bold" size={12} /></button>}
         </form>
         {term && !link && (
           <div class="search-tabs">
-            <Segmented value={tab} onChange={setTab} options={[{ value: 'catalog', label: 'Catalogue' }, { value: 'audius', label: 'Audius' }, { value: 'free', label: 'Libre' }, { value: 'youtube', label: '+ YouTube' }, { value: 'library', label: 'Bibliothèque' }]} />
+            <Segmented value={tab} onChange={v => { setTab(v); commit(q, v) }} options={[{ value: 'catalog', label: 'Catalogue' }, { value: 'soundcloud', label: 'SoundCloud' }, { value: 'audius', label: 'Audius' }, { value: 'free', label: 'Libre' }, { value: 'youtube', label: '+ YouTube' }, { value: 'library', label: 'Bibliothèque' }]} />
           </div>
         )}
       </div>
@@ -233,6 +278,7 @@ export function Search() {
         </>
       )}
       {term && !link && tab === 'catalog' && <CatalogResults q={term} onYoutube={() => { setTab('youtube'); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
+      {term && !link && tab === 'soundcloud' && <SoundCloudSearch term={term} />}
       {term && !link && tab === 'audius' && <AudiusResults q={term} />}
       {term && !link && tab === 'free' && <FreeResults q={term} />}
       {term && !link && tab === 'youtube' && <YoutubeResults key={term} q={term} />}

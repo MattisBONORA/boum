@@ -2,6 +2,7 @@ import '../src/styles/base.css'
 import '../src/styles/layout.css'
 import '../src/styles/components.css'
 import '../src/styles/player.css'
+import '../src/styles/views.css'
 
 import { openSheet, Overlays } from '../src/components/menus.jsx'
 import { render } from 'preact'
@@ -36,4 +37,28 @@ export async function mountDownloads() {
 export async function mountMix() {
   const { MixSettings } = await import('../src/views/Settings.jsx')
   render(<MixSettings />, document.body.appendChild(document.createElement('div')))
+}
+
+export async function mountSoundCloud(term) {
+  const { Search } = await import('../src/views/Search.jsx')
+  const { SoundCloudDock } = await import('../src/app.jsx')
+  const { replace } = await import('../src/lib/router.js')
+  replace('search?tab=soundcloud&q=' + encodeURIComponent(term))
+  render(<><SoundCloudDock /><Search /></>, document.body.appendChild(document.createElement('div')))
+}
+
+export async function mountApp(path) {
+  const { App } = await import('../src/app.jsx')
+  const { replace } = await import('../src/lib/router.js')
+  const { family } = await import('../src/lib/sync.js')
+  window.store.ready.value = true
+  family.value = { state: 'member' }
+  replace(path)
+  render(<App />, document.body.appendChild(document.createElement('div')))
+}
+
+export async function mountFamily() {
+  const { FamilyGame } = await import('../src/views/blindtest/Family.jsx')
+  const clip = { prepare: async () => {}, stop() {}, unlock() {}, start: async () => {} }
+  render(<FamilyGame code="ABCD" clip={clip} onJoin={code => { window.joined = code }} />, document.body.appendChild(document.createElement('div')))
 }

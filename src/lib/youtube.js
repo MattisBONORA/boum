@@ -229,8 +229,8 @@ function loadApi() {
 
 // À la réouverture, amorcer uniquement le script commun aux vidéos.
 // Aucune iframe, recherche ni lecture avant le choix de l’utilisateur.
-export function prepareApi() {
-  if (apiP || energySaver.value || document.hidden || !navigator.onLine || navigator.connection?.saveData ||
+export function prepareApi(requested = false) {
+  if (apiP || (!requested && energySaver.value) || document.hidden || !navigator.onLine || navigator.connection?.saveData ||
       /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
   loadApi().catch(() => {}) // Le clic pourra réessayer si le réseau revient.
 }
@@ -313,7 +313,7 @@ function ensurePlayer(sl, videoId) {
     })
   }))
   const request = Promise.race([loaded, new Promise((_, reject) => {
-    timeout = setTimeout(() => reject(new Error('YouTube ne répond pas')), 12000)
+    timeout = setTimeout(() => reject(new Error('YouTube ne répond pas')), mobile ? 6000 : 12000)
   })]).catch((e) => {
     if (sl.readyP === request) {
       cancelApi?.()
@@ -532,7 +532,7 @@ function monitor() {
   // d’un titre prêt. Une horloge immobile au démarrage ne prouve pas une pub.
   const adNow = A().extAd || sig.length > 0 || (confirmed && ytContent.value && !seeking && stuck >= 4)
   if (mobile && !ytContent.value && !ytNeedsTap.value && !document.hidden &&
-      !adNow && !ytAd.value && Date.now() - lastMove > 8000) {
+      !adNow && !ytAd.value && Date.now() - lastMove > 5000) {
     logEvent('démarrage bloqué, état ' + x.st)
     handlers.error?.('timeout')
     return
@@ -557,7 +557,17 @@ function monitor() {
     // après une pub passée par l'extension : YouTube retient alors le morceau environ la durée de
     // la pub (mesuré le 19/12/2026 : ~10 s de lecteur vide après une pub de 13 s), et relancer
     // à ce moment-là peut déclencher une nouvelle série de pubs.
-    const wait = Date.now() - (A().extEndAt || 0) < 20000 ? 16000 : 5000
+    // Exception sur mobile : après une fin explicite, le bon morceau
+    // est parfois déjà chargé mais en pause. Le reprendre une seule fois
+    // sans recharger la vidéo ni rétablir le son avant confirmation.
+    const end = A().extEndAt
+    if (mobile && end >= adSince && !adNow && x.st === 2 && x.vid === expected &&
+        x.d > 0 && !ytNeedsTap.value && Date.now() - end >= 700 && lastNudge < end) {
+      lastNudge = Date.now()
+      logEvent('reprise après coupure')
+      try { player.playVideo() } catch {}
+    }
+    const wait = Date.now() - (end || 0) < 20000 ? 16000 : 5000
     if (!userPaused && Date.now() - lastMove > wait && Date.now() - lastNudge > wait) {
       lastNudge = Date.now()
       try { player.playVideo() } catch {}
@@ -1089,24 +1099,25 @@ function markOut() {
   ytQuota.value = q
 }
 
-async function api(path, params) {
+async function api(path, params, timeout = 10000) {
   if (path === 'search' && searchesOut()) throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)')
   const key = ytKey()
   const u = new URL('https://www.googleapis.com/youtube/v3/' + path)
   Object.entries({ ...params, key }).forEach(([k, v]) => u.searchParams.set(k, v))
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 10000)
-  let r
-  try { r = await fetch(u, { signal: controller.signal }) }
-  catch (e) {
+  const timer = setTimeout(() => controller.abort(), timeout)
+  let err
+  try {
+    const r = await fetch(u, { signal: controller.signal })
+    if (r.ok) {
+      if (key === ytKey()) spend(path)
+      return await r.json()
+    }
+    err = await r.json().catch(() => ({}))
+  } catch (e) {
     if (controller.signal.aborted) throw new Error('YouTube ne répond pas à la recherche')
     throw e
   } finally { clearTimeout(timer) }
-  if (r.ok) {
-    if (key === ytKey()) spend(path)
-    return r.json()
-  }
-  const err = await r.json().catch(() => ({}))
   const quota = err?.error?.errors?.[0]?.reason === 'quotaExceeded' || /quota exceeded/i.test(err?.error?.message || '')
   if (quota) { if (key === ytKey()) markOut(); throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)') }
   // Clé refusée : on dit pourquoi, pour pouvoir la réparer.
@@ -1119,8 +1130,8 @@ async function api(path, params) {
 }
 
 // Durée, contenu sous licence et pays bloqués de quelques vidéos (1 unité de quota).
-async function details(ids) {
-  const r = await api('videos', { part: 'snippet,contentDetails,status', id: ids.join(',') })
+async function details(ids, timeout) {
+  const r = await api('videos', { part: 'snippet,contentDetails,status', id: ids.join(',') }, timeout)
   const out = {}
   for (const v of r.items || []) {
     const rr = v.contentDetails?.regionRestriction
@@ -1168,7 +1179,7 @@ export async function searchVideos(t) {
   const r = await api('search', { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' })
   const items = (r.items || []).filter((it) => it.id?.videoId)
   let det = {}
-  try { det = await details(items.map((it) => it.id.videoId)) } catch {}
+  try { det = await details(items.map((it) => it.id.videoId), mobile ? 1500 : undefined) } catch {}
   return items
     .map((it, i) => rate(det[it.id.videoId] || { id: it.id.videoId, title: unesc(it.snippet.title), channel: unesc(it.snippet.channelTitle) }, t, i))
     .filter((c) => !c.blocked)
@@ -1254,13 +1265,22 @@ async function lookupVideo(t) {
   const saved = tracks.value[t.id] || {}
   // Vérifier le document commun même si le premier instantané n'est pas
   // encore arrivé, si une recherche a échoué hier ou si le quota est épuisé.
-  const sh = await sharedFind(t)
-  if (sh) return sh
+  // Sur téléphone, ne pas bloquer toute la lecture sur une reconnexion
+  // Firestore. Une réponse familiale tardive reste prioritaire.
+  const shared = sharedFind(t)
+  let timer
+  const canSearch = mobile && ytKey() && !searchesOut() && !recentMiss(t)
+  const sh = await (canSearch ? Promise.race([shared, new Promise(resolve => {
+    timer = setTimeout(() => resolve(null), 1500)
+  })]).finally(() => clearTimeout(timer)) : shared)
+  if (sh || knownVideo(t)) return sh || knownVideo(t)
   if (!ytKey() || searchesOut() || recentMiss(t)) return null
   // On garde aussi les bonnes versions suivantes : « Mauvaise version » passe à la suivante sans
   // nouvelle recherche. Les versions signalées ne sont plus jamais reprises.
   const bad = new Set(String(saved.ytBad || t.ytBad || '').split(',').filter(Boolean))
   const list = (await searchVideos(t)).filter((c) => usable(c) && !bad.has(c.id))
+  const fresh = knownVideo(t)
+  if (fresh) return fresh
   const best = list[0]
   const alt = list.slice(1, 5).map((c) => c.id).join(',') || undefined
   if (!best) {

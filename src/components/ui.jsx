@@ -294,7 +294,7 @@ export function TrackRow({ track: t, list, index, num, ctx, showArt = true, show
         </div>
         <div class="trow-sub ellipsis">
           {off && <Icon name="arrow-circle-down-fill" size={13} class="trow-off" />}
-          {sub ?? (<>{t.artist}{showAlbum && t.album ? ` · ${t.album}` : ''}</>)}
+          {t.src === 'soundcloud' && 'SoundCloud · '}{sub ?? (<>{t.artist}{showAlbum && t.album ? ` · ${t.album}` : ''}</>)}
         </div>
       </div>
       {liked && <Icon name="heart-fill" size={14} class="trow-liked" />}
