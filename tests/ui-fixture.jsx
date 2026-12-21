@@ -32,3 +32,8 @@ export async function mountDownloads() {
   route.value = { name: 'library', params: ['downloads'], query: {}, key: 'library/downloads' }
   render(<Library />, document.body.appendChild(document.createElement('div')))
 }
+
+export async function mountMix() {
+  const { MixSettings } = await import('../src/views/Settings.jsx')
+  render(<MixSettings />, document.body.appendChild(document.createElement('div')))
+}

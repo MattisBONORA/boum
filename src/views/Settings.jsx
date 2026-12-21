@@ -1,6 +1,7 @@
 import { version as scriptVersion } from '../../extension/manifest.json'
 import { useEffect, useState } from 'preact/hooks'
-import { testSound, lastStart } from '../lib/player.js'
+import { profiles, profile, boost, chooseMix, mixActive } from '../lib/equalizer.js'
+import { testSound, lastStart, mode } from '../lib/player.js'
 import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
@@ -233,6 +234,31 @@ export function ExtRow() {
   )
 }
 
+export function MixSettings() {
+  const key = profile.value
+  const active = mixActive.value && key !== 'original'
+  const state = active ? 'Mix actif' : energySaver.value ? 'Son d’origine en mode éco' :
+    mode.value === 'yt' ? 'Lecteur YouTube intégré · son d’origine' :
+    mode.value && key !== 'original' ? 'Son d’origine · prochain titre compatible' : 'Sur cet appareil'
+  return <div class="set-group">
+    <h3>Mixage audio</h3>
+    <div class="set-card">
+      <div class="mix-presets" role="group" aria-label="Profil sonore">
+        {Object.entries(profiles).map(([id, p]) =>
+          <button key={id} aria-pressed={key === id} onClick={() => chooseMix(id)}>{p.name}</button>)}
+      </div>
+      <div class="mix-description">{profiles[key].hint}
+        <div role="status">{state}</div>
+      </div>
+      {key !== 'original' && <Row title="Gain supplémentaire · +3 dB"
+        hint="Pour les morceaux faibles. Un limiteur réduit les crêtes. Commence à faible volume.">
+        <Switch checked={boost.value} onChange={on => chooseMix(key, on)} label="Gain supplémentaire" />
+      </Row>}
+    </div>
+    <p class="dim small" style={{margin: '8px 4px'}}>Fichiers locaux et flux audio compatibles. Le lecteur YouTube intégré et les extraits gardent leur son d’origine. En mode éco, les nouveaux titres démarrent sans traitement.</p>
+  </div>
+}
+
 export function Settings() {
   const s = settings.value
   const [key, setKey] = useState(s.ytKey || '')
@@ -253,6 +279,7 @@ export function Settings() {
       <div class="set-group"><h3>Compte et synchronisation</h3><Account /></div>
       {syncEnabled && <div class="set-group"><h3>Famille</h3><Family /></div>}
 
+      <MixSettings />
       <div class="set-group">
         <h3>Lecture</h3>
         <div class="set-card">

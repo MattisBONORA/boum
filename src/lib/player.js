@@ -1,5 +1,6 @@
 import { signal, computed, effect } from '@preact/signals'
 import { offline, localIndex, getBlob, logPlay, upsertTrack, settings, tracks, setSetting } from './store.js'
+import { prepareMix, restMix, checkMix, profile, mixActive } from './equalizer.js'
 import { makeTone } from './audio-check.js'
 import { db } from './db.js'
 import { keyOf, shuffleArr, debounce, isIOS, isHandheld } from './util.js'
@@ -59,12 +60,44 @@ export const nextReady = computed(() => {
   return st === 'ready' || st === 'direct'
 })
 
-const audio = new Audio()
-audio.preload = 'auto'
-audio.hidden = true
-document.body.appendChild(audio)
-audio.setAttribute('playsinline', '')
-audio.setAttribute('webkit-playsinline', '')
+function newPlayer() {
+  const el = new Audio()
+  el.preload = 'auto'
+  el.hidden = true
+  el.setAttribute('playsinline', '')
+  el.setAttribute('webkit-playsinline', '')
+  document.body.appendChild(el)
+  return el
+}
+const original = newPlayer()
+const mixed = newPlayer()
+mixed.crossOrigin = 'anonymous'
+let audio = original
+
+function selectPlayer(el) {
+  if (audio !== el) {
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+    audio = el
+  }
+  mixActive.value = el === mixed
+  if (el === original) restMix()
+}
+
+function useMix() {
+  return !yt.energySaver.value && profile.value !== 'original' && prepareMix(mixed, retryOriginal)
+}
+
+// Un serveur peut autoriser la lecture simple mais refuser Web Audio.
+// Réessayer la même adresse sans CORS avant toute recherche ou autre source.
+function retryOriginal() {
+  if (audio !== mixed || stale || engine !== 'audio' || isPrimer() || !audio.getAttribute('src')) return
+  const url = audio.src
+  const time = audio.currentTime || pos.value
+  playAudio(url, time, true)
+}
+
 let engine = 'audio'
 let objectUrl = null
 let loadToken = 0
@@ -118,6 +151,8 @@ const DIRECT = ['local', 'audius', 'jamendo', 'archive']
 let stale = false
 let listenedTrack = null
 function stopAudio(replacing = false) {
+  mixActive.value = false
+  restMix()
   clearTimeout(nativeTimer)
   audioNeedsTap.value = false
   audio.pause()
@@ -260,6 +295,8 @@ async function load(start = 0, bypassAudio = false, requestedAt = performance.no
   dur.value = t.duration || 0
   requestPlayback()
   testPlayer?.pause()
+  // Déverrouiller le bon lecteur pendant le geste, avant IndexedDB.
+  if (local || (!bypassAudio && (DIRECT.includes(t.src) || audioMatch(t) || nativeFor(t)))) selectPlayer(useMix() ? mixed : original)
   audio.muted = false
   const known = !local && (bypassAudio || goesToYt(t)) && yt.knownVideo(t)
   if (!prepared && ((local && !start) || (known && !directAudio(known)) ||
@@ -330,7 +367,9 @@ export function usePhoneAudio() {
   startNative(id, pos.value, true)
 }
 
-function playAudio(url, start = 0) {
+function playAudio(url, start = 0, plain = false) {
+  selectPlayer(!plain && mode.value !== 'preview' && useMix() ? mixed : original)
+  audio.muted = false
   const attempt = ++audioAttempt
   const token = loadToken
   loading.value = true
@@ -355,9 +394,18 @@ function stopAll(keepYt = false, replacing = false) {
 }
 
 // ---------- Événements audio ----------
-audio.addEventListener('playing', () => {
+function listen(event, handler) {
+  for (const el of [original, mixed]) el.addEventListener(event, () => {
+    if (audio === el) handler()
+  })
+}
+listen('playing', () => {
   if (isPrimer() || stale || engine !== 'audio' || audio.paused) return
   requestPlayback()
+  if (audio === mixed) {
+    if (!prepareMix(mixed, retryOriginal)) return retryOriginal()
+    checkMix(mixed, retryOriginal)
+  }
   audioNeedsTap.value = false
   playing.value = true
   loading.value = false
@@ -371,9 +419,14 @@ audio.addEventListener('playing', () => {
   updateMediaSession(current.value)
   positionState()
 })
-audio.addEventListener('pause', () => { if (engine === 'audio' && audio.paused && !audio.ended) playing.value = false })
-audio.addEventListener('waiting', () => { if (!stale && !isPrimer() && engine === 'audio' && !audio.paused) loading.value = true })
-audio.addEventListener('timeupdate', () => {
+listen('pause', () => {
+  if (engine === 'audio' && audio.paused) {
+    if (audio === mixed) restMix()
+    if (!audio.ended) playing.value = false
+  }
+})
+listen('waiting', () => { if (!stale && !isPrimer() && engine === 'audio' && !audio.paused) loading.value = true })
+listen('timeupdate', () => {
   if (isPrimer() || engine !== 'audio' || stale) return
   const t = audio.currentTime
   tickListen(t)
@@ -384,9 +437,9 @@ audio.addEventListener('timeupdate', () => {
   pos.value = t
   positionState()
 })
-audio.addEventListener('durationchange', () => { if (!isPrimer() && engine === 'audio' && isFinite(audio.duration)) dur.value = audio.duration })
-audio.addEventListener('ended', () => { if (!isPrimer() && audio.ended && engine === 'audio') trackEnded() })
-audio.addEventListener('error', () => {
+listen('durationchange', () => { if (!isPrimer() && engine === 'audio' && isFinite(audio.duration)) dur.value = audio.duration })
+listen('ended', () => { if (!isPrimer() && audio.ended && engine === 'audio') trackEnded() })
+listen('error', () => {
   // Safari peut livrer l’erreur de la source retirée après le changement.
   if (!audio.error || audio.error.code === 1) return
   audioFailed()
@@ -394,6 +447,7 @@ audio.addEventListener('error', () => {
 
 async function audioFailed() {
   if (stale || isPrimer() || engine !== 'audio' || !audio.getAttribute('src')) return
+  if (audio === mixed) return retryOriginal()
   const token = loadToken
   const t = current.value
   const src = audio.src
@@ -776,6 +830,7 @@ export function resumeSound() {
   if (!volume.value) setVolume(1)
   if (engine === 'yt') yt.enableSound(true)
   else if (!isPrimer() && audio.getAttribute('src')) {
+    if (audio === mixed) prepareMix(mixed, retryOriginal)
     audio.muted = false
     audio.volume = volume.value
     audio.play().catch(() => { audioNeedsTap.value = true })
@@ -795,6 +850,7 @@ export function toggle() {
     return
   }
   if (!audio.getAttribute('src')) { load(pos.value); return }
+  if (audio.paused && audio === mixed) prepareMix(mixed, retryOriginal)
   if (audio.paused) audio.play().catch((e) => { audioNeedsTap.value = e.name === 'NotAllowedError' })
   else audio.pause()
 }
@@ -1057,7 +1113,7 @@ export async function initPlayer() {
 }
 
 // En développement seulement : état lisible depuis la console pour les tests.
-if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, audio, queue, qi, loading, setVolume, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow, jumpTo, prev, hoverPrep, prepState }
+if (import.meta.env.DEV) window.__boum = { pos, dur, playing, mode, current, ytAd: yt.ytAd, ytContent: yt.ytContent, ytNeedsTap: yt.ytNeedsTap, get audio() { return audio }, queue, qi, loading, setVolume, following, knownVideo: yt.knownVideo, goesToYt, playList, next, startTrack, seek, playNow, jumpTo, prev, hoverPrep, prepState }
 
 // ---------- Préparation du titre suivant ----------
 // Pendant qu'un titre joue, le suivant charge sa vidéo dans un lecteur caché : sa pub passe en

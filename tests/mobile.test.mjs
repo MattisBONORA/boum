@@ -1294,3 +1294,76 @@ test('Stockage, 70 Mo de données du site et zéro audio après suppression', as
   await page.locator('.offline-storage summary').click()
   assert.match(await page.locator('.offline-storage details').innerText(), /70 Mo au total/)
 })
+
+test('Mixage, réponse du grave et des voix, plafond et stéréo sur un signal fort', async t => {
+  const page = await setup(t)
+  const results = await page.evaluate(async () => {
+    const { makeMix } = await import('/src/lib/equalizer.js')
+    const results = {}
+    for (const key of ['original','balanced','techno','vocal']) {
+      const rate = 48000
+      const ctx = new OfflineAudioContext(2, rate, rate)
+      const source = ctx.createBufferSource()
+      const buf = ctx.createBuffer(2, rate, rate)
+      const l = buf.getChannelData(0), r = buf.getChannelData(1)
+      for (let i = 0; i < rate; i++) {
+        const hz = [50, 300, 2350, 60][Math.floor(i / 12000)]
+        l[i] = (i >= 36000 ? 1 : 0.1) * Math.sin(2 * Math.PI * hz * i / rate)
+        r[i] = -l[i] / 2
+      }
+      source.buffer = buf
+      await makeMix(ctx, source, key, key === 'techno')
+      source.start()
+      const out = await ctx.startRendering()
+      const left = out.getChannelData(0), right = out.getChannelData(1)
+      const peak = (a, b) => left.slice(a,b).reduce((p,x) => Math.max(p, Math.abs(x)), 0)
+      results[key] = [peak(5000,11000), peak(17000,23000), peak(29000,35000), peak(36000,rate),
+        left.reduce((err,x,i) => Math.max(err, Math.abs(x / 2 + right[i])),0)]
+    }
+    return results
+  })
+  console.log('Mesures audio hors ligne', results)
+  assert.ok(Math.abs(results.original[0] - 0.1) < 0.001)
+  assert.ok(results.techno[0] > results.techno[1] * 1.4)
+  assert.ok(results.vocal[2] > results.vocal[1] * 1.25)
+  for (const key of ['balanced','techno','vocal']) {
+    assert.ok(results[key][3] > .7 && results[key][3] < .891)
+    assert.ok(results[key][4] < 0.0001)
+  }
+})
+
+test('Mixage, profils en direct sans relancer le fichier et volume nul conservé', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    await store.saveBlob(list[0].id, await (await fetch(preview)).blob())
+    await (await import('/tests/ui-fixture.jsx')).mountMix()
+  })
+  await page.getByText('Lecture', {exact:true}).first().click()
+  await page.waitForFunction(() => __boum.audio.currentTime > .8 && p.playing.value)
+  await page.getByText('Mix actif', { exact:true }).waitFor()
+  await page.evaluate(() => { window.el = __boum.audio; window.at = el.currentTime })
+  await page.getByRole('button',{name:'Techno'}).click()
+  await page.getByRole('checkbox',{name:'Gain supplémentaire'}).check()
+  await page.getByRole('button',{name:'Voix'}).click()
+  assert.deepEqual(await page.evaluate(() => [localStorage.getItem('boum-mix'), localStorage.getItem('boum-mix-boost'),
+    el === __boum.audio, el.volume, el.currentTime >= at]), ['vocal','1',true,0,true])
+  await page.getByRole('button',{name:'Original'}).click()
+  assert.equal(await page.getByText('Mix actif').count(),0)
+})
+
+test('Mixage, flux sans autorisation CORS repris avec le lecteur natif', async t => {
+  const page = await setup(t)
+  const data = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(preview)).arrayBuffer())))
+  await page.route('https://api.audius.co/**', route => {
+    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range || '')
+    const start = range ? Number(range[1]) : 0
+    const end = range?.[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1
+    const headers = { 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': 'https://example.org' }
+    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${data.length}`
+    return route.fulfill({ status: range ? 206 : 200, headers, contentType: 'audio/wav', body: Buffer.from(data.slice(start, end + 1)) })
+  })
+  await page.evaluate(() => { list = [{...list[0], src:'audius', id:'au:test', yt:undefined}] })
+  await page.click('button')
+  await page.waitForFunction(() => p.playing.value && __boum.audio.currentTime > .2)
+  assert.deepEqual(await page.evaluate(() => [p.mode.value,__boum.audio.crossOrigin,__boum.audio.volume]), ['stream',null,0])
+})
