@@ -1366,6 +1366,30 @@ test('Mixage sur téléphone, la vidéo YouTube reste d’origine sans accord', 
   assert.deepEqual(await page.evaluate(() => [yt.ytMix.value, localStorage.getItem('boum-yt-mix')]), [true, '1'])
 })
 
+test('Icône iPhone, lien vers Safari et installation sans plein écran sur test 2', { skip: engine !== 'chromium' }, async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => { await (await import('/tests/ui-fixture.jsx')).mountSafari() })
+  assert.equal(await page.locator('.safari-card').count(), 0)
+  const phone = await browser.newPage({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1', viewport: { width: 390, height: 844 } })
+  t.after(() => phone.close())
+  await phone.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+  await phone.route(origin + '/test', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }))
+  await phone.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
+  await phone.goto(origin + '/test')
+  await phone.evaluate(async () => { await (await import('/tests/ui-fixture.jsx')).mountSafari() })
+  assert.equal(await phone.getByRole('link', { name: 'Ouvrir dans Safari' }).getAttribute('href'), origin + '/test')
+  await phone.getByRole('button', { name: 'Masquer' }).click()
+  assert.equal(await phone.locator('.safari-card').count(), 0)
+  // La vraie page d'entrée, servie sous les deux adresses.
+  const html = readFileSync('index.html', 'utf8').replace(/<script type="module".*<\/script>/, '').replace('</head>', '<link rel="manifest" href="./manifest.webmanifest"></head>')
+  await phone.route(/\/boum\/(test2\/)?$/, route => route.fulfill({ contentType: 'text/html', body: html }))
+  const count = () => phone.evaluate(() => [document.title, document.querySelectorAll('link[rel=manifest], meta[name$=web-app-capable]').length])
+  await phone.goto(origin + '/boum/')
+  assert.deepEqual(await count(), ['Boum', 3])
+  await phone.goto(origin + '/boum/test2/')
+  assert.equal((await count())[1], 0)
+})
+
 test('Réglages du morceau, mixage et arrière-plan depuis le grand lecteur', async t => {
   for (const desktop of [true, false]) {
     const page = await setup(t, desktop)

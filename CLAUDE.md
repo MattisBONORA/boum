@@ -37,10 +37,10 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 |---|---|---|
 | Principale | `main` | /boum/ |
 | Test | `codex/mobile-audio` | /boum/test/ |
-| Test 2 | `test-2` (partie de la version test le 22/12/2026) | pas encore en ligne, /boum/test2/ prévu |
+| Test 2 | `test-2` (partie de la version test le 22/12/2026) | /boum/test2/ |
 
-- `.github/workflows/deploy.yml` construit **les deux** à chaque push sur l'une ou l'autre branche, mais le workflow tourne depuis `main`. Pousser sur `main` republie donc les deux. Un commit vide sur `main` republie la version test.
-- La version test est isolée : ses clés localStorage sont préfixées `test:` et ses bases IndexedDB s'appellent `test-boum…`. Les données du compte (bibliothèque, playlists, écoutes) restent synchronisées par Firestore.
+- `.github/workflows/deploy.yml` construit **les trois** à chaque push sur l'une des branches, mais le workflow tourne depuis `main`. Pousser sur `main` republie donc tout. Un commit vide sur `main` republie les versions test. Si test 2 ne se construit pas, les deux autres sont publiées quand même.
+- La version test est isolée : ses clés localStorage sont préfixées `test:` et ses bases IndexedDB s'appellent `test-boum…` (`test2:` et `test2-boum…` pour test 2). Les données du compte (bibliothèque, playlists, écoutes) restent synchronisées par Firestore.
 - Les lecteurs ne sont pas les mêmes :
   - `main` prépare plusieurs titres à l'avance (jusqu'à 7 sur PC, 3 sur iOS) et attend 8 s au plus.
   - La version test utilise un système de « relais » (voir plus bas).
@@ -78,6 +78,10 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - Un titre choisi pendant l'écoute attend que sa pub soit passée avant de couper le titre en cours.
 - Diagnostic : `boumDiag()` dans la console. En mode dev, `window.__boum` et `window.__boumYt` sont disponibles.
   - **Ne pas réimporter `/src/lib/player.js` depuis la console** : cela crée un 2ᵉ lecteur qui écrase le premier.
+
+## iPhone : icône et passe-pubs
+- iOS ne lance pas les extensions de Safari dans une app web ouverte en plein écran depuis l'écran d'accueil. Aucun code de la page ne peut le contourner.
+- Test 2 retire donc le mode plein écran sur iPhone (`index.html`) pour que l'icône ouvre Safari. Depuis iOS 26, il faut aussi désactiver « Ouvrir comme app web » à l'ajout. `src/components/safari.jsx` guide l'utilisateur.
 
 ## Règles non négociables
 - **Une seule clé YouTube Data API.** Pas de rotation de plusieurs clés pour contourner le quota.

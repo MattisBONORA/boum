@@ -22,6 +22,11 @@ export function mountOverlays() {
   render(<Overlays />, document.body.appendChild(document.createElement('div')))
 }
 
+export async function mountSafari() {
+  const { SafariCard } = await import('../src/components/safari.jsx')
+  render(<SafariCard />, document.body.appendChild(document.createElement('div')))
+}
+
 export function mountPlayer() {
   render(<NowPlaying />, document.body.appendChild(document.createElement('div')))
 }

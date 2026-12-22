@@ -1285,6 +1285,7 @@ async function api(path, params, timeout = 10000) {
   if (/referer|referrer/i.test(reason + msg)) throw new Error('Clé YouTube refusée pour ' + location.origin + '/* dans Google Cloud')
   if (/accessNotConfigured|has not been used|disabled/i.test(reason + msg)) throw new Error('Clé YouTube refusée : active « YouTube Data API v3 » dans Google Cloud (Bibliothèque)')
   if (/keyInvalid|API key not valid/i.test(reason + msg)) throw new Error('Clé YouTube invalide : vérifie qu’elle est bien copiée en entier dans Réglages')
+  if (/ACCESS_DENIED/.test(JSON.stringify(err || {}))) throw new Error('Google n’a pas reçu la clé YouTube. Ce navigateur la bloque peut-être : essaie Boum dans Chrome ou Safari')
   throw new Error('Recherche YouTube impossible')
 }
 

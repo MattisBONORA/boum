@@ -1,4 +1,5 @@
 import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, hoverProps, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
+import { SafariCard } from '../components/safari.jsx'
 import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks, settings } from '../lib/store.js'
 import { useEffect } from 'preact/hooks'
 import { playNow, playList, current } from '../lib/player.js'
@@ -117,6 +118,7 @@ export function Home() {
   return (
     <div class="view">
       <PageTitle right={<a class="home-avatar" href="#" onClick={(e) => { e.preventDefault(); openSheet('profiles') }} aria-label="Profils et réglages">{settings.value.avatar ? <span class="home-av-emoji">{settings.value.avatar}</span> : <Icon name="user-circle" size={22} />}</a>}>{greeting()}</PageTitle>
+      <SafariCard />
       <FromFamily />
       {fresh && <Welcome />}
       {!fresh && <Quick />}

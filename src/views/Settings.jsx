@@ -2,6 +2,7 @@ import { Guide } from './Guide.jsx'
 import { version as scriptVersion } from '../../extension/manifest.json'
 import { useEffect, useState } from 'preact/hooks'
 import { MixSettings, Switch } from '../components/mix.jsx'
+import { needsSafari, SafariButton, SafariSteps } from '../components/safari.jsx'
 import { backgroundAudio, setBackgroundAudio, testSound, lastStart } from '../lib/player.js'
 import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
@@ -179,14 +180,15 @@ export function ExtRow() {
           <Switch checked={energySaver.value} onChange={setEnergySaver} label="Économie d’énergie" />
         </Row>
         <Row icon="puzzle-piece" color={outdated ? '#ff9f0a' : '#30d158'} title="Passe-pubs mobile"
-          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${outdated ? 'Version ' + scriptVersion + ' disponible.' : ''}` : isStandalone() ? 'Boum est ouvert depuis l’écran d’accueil. Le téléphone n’y lance pas les scripts, donc les pubs durent en entier. Ouvre Boum dans ' + browser + '.' : !ios && !/Firefox/i.test(navigator.userAgent) ? 'Ce navigateur ne lance pas les scripts, donc les pubs durent en entier. Ouvre Boum dans ' + browser + '.' : 'Pas détecté : sans lui, les pubs durent en entier. Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
+          hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${outdated ? 'Version ' + scriptVersion + ' disponible.' : ''}` : needsSafari() ? 'Boum est ouvert depuis son icône en plein écran. L’iPhone n’y lance pas les scripts, donc les pubs durent en entier. Ouvre Boum dans Safari.' : !ios && !/Firefox/i.test(navigator.userAgent) ? 'Ce navigateur ne lance pas les scripts, donc les pubs durent en entier. Ouvre Boum dans ' + browser + '.' : 'Pas détecté : sans lui, les pubs durent en entier. Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
           <button class={`btn btn-sm ${on && !outdated ? 'ext-active' : 'btn-tinted'}`} aria-expanded={open}
             aria-label={outdated ? 'Mettre à jour le passe-pubs mobile' : on ? 'Actif · Passe-pubs mobile' : 'Guide du passe-pubs mobile'}
             onClick={() => { checkExtension(); setOpen(!open) }}>
             {outdated ? 'Mettre à jour' : on ? <><Icon name="check-bold" size={15} />Actif</> : ytChecking.value ? 'Vérification…' : open ? 'Fermer' : 'Guide'}
           </button>
         </Row>
-        {(open || outdated || !on) && <div class="set-text">
+        {needsSafari() && <div class="set-text ext-steps"><SafariButton /><p>Pour garder une icône qui marche avec le passe-pubs :</p><SafariSteps /></div>}
+        {(open || outdated || !on) && !needsSafari() && <div class="set-text">
           <a class="btn btn-tinted btn-sm" href={scriptUrl}>Installer la version {scriptVersion}</a>
           {outdated && <p>Remplace la version {ytExtVer.value} dans {manager}. Si les deux copies existent, désactive l’ancienne. Ferme ensuite les onglets Boum et rouvre le site dans {browser}.</p>}
         </div>}
@@ -328,7 +330,7 @@ export function Settings() {
           <h3>Installer {APP_NAME}</h3>
           <div class="set-card"><div class="set-text">
             {isIOS()
-              ? <>Sur iPhone : ouvre ce site dans <b>Safari</b>, touche <b>Partager</b> <Icon name="export" size={14} style={{ display: 'inline', verticalAlign: -2 }} /> puis <b>Sur l’écran d’accueil</b>. {APP_NAME} s’ouvrira en plein écran comme une vraie app. Pour utiliser le passe-pubs, reste dans Safari.</>
+              ? <>Sur iPhone : ouvre ce site dans <b>Safari</b>, touche <b>Partager</b> <Icon name="export" size={14} style={{ display: 'inline', verticalAlign: -2 }} /> puis <b>Sur l’écran d’accueil</b>. Si « Ouvrir comme app web » apparaît, <b>désactive-le</b> : l’icône ouvrira Safari et le passe-pubs pourra fonctionner. Si tu le laisses activé, {APP_NAME} s’ouvre en plein écran, mais sans passe-pubs.</>
               : <>Sur ordinateur (Chrome ou Edge) : clique sur l’icône <b>Installer</b> à droite de la barre d’adresse. {APP_NAME} s’ouvrira dans sa propre fenêtre.</>}
           </div></div>
         </div>
