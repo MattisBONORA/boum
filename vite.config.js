@@ -34,7 +34,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',
-        navigateFallbackDenylist: [/\/test\//], // la version test (/boum/test/) garde ses propres pages
+        navigateFallbackDenylist: [/\/test2?\//], // les versions test (/boum/test/ et /boum/test2/) gardent leurs propres pages
         runtimeCaching: [
           {
             urlPattern: ({ url, request }) => request.destination === 'image',

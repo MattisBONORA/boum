@@ -22,6 +22,7 @@ Boum est un lecteur de musique personnel façon Apple Music. C'est une web app i
 |---|---|---|
 | Principale | `main` | /boum/ |
 | Test | `codex/mobile-audio` | /boum/test/ |
+| Test 2 | `test-2` | /boum/test2/ |
 
 - `.github/workflows/deploy.yml` construit **les deux** à chaque push sur l'une ou l'autre branche, mais le workflow tourne depuis `main`. Pousser sur `main` republie donc les deux. Un commit vide sur `main` republie la version test.
 - La version test est isolée : ses clés localStorage sont préfixées `test:` et ses bases IndexedDB s'appellent `test-boum…`. Les données du compte (bibliothèque, playlists, écoutes) restent synchronisées par Firestore.
