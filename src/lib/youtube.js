@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals'
+import { boost, boostDb, profile } from './equalizer.js'
 import { backgroundAudio, energySaver, canUseCombined, acceptAudio, directAudio } from './mobile-audio.js'
 import { YT_KEY } from '../config.js'
 import { settings, setSetting, upsertTrack, tracks } from './store.js'
@@ -31,6 +32,7 @@ export const ytSlot = signal(null) // emplacement de la pochette dans le grand l
 export const ytAd = signal(false) // une pub est en cours (masquée)
 // Détection de la session en cours, jamais déduite d'une visite précédente.
 export const ytExtVer = signal('')
+export const ytGain = signal(0)
 export const ytChecking = signal(false)
 export const ytFailure = signal('')
 // Titre suivant préparé : { id, state: 'loading' | 'ready' | 'failed' }. « ready » = sa pub est passée, il démarrera sans pub.
@@ -45,6 +47,7 @@ function clearProbe() {
   probeSlot = null
   ytChecking.value = false
   ytExtVer.value = ''
+  ytGain.value = 0
   ytUnlock.value = false
 }
 
@@ -86,7 +89,21 @@ function askForAudio(sl) {
   sl.frame.querySelector('iframe')?.contentWindow?.postMessage({ source: 'boum', type: 'track', id, combined }, sl.extOrigin)
 }
 
+// Le +3 historique reste réservé au lecteur audio. Le +5 est explicite.
+function sendGain(sl) {
+  const active = sl === A()
+  if (active) ytGain.value = 0
+  if (!sl.extOrigin) return
+  const db = active && expected && ytContent.peek() && !ytAd.peek() && !sl.extAd &&
+    !energySaver.peek() && !backgroundAudio.peek() && profile.peek() !== 'original' &&
+    boost.peek() && boostDb.peek() === 5 ? 5 : 0
+  sl.gainRequest = (sl.gainRequest || 0) + 1
+  sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
+    source: 'boum', type: 'gain', db, request: sl.gainRequest
+  }, sl.extOrigin)
+}
 function sendSession(sl) {
+  sendGain(sl)
   if (!sl.extOrigin || !mobile) return
   const active = sl === A() && !!expected
   sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
@@ -124,6 +141,12 @@ addEventListener('message', (e) => {
     return
   }
   if (sl.extOrigin !== e.origin) return
+  if (d.type === 'gain') {
+    if (sl === A() && d.request === sl.gainRequest && expected && ytContent.value && !ytAd.value) {
+      ytGain.value = d.db === 5 ? 5 : 0
+    }
+    return
+  }
   if (d.type === 'audio') {
     const id = sl === A() ? expected : sl.warm?.id
     if (!mobile || !id || d.id !== id || !acceptAudio(id, d.url, d.mime)) return
@@ -1147,8 +1170,12 @@ energySaver.subscribe(() => {
   refreshMonitor()
   if (host) { follow(); sendSession(A()) }
 })
+for (const setting of [boost, boostDb, profile, backgroundAudio]) {
+  setting.subscribe(() => { if (host) sendGain(A()) })
+}
 ytContent.subscribe(ready => {
   if (ready && mobile) sendSession(A())
+  else if (host) sendGain(A())
   if (energySaver.value) refreshMonitor()
   if (host) follow()
 })

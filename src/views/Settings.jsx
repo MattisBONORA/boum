@@ -1,14 +1,14 @@
 import { Guide } from './Guide.jsx'
 import { version as scriptVersion } from '../../extension/manifest.json'
 import { useEffect, useState } from 'preact/hooks'
-import { profiles, profile, boost, chooseMix, mixActive } from '../lib/equalizer.js'
+import { profiles, profile, boost, boostDb, chooseMix, mixActive } from '../lib/equalizer.js'
 import { backgroundAudio, setBackgroundAudio, testSound, lastStart, mode } from '../lib/player.js'
 import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
 import { downloadFile, isIOS, isHandheld, isStandalone, plural } from '../lib/util.js'
-import { energySaver, setEnergySaver, ytKey, ytExtVer, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastWarmMs, lastAdMs } from '../lib/youtube.js'
+import { energySaver, setEnergySaver, ytKey, ytExtVer, ytGain, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastWarmMs, lastAdMs } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -243,7 +243,8 @@ export function ExtRow() {
 export function MixSettings() {
   const key = profile.value
   const active = mixActive.value && key !== 'original'
-  const state = active ? 'Mix actif' : backgroundAudio.value ? 'Son d’origine · priorité à l’arrière-plan' : energySaver.value ? 'Son d’origine en mode éco' :
+  const extra = key !== 'original' && boost.value
+  const state = active ? 'Mix actif' : ytGain.value === 5 && mode.value === 'yt' ? 'YouTube · +5 dB actif' : backgroundAudio.value ? 'Son d’origine · priorité à l’arrière-plan' : energySaver.value ? 'Son d’origine en mode éco' :
     mode.value === 'yt' ? 'Lecteur YouTube intégré · son d’origine' :
     mode.value && key !== 'original' ? 'Son d’origine · prochain titre compatible' : 'Sur cet appareil'
   return <div class="set-group">
@@ -256,12 +257,18 @@ export function MixSettings() {
       <div class="mix-description">{profiles[key].hint}
         <div role="status">{state}</div>
       </div>
-      {key !== 'original' && <Row title="Gain supplémentaire · +3 dB"
+      {key !== 'original' && <Row title="Gain supplémentaire"
         hint="Pour les morceaux faibles. Un limiteur réduit les crêtes. Commence à faible volume.">
         <Switch checked={boost.value} onChange={on => chooseMix(key, on)} label="Gain supplémentaire" />
       </Row>}
+      {extra && <div class="mix-presets" style={{ gridTemplateColumns: '1fr 1fr', paddingBottom: 14 }} role="group" aria-label="Niveau du gain">
+        {[3, 5].map(db => <button key={db} aria-pressed={boostDb.value === db} onClick={() => chooseMix(key, true, db)}>+{db} dB</button>)}
+      </div>}
     </div>
-    <p class="dim small" style={{margin: '8px 4px'}}>Fichiers locaux et flux audio compatibles. Les lecteurs intégrés YouTube et SoundCloud et les extraits gardent leur son d’origine. En mode éco, les nouveaux titres démarrent sans traitement.</p>
+    <p class="dim small" style={{margin: '8px 4px'}}>+3 dB pour les fichiers et flux audio compatibles. +5 dB fonctionne aussi dans le lecteur YouTube avec l’extension ou le script {scriptVersion} si le navigateur le permet. Seul le gain est appliqué dans ce lecteur. Le mode éco et la priorité à l’arrière-plan privilégient le son d’origine.</p>
+    {extra && boostDb.value === 5 && mode.value === 'yt' && !ytGain.value &&
+      (!ytExtVer.value || ytExtVer.value.localeCompare(scriptVersion, 'en', { numeric: true }) < 0) &&
+      <a class="btn btn-tinted btn-sm" href={import.meta.env.BASE_URL + (isHandheld() ? 'boum-' + scriptVersion + '.user.js' : 'boum-extension.zip')}>Installer la version {scriptVersion} pour le gain</a>}
   </div>
 }
 

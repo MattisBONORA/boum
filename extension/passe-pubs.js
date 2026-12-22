@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.12
+// Boum · passe-pubs 1.13
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.12'
+  const VER = '1.13'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -177,10 +177,78 @@
   // skip : cliquer « Ignorer » (sans effet aujourd'hui, gardé pour les tests). diag : journal détaillé.
   const cfg = { margin: 0.15, far: 20, rate: mobile ? 16 : 4, jump: true, skip: false, diag: false }
 
+  // Le lecteur intégré limite son volume à 100 %. Travailler dans son
+  // document, uniquement sur une source de même origine déjà en lecture.
+  // Une source distante sans CORS deviendrait muette une fois connectée.
+  let context, curve, gainRequest, requestedDb = 0
+  const graphs = new WeakMap()
+  function gainCurve() {
+    if (curve) return curve
+    curve = new Float32Array(8193)
+    const scale = 10 ** (5 / 20)
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i / 4096 - 1) * scale
+      // Zone linéaire à +5 dB, puis transition douce vers un plafond de -1 dBFS.
+      const level = Math.abs(x)
+      curve[i] = level <= 0.7 ? x : Math.sign(x) * (0.7 + 0.19 * Math.tanh((level - 0.7) / 0.19))
+    }
+    return curve
+  }
+  function applyGain() {
+    const video = watched
+    let graph = graphs.get(video)
+    let on = false
+    try {
+      const allowed = requestedDb === 5 && video && video.isConnected && !video.paused &&
+        !inAd && !inAdNow(playerEl()) && !video.mediaKeys && video.currentSrc &&
+        new URL(video.currentSrc).origin === location.origin && window.AudioContext
+      if (allowed && !context) {
+        context = new AudioContext()
+        context.onstatechange = applyGain
+      }
+      if (allowed && context.state === 'running') {
+        if (!graph) {
+          const dry = context.createGain()
+          const wet = context.createGain()
+          wet.gain.value = 0
+          const shape = context.createWaveShaper()
+          shape.curve = gainCurve()
+          dry.connect(context.destination)
+          shape.connect(wet).connect(context.destination)
+          // Dernière étape seulement, car cette liaison est irréversible.
+          const source = context.createMediaElementSource(video)
+          source.connect(dry)
+          source.connect(shape)
+          graph = { dry, wet }
+          graphs.set(video, graph)
+        }
+        on = true
+      }
+    } catch { on = false }
+    if (graph) {
+      graph.dry.gain.setTargetAtTime(on ? 0 : 1, context.currentTime, 0.015)
+      graph.wet.gain.setTargetAtTime(on ? 1 : 0, context.currentTime, 0.015)
+    }
+    if (gainRequest != null) say('gain', { db: on ? 5 : 0, request: gainRequest })
+  }
+  function resumeGain() {
+    if ((requestedDb || graphs.has(watched)) && context && ['suspended', 'interrupted'].includes(context.state)) {
+      context.resume().catch(() => {})
+    }
+  }
+  document.addEventListener('pointerup', resumeGain, true)
+  window.addEventListener('pageshow', resumeGain)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeGain() })
+
   addEventListener('message', (e) => {
     const d = e.data
     if (e.origin !== boum || e.source !== window.parent || !d || typeof d !== 'object' || d.source !== 'boum') return
-    if (d.type === 'cfg' && d.cfg && typeof d.cfg === 'object') {
+    if (d.type === 'gain' && Number.isSafeInteger(d.request)) {
+      gainRequest = d.request
+      requestedDb = d.db === 5 ? 5 : 0
+      applyGain()
+      resumeGain()
+    } else if (d.type === 'cfg' && d.cfg && typeof d.cfg === 'object') {
       for (const k of Object.keys(cfg)) if (k in d.cfg) cfg[k] = d.cfg[k]
       say('cfg', { cfg: { ...cfg } })
     } else if (mobile && d.type === 'pip') {
@@ -300,6 +368,7 @@
     if (watched === v) return
     normalSpeed(watched)
     watched = v
+    if (requestedDb || graphs.has(v)) applyGain()
     hideMini()
     reportMini()
     updateSoundButton()
@@ -317,6 +386,10 @@
         // Nouvelle source sans pub = le morceau : vitesse normale tout de suite.
         if (v === watched && !inAdNow(playerEl())) normalSpeed(v)
         if (v === watched && (n === 'loadedmetadata' || n === 'playing')) offerAudio()
+        if (v === watched && (requestedDb || graphs.has(v)) && ['playing', 'pause', 'emptied', 'loadedmetadata'].includes(n)) {
+          applyGain()
+          if (n === 'playing') resumeGain()
+        }
         if (n === 'emptied' && v === watched) { adKey = ''; normalSpeed(v) }
         if (cfg.diag) say('ev', { n, t: +v.currentTime.toFixed(2), d: +(v.duration || 0).toFixed(2), rs: v.readyState })
       })
@@ -343,6 +416,8 @@
     }
     if (!inAd) {
       inAd = true
+      requestedDb = 0
+      if (context) applyGain()
       hideMini()
       adStart = now
       jumps = 0

@@ -577,7 +577,7 @@ test('Le bouton Actif exige la réponse du script dans la bonne iframe et dispar
   assert.equal(await activeBtn.count(), 0)
   await page.evaluate(() => p.playList(list))
   await activeBtn.waitFor()
-  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.12')
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.13')
   await page.route('https://www.youtube.com/embed/empty', (route) => route.fulfill({ contentType: 'text/html', body: '<body></body>' }))
   await page.evaluate(() => new Promise(resolve => {
     const frame = active().frame
@@ -1055,15 +1055,15 @@ test('Safari bloqué en mémoire tampon, le même titre repart sans recherche', 
 test('Un ancien script propose la mise à jour vers le fichier mobile versionné', async t => {
   const page = await setup(t)
   await page.route('https://www.youtube.com/embed/**', route => route.fulfill({
-    contentType: 'text/html', body: embed.replace("const VER = '1.12'", "const VER = '1.6'")
+    contentType: 'text/html', body: embed.replace("const VER = '1.13'", "const VER = '1.6'")
   }))
   await page.evaluate(async () => {
     await (await import('/tests/ui-fixture.jsx')).mountExtension()
     p.playList(list.slice(0, 1))
   })
   await page.getByRole('button', { name: 'Mettre à jour le passe-pubs mobile' }).waitFor()
-  const link = page.getByRole('link', { name: 'Installer la version 1.12' })
-  assert.match(await link.getAttribute('href'), /boum-1\.12\.user\.js$/)
+  const link = page.getByRole('link', { name: 'Installer la version 1.13' })
+  assert.match(await link.getAttribute('href'), /boum-1\.13\.user\.js$/)
   assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.6')
 })
 
@@ -1298,7 +1298,8 @@ test('Stockage, 70 Mo de données du site et zéro audio après suppression', as
 test('Mixage, réponse du grave et des voix, plafond et stéréo sur un signal fort', async t => {
   const page = await setup(t)
   const results = await page.evaluate(async () => {
-    const { makeMix } = await import('/src/lib/equalizer.js')
+    const { makeMix, chooseMix } = await import('/src/lib/equalizer.js')
+    chooseMix('techno', true, 5)
     const results = {}
     for (const key of ['original','balanced','techno','vocal']) {
       const rate = 48000
@@ -1345,7 +1346,7 @@ test('Mixage, profils en direct sans relancer le fichier et volume nul conservé
   await page.getByRole('button',{name:'Techno'}).click()
   await page.getByRole('checkbox',{name:'Gain supplémentaire'}).check()
   await page.getByRole('button',{name:'Voix'}).click()
-  assert.deepEqual(await page.evaluate(() => [localStorage.getItem('boum-mix'), localStorage.getItem('boum-mix-boost'),
+  assert.deepEqual(await page.evaluate(() => [localStorage.getItem('boum-eq-profile'), localStorage.getItem('boum-mix-boost'),
     el === __boum.audio, el.volume, el.currentTime >= at]), ['vocal','1',true,0,true])
   await page.getByRole('button',{name:'Original'}).click()
   assert.equal(await page.getByText('Mix actif').count(),0)
@@ -2005,4 +2006,96 @@ test('Reprise Boum, un fichier local reprend après rechargement complet de la p
   assert.deepEqual(await page.evaluate(() => [p.current.value.id, p.playing.value, p.pos.value >= 3]), ['dz:0', false, true])
   await page.click('button')
   await page.waitForFunction(() => p.playing.value && p.mode.value === 'file' && __boum.audio.currentTime > 3)
+})
+
+test('Gain YouTube, +5 dB mesurés dans le cadre actif, crêtes contenues et retour au son original', async t => {
+  const page = await setup(t)
+  // Vrai graphe Web Audio rendu hors ligne. Seules la vidéo et sa source sont simulées.
+  const body = embed.replace('const v = document.querySelector', `
+    window.AudioContext = class {
+      constructor() {
+        const ctx = window.offline = new OfflineAudioContext(1, 24000, 48000)
+        Object.defineProperty(ctx, 'state', { value: 'running' })
+        ctx.createMediaElementSource = () => {
+          const s = ctx.createBufferSource()
+          s.buffer = ctx.createBuffer(1, 24000, 48000)
+          s.buffer.getChannelData(0).fill(0.1, 0, 12000)
+          s.buffer.getChannelData(0).fill(1, 12000)
+          s.start()
+          return s
+        }
+        return ctx
+      }
+    }
+    const v = document.querySelector`).replace('duration: { value: 40 }', `
+      paused: { value: false },
+      currentSrc: { get: () => window.compatible ? 'blob:' + location.origin + '/media' : 'https://other.invalid/file' },
+      duration: { value: 40 }`)
+  await page.route('https://www.youtube.com/embed/**', route => route.fulfill({ contentType: 'text/html', body }))
+  await page.evaluate(async () => {
+    await (await import('/tests/ui-fixture.jsx')).mountMix()
+    p.playList(list.slice(0, 1))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  await page.evaluate(() => localStorage.setItem('boum-mix', '{"day":"test"}'))
+  await page.getByRole('checkbox', {name:'Gain supplémentaire'}).check()
+  await page.getByRole('button', {name:'+5 dB'}).click()
+  const frame = page.frames().find(f => f.url().startsWith('https://www.youtube.com/embed/'))
+  assert.equal(await frame.evaluate(() => !!window.offline), false)
+  await frame.evaluate(() => {
+    window.compatible = true
+    document.querySelector('video').dispatchEvent(new Event('playing'))
+  })
+  await page.getByText('YouTube · +5 dB actif').waitFor()
+  const [db, peak] = await frame.evaluate(async () => {
+    const pcm = (await offline.startRendering()).getChannelData(0)
+    return [20 * Math.log10(pcm[11000] / 0.1), pcm[22000]]
+  })
+  t.diagnostic('Gain ' + db.toFixed(2) + ' dB, crête ' + peak.toFixed(3))
+  assert.ok(Math.abs(db - 5) < 0.05)
+  assert.ok(peak <= 0.891 && peak > 0.85)
+  assert.equal(await page.evaluate(() => localStorage.getItem('boum-mix')), '{"day":"test"}')
+  await page.evaluate(() => yt.setEnergySaver(true))
+  await page.waitForFunction(() => yt.ytGain.value === 0)
+  await page.evaluate(() => yt.setEnergySaver(false))
+  await page.waitForFunction(() => yt.ytGain.value === 5)
+  await page.evaluate(() => __boumAd(true))
+  await page.waitForFunction(() => yt.ytGain.value === 0)
+  await page.getByRole('button', { name: 'Original' }).click()
+  await page.waitForFunction(() => yt.ytGain.value === 0)
+  assert.deepEqual(await page.evaluate(() => [p.volume.value, events, localStorage.getItem('boum-mix-db')]), [0, ['video0'], '5'])
+})
+
+test('Gain sur ordinateur, vidéo locale réelle à volume nul et retour sans rechargement', async t => {
+  const page = await setup(t, true)
+  const wav = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(preview)).arrayBuffer())))
+  await page.evaluate(async () => {
+    await (await import('/tests/ui-fixture.jsx')).mountMix()
+    p.playList(list.slice(0, 1))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  const frame = page.frames().find(f => f.url().startsWith('https://www.youtube.com/embed/'))
+  await page.route('https://www.youtube.com/local.wav', route => {
+    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range || '')
+    const start = range ? Number(range[1]) : 0
+    const end = range?.[2] ? Math.min(Number(range[2]), wav.length - 1) : wav.length - 1
+    const headers = { 'Accept-Ranges': 'bytes' }
+    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${wav.length}`
+    return route.fulfill({ status: range ? 206 : 200, headers, contentType: 'audio/wav', body: Buffer.from(wav.slice(start, end + 1)) })
+  })
+  await frame.evaluate(async () => {
+    const video = document.querySelector('video')
+    video.muted = true
+    video.volume = 0
+    video.playsInline = true
+    video.src = '/local.wav'
+    await video.play()
+  })
+  await page.getByRole('checkbox', { name: 'Gain supplémentaire' }).check()
+  await page.getByRole('button', { name: '+5 dB' }).click()
+  await page.waitForFunction(() => yt.ytGain.value === 5, null, {timeout: 3500})
+  await page.getByRole('button', {name: '+3 dB'}).click()
+  await page.waitForFunction(() => yt.ytGain.value === 0)
+  assert.deepEqual(await frame.evaluate(() => [v.volume, v.paused, v.muted]), [0, false, true])
+  assert.deepEqual(await page.evaluate(() => events), ['video0'])
 })

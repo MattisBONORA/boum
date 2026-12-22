@@ -11,10 +11,16 @@ export const profiles = {
 const bands = [['lowshelf', 96], ['peaking', 290, 0.85], ['peaking', 2350, 0.8], ['highshelf', 7800]]
 export const profile = signal('balanced')
 export const boost = signal(false)
+export const boostDb = signal(3)
 export const mixActive = signal(false)
 try {
-  const saved = localStorage.getItem('boum-mix')
-  if (Object.hasOwn(profiles, saved)) profile.value = saved
+  // L’ancienne clé appartient aussi au Mix du jour. Ne jamais écraser sa liste.
+  const saved = localStorage.getItem('boum-eq-profile') || localStorage.getItem('boum-mix')
+  if (Object.hasOwn(profiles, saved)) {
+    profile.value = saved
+    if (!localStorage.getItem('boum-eq-profile')) localStorage.setItem('boum-eq-profile', saved)
+  }
+  if (localStorage.getItem('boum-mix-db') === '5') boostDb.value = 5
   boost.value = localStorage.getItem('boum-mix-boost') === '1'
 } catch {}
 
@@ -48,7 +54,7 @@ export async function makeMix(ctx, source, initial, louder, live = false) {
       else param.setTargetAtTime(value, ctx.currentTime, 0.018)
     }
     filters.forEach((f, i) => set(f.gain, p.db[i]))
-    set(level.gain, 10 ** ((p.trim + (extra && !bypass ? 3 : 0)) / 20))
+    set(level.gain, 10 ** ((p.trim + (extra && !bypass ? boostDb.value : 0)) / 20))
     set(dry.gain, bypass ? 1 : 0)
     set(wet.gain, bypass ? 0 : 1)
   }
@@ -57,13 +63,15 @@ export async function makeMix(ctx, source, initial, louder, live = false) {
 }
 
 let ctx, graph, pending, idle, failed = false
-export function chooseMix(key, extra = boost.value) {
+export function chooseMix(key, extra = boost.value, db = boostDb.value) {
   if (!Object.hasOwn(profiles, key)) return
   profile.value = key
+  boostDb.value = db === 5 ? 5 : 3
   boost.value = !!extra
   graph?.apply(key, boost.value)
   try {
-    localStorage.setItem('boum-mix', key)
+    localStorage.setItem('boum-eq-profile', key)
+    localStorage.setItem('boum-mix-db', String(boostDb.value))
     localStorage.setItem('boum-mix-boost', extra ? '1' : '0')
   } catch {}
 }
