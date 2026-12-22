@@ -620,7 +620,7 @@ function monitor() {
   // Safari peut rester en mémoire tampon, même après la promotion
   // d’un titre prêt. Une horloge immobile au démarrage ne prouve pas une pub.
   const adNow = A().extAd || sig.length > 0 || (confirmed && ytContent.value && !seeking && stuck >= 4)
-  if (mobile && !ytContent.value && !ytNeedsTap.value && !document.hidden &&
+  if (mobile && (!ytContent.value || x.st === 3) && !ytNeedsTap.value && !document.hidden &&
       !adNow && !ytAd.value && Date.now() - lastMove > 5000) {
     logEvent('démarrage bloqué, état ' + x.st)
     handlers.error?.('timeout')
@@ -1028,7 +1028,28 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
   checkTap(p, videoId)
 }
 
-export const ytPlay = () => { if (!ytAd.value) enableSound(); else { userPaused = false; ensureMonitor(); P()?.playVideo?.() } }
+// Après suspension, Safari peut rendre la page sans le cadre du lecteur.
+// Ne jamais relancer un titre mis volontairement en pause.
+export function recoverPlayer(manual = false) {
+  if (!expected || document.hidden || (!manual && userPaused)) return false
+  let lost = false
+  try { lost = P()?.getIframe?.()?.isConnected === false } catch { lost = true }
+  if (lost) {
+    handlers.error?.('timeout')
+    return true
+  }
+  if (!manual && !ytAd.value) {
+    lastMove = Date.now()
+    stuck = 0
+    ensureMonitor()
+  }
+  return false
+}
+export function ytPlay() {
+  if (recoverPlayer(true)) return
+  if (!ytAd.value) enableSound()
+  else { userPaused = false; ensureMonitor(); P()?.playVideo?.() }
+}
 export const ytPause = () => { finishFade(); userPaused = true; ytNeedsTap.value = false; P()?.pauseVideo?.() }
 // Avancer dans le titre : YouTube recharge un instant. Ce n'est pas une pub : on ne coupe pas le son.
 let seekAt = 0

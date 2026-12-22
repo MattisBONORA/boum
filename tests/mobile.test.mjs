@@ -1880,3 +1880,129 @@ test('Relais en erreur pendant une coupure, reprise unique sans perdre le titre 
   await page.waitForFunction(() => active().id === 'video4' && p.playing.value, null, { timeout: 4000 })
   assert.equal(await page.evaluate(() => events.filter(v => v === 'video4').length), 2)
 })
+
+test('Reprise Boum, démarrage lent et lien corrigé depuis la dernière écoute', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { db } = await import('/src/lib/db.js')
+    store.upsertTrack({ ...list[0], yt: 'corrige', ytBad: 'video0' })
+    await db.kvSet('player', { queue: list, qi: 0, pos: 62 })
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await p.initPlayer()
+    const load = YT.Player.prototype.loadVideoById
+    YT.Player.prototype.loadVideoById = function (args) { window.start = args.startSeconds; load.call(this, args) }
+  })
+  assert.deepEqual(await page.evaluate(() => [p.current.value?.id, p.pos.value, events]), ['dz:0', 62, []])
+  await page.evaluate(() => p.play())
+  await page.waitForFunction(() => p.playing.value)
+  assert.deepEqual(await page.evaluate(() => [active().id, start, yt.ytQuota.value.s || 0]), ['corrige', 62, 0])
+})
+
+test('Reprise Boum, la fermeture conserve le titre au-delà du 300e et sa position', async t => {
+  const page = await setup(t)
+  const saved = await page.evaluate(async () => {
+    const { db } = await import('/src/lib/db.js')
+    const q = Array.from({ length: 550 }, (_, i) => ({ ...list[0], id: 'dz:' + i, yt: 'v' + i }))
+    p.playList(q, 377)
+    p.seek(76)
+    window.dispatchEvent(new Event('pagehide'))
+    const s = await db.kvGet('player')
+    return [s.queue.length, s.queue[s.qi].id, s.queue[s.qi + 1].id, s.pos]
+  })
+  assert.deepEqual(saved, [300, 'dz:377', 'dz:378', 76])
+})
+
+test('Reprise Boum, une restauration tardive ne remplace pas un nouveau choix', async t => {
+  const page = await setup(t)
+  const result = await page.evaluate(async () => {
+    const { db } = await import('/src/lib/db.js')
+    await db.kvSet('player', { queue: list, qi: 6, pos: 80 })
+    const init = p.initPlayer()
+    p.playList(list, 3)
+    await init
+    return p.current.value.id
+  })
+  assert.equal(result, 'dz:3')
+})
+
+test('Reprise Boum, reconnexion au premier plan et annulation par pause', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { db } = await import('/src/lib/db.js')
+    await db.kvSet('player', { queue: list, qi: 2, pos: 32 })
+    window.connected = false
+    Object.defineProperty(navigator, 'onLine', { get: () => connected })
+    await p.initPlayer()
+    p.play()
+  })
+  await page.evaluate(() => {
+    p.pause()
+    window.connected = true
+    window.dispatchEvent(new Event('online'))
+  })
+  assert.deepEqual(await page.evaluate(() => [p.loading.value, events]), [false, []])
+  await page.evaluate(() => { window.connected = false; p.play() })
+  await page.evaluate(() => {
+    window.connected = true
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    window.dispatchEvent(new Event('online'))
+  })
+  assert.deepEqual(await page.evaluate(() => events), [])
+  await page.evaluate(() => {
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.waitForFunction(() => p.playing.value)
+  assert.deepEqual(await page.evaluate(() => [active().id, events.filter(id => id === 'video2').length]), ['video2', 1])
+})
+
+test('Reprise Boum, lecteur perdu en veille et pause volontaire respectée', async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const load = YT.Player.prototype.loadVideoById
+    YT.Player.prototype.loadVideoById = function (args) { window.start = args.startSeconds; load.call(this, args) }
+    p.playList(list)
+  })
+  await page.waitForFunction(() => p.playing.value)
+  await page.evaluate(() => {
+    p.seek(55)
+    active().frame.remove()
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.waitForFunction(() => p.playing.value && events.filter(id => id === 'video0').length === 2)
+  assert.equal(await page.evaluate(() => start), 55)
+  await page.evaluate(() => {
+    p.pause()
+    active().frame.remove()
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  assert.deepEqual(await page.evaluate(() => [p.playing.value, p.loading.value]), [false, false])
+})
+
+test('Reprise Boum, un fichier local reprend après rechargement complet de la page', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    await store.saveBlob(list[0].id, await (await fetch(preview)).blob())
+    list[0].duration = 10
+    list = list.slice(0, 1)
+  })
+  await page.click('button')
+  await page.waitForFunction(() => p.playing.value && p.mode.value === 'file')
+  await page.evaluate(() => { p.seek(3); p.pause() })
+  await page.waitForFunction(async () => {
+    const { db } = await import('/src/lib/db.js')
+    return (await db.kvGet('player'))?.pos >= 3
+  })
+  await page.reload()
+  await page.evaluate(async () => {
+    const store = await import('/src/lib/store.js')
+    window.p = await import('/src/lib/player.js')
+    p.setVolume(0)
+    await store.initStore()
+    await p.initPlayer()
+    document.querySelector('button').onclick = () => p.play()
+  })
+  assert.deepEqual(await page.evaluate(() => [p.current.value.id, p.playing.value, p.pos.value >= 3]), ['dz:0', false, true])
+  await page.click('button')
+  await page.waitForFunction(() => p.playing.value && p.mode.value === 'file' && __boum.audio.currentTime > 3)
+})
