@@ -86,6 +86,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 ## Après une pub coupée
 - Le script coupe la pub en 0,3 à 1,2 s, mais YouTube retient ensuite le morceau, le plus souvent 3 à 5 s et parfois plus de 10 s (mesuré le 23/12/2026). **Ne jamais recharger la vidéo pendant cette attente** : une nouvelle série de pubs repart (`held` dans `youtube.js`). Le seul moyen de ne pas attendre est de préparer le titre à l'avance.
 - Une recherche « artiste titre » sans aucun résultat est refaite une fois avec « titre - artiste audio ».
+- `src/lib/queue-link.js` et `queue-handoff.jsx` : « Toute la file dans Brave » envoie jusqu’à 50 vidéos en un seul lien `watch_videos`. YouTube en fait une playlist, et le navigateur choisi enchaîne.
 - `src/lib/lockscreen.js` : « Écouter écran verrouillé », uniquement des fichiers et de la musique libre.
 
 ## Règles non négociables

@@ -467,7 +467,7 @@ test('Arrière-plan retrouve le lien familial et bascule sur le flux Audius choi
   await page.click('button')
   await page.waitForFunction(() => active()?.id === 'Famille1234' && !active().muted)
   await page.evaluate(async () => { (await import('/tests/ui-fixture.jsx')).openBackground() })
-  const link = page.locator('a[href^="https://www.youtube.com/watch"]')
+  const link = page.locator('a[href^="https://www.youtube.com/watch?"]')
   assert.match(await link.getAttribute('href'), /watch\?v=Famille1234/)
   await page.getByText('Chercher sur Audius · sans crédit').click()
   await page.getByText('Version audio').click()
@@ -1988,6 +1988,35 @@ test('Fond mobile, le bouton Lecture du système atteint la vidéo même si Boum
   await page.waitForFunction(() => active().st === 1)
   assert.equal(await frame.evaluate(() => window.calls),1)
   assert.deepEqual(await page.evaluate(() => events),['video0'])
+})
+
+test('Toute la file en un seul lien, dans l’ordre, complétée sans recherche', async t => {
+  const page = await setup(t)
+  const requests = []
+  page.on('request', r => { if (r.url().includes('googleapis.com/youtube')) requests.push(r.url()) })
+  const got = await page.evaluate(async () => {
+    const q = await import('/src/lib/queue-link.js')
+    const id = i => 'Exemple' + String(i).padStart(4, '0')
+    list.forEach((x, i) => { x.yt = id(i) })
+    list[3].yt = undefined
+    store.settings.value = { ...store.settings.value, autoplay: true }
+    p.queue.value = list.slice(0, 5); p.qi.value = 1
+    store.logPlay(list[7], 60000, 'yt'); store.logPlay({ ...list[8], title: 'Titre 8 (Live)' }, 60000, 'yt')
+    const r = q.queueForLink()
+    const extra = q.fillIds(r.ids)
+    store.settings.value = { ...store.settings.value, autoplay: false }
+    const long = Array.from({ length: 70 }, (_, i) => ({ ...list[0], id: 'dz:9' + i, yt: id(100 + i) }))
+    const none = q.fillIds(r.ids)
+    p.queue.value = long; p.qi.value = 0
+    return { ids: r.ids, missing: r.missing.map(x => x.id), extra, none, max: q.queueForLink().ids.length, url: q.linkFor(r.ids) }
+  })
+  assert.deepEqual(got, { ids: ['Exemple0001', 'Exemple0002', 'Exemple0004'], missing: ['dz:3'], extra: ['Exemple0007'], none: [], max: 50,
+    url: 'https://www.youtube.com/watch_videos?video_ids=Exemple0001,Exemple0002,Exemple0004' })
+  await page.evaluate(async () => { p.queue.value = list.slice(0, 3); p.qi.value = 0; (await import('/tests/ui-fixture.jsx')).openBackground() })
+  const go = page.locator('.queue-go').first()
+  assert.match(await go.innerText(), /Toute la file .* 3 titres/)
+  assert.ok(decodeURIComponent(await go.getAttribute('href')).endsWith('video_ids=Exemple0000,Exemple0001,Exemple0002'))
+  assert.equal(requests.length, 0)
 })
 
 test('Relais externe mobile, lien public et file sans recherche, annulation sans coupure', async t => {

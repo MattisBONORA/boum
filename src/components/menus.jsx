@@ -1,4 +1,5 @@
 import { MobileHandoff } from './mobile-handoff.jsx'
+import { QueueHandoff } from './queue-handoff.jsx'
 import { MixSettings } from './mix.jsx'
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -272,6 +273,7 @@ function Background({ embedded }) {
       : direct ? 'Le lecteur audio du téléphone est actif. Tu peux changer d’app ou verrouiller ton écran. Audio seul saute les titres sans piste audio disponible.'
       : 'Le téléphone peut interrompre ce lecteur au verrouillage. Tu peux associer un fichier ou chercher le titre sur Audius.'}</p>
     <div class="openin">
+      {isHandheld() && <QueueHandoff />}
       {isHandheld() && <LockedListening />}
       {isHandheld() && <button class="openin-btn" aria-pressed={backgroundAudio.value} onClick={() => setBackgroundAudio(!backgroundAudio.value)}>
         <Icon name={backgroundAudio.value ? 'check-circle-fill' : 'speaker-high'} size={20} />

@@ -147,6 +147,12 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 /* Réglages du morceau */
 .ts-tabs { display: flex; margin-bottom: 14px; }
 .ts-tabs button { flex: 1; height: 34px; }
+.queue-handoff { display: flex; flex-direction: column; gap: 10px; }
+.queue-handoff p { margin: 0; }
+.openin-btn.queue-go { background: var(--accent); color: #fff; }
+.openin-btn.queue-go:hover { background: var(--accent); filter: brightness(1.08); }
+.queue-handoff summary { color: var(--accent); cursor: pointer; padding: 6px 0; }
+.queue-handoff .openin { margin-top: 10px; }
 .sheet-text.ts-text { margin-top: 0; }
 .sheet .set-group.mix { margin: 0; }
 .sheet .mix :is(.mix-hero, .set-card, .mix-need) { background-color: rgba(255, 255, 255, .055); }
