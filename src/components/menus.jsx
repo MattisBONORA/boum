@@ -1,11 +1,12 @@
 import { MobileHandoff } from './mobile-handoff.jsx'
+import { MixSettings } from './mix.jsx'
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast, closeToast } from './toast.js'
 import { go, href } from '../lib/router.js'
-import { playNext, addToQueue, playList, removeFromQueue, current, pendingTrack, replay } from '../lib/player.js'
-import { pipActive, pipAvailable, showMiniPlayerButton, ytContent, ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
+import { nowOpen, playNext, addToQueue, playList, removeFromQueue, current, pendingTrack, replay } from '../lib/player.js'
+import { ytExtVer, pipActive, pipAvailable, showMiniPlayerButton, ytContent, ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
   removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists, tracks, canDeleteShared
@@ -205,7 +206,26 @@ function LocalFileLink({ id, track }) {
   }}><Icon name="export" size={20} /><span>{share ? 'Envoyer le fichier vers VLC ou une autre app' : 'Enregistrer pour lire dans VLC'}</span></button>
 }
 
-function Background() {
+// Réglages du morceau : mixage et arrière-plan, sans quitter le grand lecteur.
+function TrackSettings({ tab = 'mix' }) {
+  const [on, setOn] = useState(tab)
+  const t = current.value
+  if (!t) return null
+  return <>
+    <h3 class="sheet-title">Réglages du morceau</h3>
+    <div class="sheet-track"><Artwork src={t.artwork} size={48} /><div><div class="b ellipsis">{t.title}</div><div class="dim ellipsis">{t.artist}</div></div></div>
+    <div class="segmented ts-tabs" role="tablist">
+      {[['mix', 'Mixage'], ['background', 'Arrière-plan']].map(([id, name]) =>
+        <button key={id} role="tab" aria-selected={on === id} class={on === id ? 'on' : ''} onClick={() => setOn(id)}>{name}</button>)}
+    </div>
+    {on === 'mix' ? <MixSettings compact /> : <Background embedded />}
+    {mode.value === 'yt' && <button class="ts-ads" onClick={() => { closeSheet(); nowOpen.value = false; go('settings') }}>
+      <i class={ytExtVer.value ? 'on' : ''} /><span>{ytExtVer.value ? 'Passe-pubs actif · ' + ytExtVer.value : 'Passe-pubs non détecté · les pubs durent en entier'}</span><Icon name="caret-right" size={14} class="dim2" />
+    </button>}
+  </>
+}
+
+function Background({ embedded }) {
   const t = current.value
   const [results, setResults] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -229,9 +249,11 @@ function Background() {
   const links = platformLinks({ ...t, yt: vid, link: t.src === 'soundcloud' ? t.link : t.src === 'deezer' && /^dz:\d+$/.test(t.id) ? 'https://www.deezer.com/track/' + t.id.slice(3) : '' })
   const leave = () => { handoff(); closeSheet() }
   return <>
-    <h3 class="sheet-title">Arrière-plan</h3>
-    <div class="sheet-track"><Artwork src={t.artwork} size={48} /><div><div class="b ellipsis">{t.title}</div><div class="dim ellipsis">{t.artist}</div></div></div>
-    <p class="dim sheet-text">{canSwitch
+    {!embedded && <><h3 class="sheet-title">Arrière-plan</h3>
+    <div class="sheet-track"><Artwork src={t.artwork} size={48} /><div><div class="b ellipsis">{t.title}</div><div class="dim ellipsis">{t.artist}</div></div></div></>}
+    <p class={'dim sheet-text' + (embedded ? ' ts-text' : '')}>{!isHandheld()
+      ? 'Sur ordinateur, la musique continue quand Boum est réduit, dans un autre onglet ou derrière une autre fenêtre. Garde seulement la page ouverte.'
+      : canSwitch
       ? 'Une piste audio est disponible. Tu peux reprendre au même endroit et verrouiller ton écran.'
       : direct ? 'Le lecteur audio du téléphone est actif. Tu peux changer d’app ou verrouiller ton écran. Audio seul saute les titres sans piste audio disponible.'
       : 'Le téléphone peut interrompre ce lecteur au verrouillage. Tu peux associer un fichier ou chercher le titre sur Audius.'}</p>
@@ -263,7 +285,7 @@ function Background() {
         </>}
       </>}
       {!local && <>
-        <p class="dim small">Dans une autre app, relance la lecture si nécessaire. L’écoute écran verrouillé dépend de ton abonnement, notamment Premium sur YouTube.</p>
+        <p class="dim small">{!isHandheld() ? 'Tu peux aussi continuer dans une autre app.' : <>Dans une autre app, relance la lecture si nécessaire. L’écoute écran verrouillé dépend de ton abonnement, notamment Premium sur YouTube.</>}</p>
         {href && <a class="openin-btn youtube" href={href} target="_blank" rel="noopener noreferrer" onClick={leave}><Icon name="youtube-logo" size={20} /><span>Ouvrir sur YouTube{time > 0 ? ' à ' + fmtTime(time) : ''}</span></a>}
         {links.filter((l) => ['apple', 'spotify', 'youtube', 'deezer'].includes(l.id) || (t.src === 'soundcloud' && l.id === 'soundcloud')).map((l) =>
           <a class={`openin-btn ${l.id}`} key={l.id} href={l.url} target="_blank" rel="noopener noreferrer" onClick={leave}><Icon name={l.icon} size={20} /><span>{l.url.includes('/search') ? 'Chercher dans ' : 'Ouvrir dans '}{l.name}</span></a>)}
@@ -412,7 +434,7 @@ function SendTo({ track: t }) {
   )
 }
 
-const SHEETS = { background: Background, addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm, ytPick: YtPick, sendTo: SendTo }
+const SHEETS = { trackSettings: TrackSettings, background: Background, addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm, ytPick: YtPick, sendTo: SendTo }
 export const registerSheet = (type, comp) => { SHEETS[type] = comp }
 
 function Sheet() {

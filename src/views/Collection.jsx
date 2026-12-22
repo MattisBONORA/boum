@@ -12,6 +12,8 @@ import { downloadMany, canDownload } from '../lib/downloads.js'
 import { toast } from '../components/toast.js'
 import { isFamilyMember, user, family } from '../lib/sync.js'
 import { loadMix } from '../lib/mix.js'
+import { smartShuffle, altVersion } from '../lib/smart.js'
+import { disliked } from '../lib/taste.js'
 const myName = () => famMe().name || (user.value?.email || '').split('@')[0]
 
 export function CollHeader({ kind, title, art, artTracks, artist, artistId, meta, desc, list, actions = [], extra }) {
@@ -197,7 +199,7 @@ function Suggest({ p, list }) {
   const { data } = useAsync(async () => {
     const lists = seeds.length ? await Promise.all(seeds.map((a) => deezer.radioFor(a).catch(() => []))) : [(await deezer.chart(0)).tracks]
     const seen = new Set()
-    return lists.flat().filter((t) => !seen.has(t.id) && seen.add(t.id)).sort(() => Math.random() - 0.5)
+    return smartShuffle(lists.flat().filter((t) => !seen.has(t.id) && seen.add(t.id) && !altVersion(t) && !disliked(t.artistId)))
   }, [key])
   const add = (t) => { addToPlaylist(p.id, [t], myName()); toast('Ajouté : ' + t.title, { icon: 'check-circle-fill' }) }
   const [n, setN] = useState(20)

@@ -631,6 +631,7 @@ export function NowPlaying() {
         <div class="np-top" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <div class="np-grab" />
           {mobile && <button class="chip np-background" onClick={() => openSheet('background')}><Icon name="speaker-high" size={15} />Arrière-plan</button>}
+          {!mobile && <button class="chip np-settings" onClick={() => openSheet('trackSettings')}><Icon name="sliders-horizontal" size={17} />Réglages</button>}
           <button class="np-close" onClick={() => (nowOpen.value = false)} aria-label="Fermer"><Icon name="caret-down-bold" size={22} /></button>
         </div>
         <div class="np-body">
@@ -678,6 +679,7 @@ export function NowPlaying() {
             <div class="np-bottom">
               <IconBtn icon={pnl === 'lyrics' ? 'quotes-fill' : 'quotes'} size={22} label="Paroles" active={pnl === 'lyrics'} onClick={() => (panel.value = pnl === 'lyrics' ? null : 'lyrics')} />
               <SleepBtn />
+              {mobile && <IconBtn icon="sliders-horizontal" size={22} label="Réglages du morceau" onClick={() => openSheet('trackSettings')} />}
               <IconBtn icon={pnl === 'queue' ? 'queue-fill' : 'queue'} size={22} label="File d’attente" active={pnl === 'queue'} onClick={() => (panel.value = pnl === 'queue' ? null : 'queue')} />
             </div>
           </div>

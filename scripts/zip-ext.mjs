@@ -48,7 +48,7 @@ const header = [
   '// @description  ' + manifest.description,
   ...script.matches.map((pattern) => '// @match        ' + pattern),
   '// @run-at       document-start',
-  '// @inject-into  page',
+  '// @inject-into  content',
   '// @grant        none',
   '// ==/UserScript==',
   ''
@@ -61,5 +61,28 @@ if (process.env.BOUM_PREVIEW_ORIGIN) {
   if (url.protocol !== 'https:') throw new Error('La prévisualisation doit utiliser HTTPS')
   source = source.replace('const BOUM = [', () => 'const BOUM = [' + JSON.stringify(url.origin) + ', ')
 }
-writeFileSync(new URL('../public/boum.user.js', import.meta.url), header + source)
-writeFileSync(new URL('../public/boum-' + manifest.version + '.user.js', import.meta.url), header + source)
+// YouTube refuse le code ajouté dans sa page (Trusted Types) : avec « page » seul, le script pouvait
+// ne jamais démarrer sur iPhone, et la pub durait en entier. On essaie d'abord dans la page, comme
+// avant (la piste audio directe en a besoin), sinon le script tourne dans l'espace de l'extension :
+// c'est là que tourne déjà l'extension Chrome. Le repère data-boum-pubs évite un double lancement.
+const wrapped = [
+  ';(() => {',
+  'const passePubs = function () {',
+  source.trim(),
+  '}',
+  "const started = () => !!document.documentElement?.hasAttribute('data-boum-pubs')",
+  'try {',
+  "  const tag = document.createElement('script')",
+  "  tag.textContent = '(' + passePubs + ')()'",
+  "  const box = document.createElement('div')",
+  "  box.style.display = 'none'",
+  "  box.attachShadow({ mode: 'closed' }).append(tag)",
+  '  ;(document.body ?? document.head ?? document.documentElement).append(box)',
+  '  box.remove()',
+  '} catch {}',
+  'if (!started()) passePubs()',
+  '})()',
+  ''
+].join('\n')
+writeFileSync(new URL('../public/boum.user.js', import.meta.url), header + wrapped)
+writeFileSync(new URL('../public/boum-' + manifest.version + '.user.js', import.meta.url), header + wrapped)

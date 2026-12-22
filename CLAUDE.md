@@ -18,6 +18,8 @@ Sur téléphone, le script récupère la piste audio publique que le lecteur You
 
 L'adresse de cette piste est temporaire : elle reste en mémoire dans l'onglet, jamais dans la base locale, la synchro ou le journal.
 
+Le script mobile (`scripts/zip-ext.mjs`) s'installe en `@inject-into content` : il essaie d'abord de démarrer dans la page, dont la piste audio directe a besoin, puis dans l'espace de l'extension si YouTube refuse (Trusted Types). **Garder les deux essais, dans cet ordre.**
+
 Plus généralement : **ne rien retirer de ce qui marche déjà sans demander avant.**
 
 ## Langue
@@ -51,9 +53,12 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - `sync.js` : compte Firebase, synchro, **famille**. On y trouve le catalogue de vidéos partagé (`famVideos`), les salons de blind test, les stats et `isFamilyMember()`.
   - `player.js` : file d'attente, lecture, historique, préparation du suivant, intros sautées. C'est le cœur de l'app.
   - `youtube.js` : le lecteur YouTube IFrame officiel, la détection des pubs, la préparation et la recherche de vidéo (`findVideo`, `knownVideo`, `sharedFind`).
+  - `smart.js` : aléatoire (artistes espacés, titres récents plus loin), lecture automatique (`moreLike`) et notes des titres (`rank`). `mix.js` : Mix du jour.
+  - `equalizer.js` : mixage des sources audio. Pour YouTube, `extension/passe-pubs.js` refait les mêmes filtres : **changer les deux ensemble**.
   - `sources/` : Deezer (catalogue et extraits de 30 s), Audius, Jamendo et Internet Archive (titres complets libres), fichiers locaux, paroles (LRCLIB), segments (intros).
   - `profiles.js` (avatars), `downloads.js` (hors connexion), `taste.js`, `recent.js`, `famstats.js`, `ambient.js`.
 - `src/components/`
+  - `mix.jsx` : le mixage, affiché dans les Réglages et dans « Réglages du morceau » (feuille `trackSettings`).
   - `player-ui.jsx` : mini-lecteur, grand lecteur, file « À suivre » et historique.
   - `ui.jsx` : lignes de titre, cartes.
   - `menus.jsx` : menus « … », feuilles et notifications.
@@ -78,6 +83,10 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - **Une seule clé YouTube Data API.** Pas de rotation de plusieurs clés pour contourner le quota.
 - Ne jamais écrire de clé, de mot de passe ou de jeton dans le code ou dans un commit au-delà de ce qui existe déjà dans `src/config.js`.
 - Ne pas modifier les réglages synchronisés d'un utilisateur (lecture auto, avatar…) pour faire un test.
+
+## Tests
+- `node --test tests/` a besoin d'un navigateur. Avec le Chrome installé : variable `CHROMIUM_PATH` vers `chrome.exe`, et `BOUM_TEST_PORT=5199` si le port 5173 est pris. Lancer `node scripts/zip-ext.mjs` avant si `extension/` a changé.
+- « Extrait expiré, renouvellement Deezer… » échouait déjà avant la version 1.14 du script.
 
 ## Habitudes
 - Commits en français. Il faut tester dans le navigateur avant de publier : `npm run dev`, et pour les essais le volume de Boum à 0.

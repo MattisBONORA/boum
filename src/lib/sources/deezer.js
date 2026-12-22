@@ -91,6 +91,7 @@ export async function search(q) {
   }
 }
 
+export const searchArtists = (q, limit = 5) => dz('/search/artist', { q, limit }, 24 * 3600e3).then((r) => r.data.map(mapArtist))
 export const searchTracks = (q, limit = 25) => dz('/search/track', { q, limit }).then((r) => r.data.map((t) => mapTrack(t)))
 
 export async function chart(genre = 0) {

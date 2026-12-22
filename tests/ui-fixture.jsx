@@ -18,6 +18,10 @@ export function openBackground() {
   openSheet('background')
 }
 
+export function mountOverlays() {
+  render(<Overlays />, document.body.appendChild(document.createElement('div')))
+}
+
 export function mountPlayer() {
   render(<NowPlaying />, document.body.appendChild(document.createElement('div')))
 }

@@ -577,7 +577,7 @@ test('Le bouton Actif exige la réponse du script dans la bonne iframe et dispar
   assert.equal(await activeBtn.count(), 0)
   await page.evaluate(() => p.playList(list))
   await activeBtn.waitFor()
-  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.13')
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.14')
   await page.route('https://www.youtube.com/embed/empty', (route) => route.fulfill({ contentType: 'text/html', body: '<body></body>' }))
   await page.evaluate(() => new Promise(resolve => {
     const frame = active().frame
@@ -838,11 +838,12 @@ test('Survol dans la file, une seconde synchronise anneau et pastille sans rempl
   await page.evaluate(() => { window.pub = true })
   const third = page.locator('.queue-main .qrow').nth(2)
   await third.hover()
-  await page.waitForTimeout(430)
-  assert.equal(await page.locator('.prep-cursor.on, .prep-pill.wait').count(), 0)
-  assert.deepEqual(await page.evaluate(() => events), ['video0', 'video1'])
+  // Vidéo connue : préparée dès 0,25 s dans la file, l'anneau n'apparaît qu'au bout d'une seconde.
+  await page.waitForTimeout(500)
+  assert.equal(await page.locator('.prep-cursor.on').count(), 0)
+  assert.deepEqual(await page.evaluate(() => events), ['video0', 'video1', 'video3'])
   await third.locator('.prep-pill.wait').waitFor()
-  assert.equal(await page.locator('.prep-cursor.on:not(.ok)').count(), 1)
+  await page.locator('.prep-cursor.on:not(.ok)').waitFor()
   assert.deepEqual(await page.evaluate(() => yt.warmSig.value.map(x => [x.id, x.role, x.state])),
     [['video1', 'next', 'ready'], ['video3', 'hover', 'loading']])
   await page.mouse.move(900, 600)
@@ -1055,15 +1056,15 @@ test('Safari bloqué en mémoire tampon, le même titre repart sans recherche', 
 test('Un ancien script propose la mise à jour vers le fichier mobile versionné', async t => {
   const page = await setup(t)
   await page.route('https://www.youtube.com/embed/**', route => route.fulfill({
-    contentType: 'text/html', body: embed.replace("const VER = '1.13'", "const VER = '1.6'")
+    contentType: 'text/html', body: embed.replace("const VER = '1.14'", "const VER = '1.6'")
   }))
   await page.evaluate(async () => {
     await (await import('/tests/ui-fixture.jsx')).mountExtension()
     p.playList(list.slice(0, 1))
   })
   await page.getByRole('button', { name: 'Mettre à jour le passe-pubs mobile' }).waitFor()
-  const link = page.getByRole('link', { name: 'Installer la version 1.13' })
-  assert.match(await link.getAttribute('href'), /boum-1\.13\.user\.js$/)
+  const link = page.getByRole('link', { name: 'Installer la version 1.14' })
+  assert.match(await link.getAttribute('href'), /boum-1\.14\.user\.js$/)
   assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.6')
 })
 
@@ -1350,6 +1351,70 @@ test('Mixage, profils en direct sans relancer le fichier et volume nul conservé
     el === __boum.audio, el.volume, el.currentTime >= at]), ['vocal','1',true,0,true])
   await page.getByRole('button',{name:'Original'}).click()
   assert.equal(await page.getByText('Mix actif').count(),0)
+})
+
+test('Mixage sur téléphone, la vidéo YouTube reste d’origine sans accord', async t => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    await (await import('/tests/ui-fixture.jsx')).mountMix()
+    p.playList(list.slice(0, 1))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  await page.getByText('Lecteur YouTube intégré · son d’origine').waitFor()
+  assert.deepEqual(await page.evaluate(() => [yt.ytMix.value, yt.ytEq.value, yt.ytGain.value]), [false, false, 0])
+  await page.getByRole('checkbox', { name: 'Mixage des vidéos YouTube' }).check()
+  assert.deepEqual(await page.evaluate(() => [yt.ytMix.value, localStorage.getItem('boum-yt-mix')]), [true, '1'])
+})
+
+test('Réglages du morceau, mixage et arrière-plan depuis le grand lecteur', async t => {
+  for (const desktop of [true, false]) {
+    const page = await setup(t, desktop)
+    await page.evaluate(async () => {
+      const { mountPlayer, mountOverlays } = await import('/tests/ui-fixture.jsx')
+      p.nowOpen.value = true
+      mountPlayer()
+      mountOverlays()
+      p.playList(list.slice(0, 2))
+    })
+    await page.waitForFunction(() => p.playing.value)
+    const btn = page.getByRole('button', { name: desktop ? 'Réglages' : 'Réglages du morceau', exact: true })
+    await btn.click()
+    if (desktop) assert.ok((await btn.boundingBox()).x > 1200)
+    await page.getByRole('button', { name: 'Techno' }).click()
+    assert.equal(await page.evaluate(() => localStorage.getItem('boum-eq-profile')), 'techno')
+    await page.getByRole('tab', { name: 'Arrière-plan' }).click()
+    await page.getByText(desktop ? /Sur ordinateur, la musique continue/ : /Priorité à l’arrière-plan/).first().waitFor()
+    await page.getByRole('button', { name: 'Fermer' }).last().click()
+    if (!desktop) {
+      await page.locator('.np-background').click()
+      await page.getByRole('heading', { name: 'Arrière-plan' }).waitFor()
+    }
+  }
+})
+
+test('Aléatoire, artistes espacés, titres récents plus loin et aucun titre perdu', async t => {
+  const page = await setup(t)
+  const r = await page.evaluate(async () => {
+    const { smartShuffle, rank, altVersion } = await import('/src/lib/smart.js')
+    const mk = (id, artist, title = 'Titre ' + id) => ({ id: 'dz:x' + id, src: 'deezer', artist, title, artistId: 'dz:' + artist })
+    const all = Array.from({ length: 60 }, (_, i) => mk(i, i < 20 ? 'Alpha' : i < 35 ? 'Beta' : 'Solo' + i))
+    const recent = all.slice(36, 46).map(tr => ({ t: tr, ts: Date.now() }))
+    let stuck = 0, lost = 0, place = 0, same = 0, prev = ''
+    for (let k = 0; k < 200; k++) {
+      const s = smartShuffle(all, { session: recent })
+      if (new Set(s.map(x => x.id)).size !== 60) lost++
+      s.forEach((x, i) => { if (i && s[i - 1].artist === x.artist) stuck++ })
+      place += recent.reduce((n, x) => n + s.indexOf(x.t), 0) / recent.length / 200
+      const o = s.map(x => x.id).join(); if (o === prev) same++; prev = o
+    }
+    const src = [mk(1, 'A', 'Un'), { ...mk(2, 'B', 'Deux'), version: '(Live)' }, mk(3, 'C', 'Trois (Remix)'), mk(4, 'D', 'Live Forever'), mk(5, 'E', 'Cinq')]
+    const ranked = rank([{ list: src, w: 1 }, { list: [mk(9, 'E', 'Cinq')], w: 1 }], { exclude: [src[0]] }).map(x => x.t.title).sort()
+    return { stuck, lost, place, same, ranked, solo: smartShuffle(all.slice(0, 5)).length, alt: altVersion(src[3]) }
+  })
+  t.diagnostic('Place moyenne d’un titre entendu à l’instant : ' + r.place.toFixed(1) + ' sur 60')
+  assert.deepEqual([r.stuck, r.lost, r.same, r.solo, r.alt], [0, 0, 0, 5, false])
+  assert.ok(r.place > 38)
+  assert.deepEqual(r.ranked, ['Cinq', 'Live Forever'])
 })
 
 test('Mixage, flux sans autorisation CORS repris avec le lecteur natif', async t => {
@@ -2008,6 +2073,48 @@ test('Reprise Boum, un fichier local reprend après rechargement complet de la p
   await page.waitForFunction(() => p.playing.value && p.mode.value === 'file' && __boum.audio.currentTime > 3)
 })
 
+test('Passe-pubs, démarre même si YouTube refuse le script dans sa page', { skip: engine !== 'chromium' }, async t => {
+  const page = await setup(t)
+  const locked = embed.replace('<html>', `<html><meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">`)
+    .replace(`<script>${script}</script>`, '')
+  assert.ok(!locked.includes('passePubs'))
+  await page.route('https://www.youtube.com/embed/**', route => route.fulfill({ contentType: 'text/html', body: locked }))
+  await page.evaluate(() => { window.__boumAdHold = true })
+  await page.click('button')
+  await page.waitForFunction(() => active()?.id === 'video0')
+  const frame = page.frames().find(f => f.url().startsWith('https://www.youtube.com/embed/'))
+  assert.equal(await frame.evaluate(() => {
+    try { const s = document.createElement('script'); s.textContent = 'window.__page = 1'; document.body.append(s) } catch {}
+    return window.__page === 1
+  }), false)
+  // Comme un gestionnaire de scripts : exécution dans l'espace isolé de l'extension.
+  const cdp = await page.context().newCDPSession(frame).catch(() => page.context().newCDPSession(page))
+  const tree = (await cdp.send('Page.getFrameTree')).frameTree
+  const all = f => [f.frame, ...(f.childFrames || []).flatMap(all)]
+  const { id } = all(tree).find(f => f.url === frame.url())
+  const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: id, worldName: 'gestionnaire' })
+  const run = () => cdp.send('Runtime.evaluate', { expression: script, contextId: executionContextId })
+  assert.equal((await run()).exceptionDetails, undefined)
+  assert.equal(await frame.evaluate(() => document.documentElement.getAttribute('data-boum-pubs')), '1.14')
+  await run()
+  await page.waitForFunction(() => yt.ytExtVer.value === '1.14')
+  // Vrai média de 10 s : les valeurs simulées de la page sont invisibles depuis l'espace isolé.
+  const wav = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(preview)).arrayBuffer())))
+  const started = Date.now()
+  await frame.evaluate(async (bytes) => {
+    const real = document.createElement('video')
+    real.muted = real.playsInline = true
+    v.replaceWith(real)
+    window.real = real
+    real.src = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'audio/wav' }))
+    await real.play()
+    real.parentElement.classList.add('ad-showing')
+  }, wav)
+  await frame.waitForFunction(() => real.currentTime > 9, null, { timeout: 4000 })
+  t.diagnostic('Coupure de 10 s passée en ' + (Date.now() - started) + ' ms')
+  await page.waitForFunction(() => yt.ytAd.value)
+})
+
 test('Gain YouTube, +5 dB mesurés dans le cadre actif, crêtes contenues et retour au son original', async t => {
   const page = await setup(t)
   // Vrai graphe Web Audio rendu hors ligne. Seules la vidéo et sa source sont simulées.
@@ -2046,14 +2153,15 @@ test('Gain YouTube, +5 dB mesurés dans le cadre actif, crêtes contenues et ret
     window.compatible = true
     document.querySelector('video').dispatchEvent(new Event('playing'))
   })
-  await page.getByText('YouTube · +5 dB actif').waitFor()
+  await page.getByText('YouTube · mix actif · +5 dB').waitFor()
   const [db, peak] = await frame.evaluate(async () => {
     const pcm = (await offline.startRendering()).getChannelData(0)
     return [20 * Math.log10(pcm[11000] / 0.1), pcm[22000]]
   })
   t.diagnostic('Gain ' + db.toFixed(2) + ' dB, crête ' + peak.toFixed(3))
-  assert.ok(Math.abs(db - 5) < 0.05)
-  assert.ok(peak <= 0.891 && peak > 0.85)
+  // Profil Équilibré sur un signal continu : +1 dB de grave, -0,6 dB de réserve, +5 dB de gain.
+  assert.ok(Math.abs(db - 5.4) < 0.1)
+  assert.ok(peak <= 0.891 && peak > 0.7)
   assert.equal(await page.evaluate(() => localStorage.getItem('boum-mix')), '{"day":"test"}')
   await page.evaluate(() => yt.setEnergySaver(true))
   await page.waitForFunction(() => yt.ytGain.value === 0)
@@ -2093,9 +2201,14 @@ test('Gain sur ordinateur, vidéo locale réelle à volume nul et retour sans re
   })
   await page.getByRole('checkbox', { name: 'Gain supplémentaire' }).check()
   await page.getByRole('button', { name: '+5 dB' }).click()
-  await page.waitForFunction(() => yt.ytGain.value === 5, null, {timeout: 3500})
+  await page.waitForFunction(() => yt.ytGain.value === 5 && yt.ytEq.value, null, {timeout: 3500})
   await page.getByRole('button', {name: '+3 dB'}).click()
-  await page.waitForFunction(() => yt.ytGain.value === 0)
+  await page.waitForFunction(() => yt.ytGain.value === 3)
+  await page.getByRole('checkbox', { name: 'Gain supplémentaire' }).uncheck()
+  await page.waitForFunction(() => yt.ytGain.value === 0 && yt.ytEq.value)
+  await page.getByText('YouTube · mix actif', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Original' }).click()
+  await page.waitForFunction(() => !yt.ytEq.value)
   assert.deepEqual(await frame.evaluate(() => [v.volume, v.paused, v.muted]), [0, false, true])
   assert.deepEqual(await page.evaluate(() => events), ['video0'])
 })

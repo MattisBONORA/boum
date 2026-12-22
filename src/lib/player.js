@@ -3,7 +3,9 @@ import { offline, localIndex, getBlob, logPlay, upsertTrack, settings, tracks, s
 import { prepareMix, restMix, checkMix, profile, mixActive } from './equalizer.js'
 import { makeTone } from './audio-check.js'
 import { db } from './db.js'
-import { keyOf, shuffleArr, debounce, isIOS, isHandheld } from './util.js'
+import { keyOf, debounce, isIOS, isHandheld } from './util.js'
+import { moreLike, smartShuffle, separate } from './smart.js'
+import { noteSkip } from './taste.js'
 import * as deezer from './sources/deezer.js'
 import * as audius from './sources/audius.js'
 import * as jamendo from './sources/jamendo.js'
@@ -443,7 +445,9 @@ export function usePhoneAudio() {
 }
 
 function playAudio(url, start = 0, plain = false) {
-  selectPlayer(!plain && mode.value !== 'preview' && useMix() ? mixed : original)
+  // Un extrait démarre sans geste : sur téléphone, garder la balise déjà déverrouillée.
+  const locked = mode.value === 'preview' && isHandheld() && audio !== mixed
+  selectPlayer(!plain && !locked && useMix() ? mixed : original)
   audio.muted = false
   const attempt = ++audioAttempt
   const token = loadToken
@@ -870,8 +874,7 @@ export function playList(list, start = 0, opts = {}) {
   let i = start
   if (opts.shuffle) {
     const first = l[start] && !opts.random ? l[start] : null
-    l = shuffleArr(l)
-    if (first) { l = [first, ...l.filter((x) => x !== first)] }
+    l = first ? [first, ...smartShuffle(l.filter((x) => x !== first), { before: first, session: heardNow.value })] : smartShuffle(l, { session: heardNow.value })
     i = 0
     shuffleOn.value = true
     origOrder = list.slice()
@@ -1010,6 +1013,8 @@ export async function next(auto = false) {
     if (repeat.value !== 'off') { repeatCurrent(); return }
     rewindPaused(); return
   }
+  // Passé dans les premières secondes : Boum le retient pour ses prochaines propositions.
+  if (!auto && !deferId && playing.value && !loading.value && listened > 1 && listened < 20 && dur.value > 60) noteSkip(current.value, suggested.has(current.value?.id))
   const pendingIndex = deferId && !auto ? queue.value.indexOf(deferId.t) : -1
   const [followingIndex] = following(1, pendingIndex > qi.value ? pendingIndex : qi.value)
   if (followingIndex != null) { startTrack(followingIndex, auto); return }
@@ -1127,7 +1132,7 @@ export function toggleShuffle() {
   if (!cur) { shuffleOn.value = !shuffleOn.value; return }
   if (!shuffleOn.value) {
     origOrder = queue.value.slice()
-    const rest = shuffleArr(queue.value.filter((_, i) => i !== qi.value))
+    const rest = smartShuffle(queue.value.filter((_, i) => i !== qi.value), { before: cur, session: heardNow.value })
     queue.value = [cur, ...rest]
     qi.value = 0
     shuffleOn.value = true
@@ -1143,22 +1148,28 @@ export function cycleRepeat() {
   repeat.value = repeat.value === 'off' ? 'all' : repeat.value === 'all' ? 'one' : 'off'
 }
 
+// Titres ajoutés par la lecture automatique (pour savoir si un titre passé avait été choisi par Boum).
+const suggested = new Set()
 async function similarTo(t) {
+  const list = await findSimilar(t)
+  for (const x of list) suggested.add(x.id)
+  return list
+}
+async function findSimilar(t) {
   try {
-    if (t.src === 'deezer' && t.artistId) {
-      const r = await deezer.radioFor(t.artistId)
-      const ids = new Set(queue.value.map((x) => x.id))
-      return r.filter((x) => !ids.has(x.id)).slice(0, 20)
+    if (!['audius', 'jamendo'].includes(t.src)) {
+      const context = heardNow.value.slice(-8).map((x) => x.t).filter((x) => x.id !== t.id)
+      return await moreLike(t, { queue: queue.value, context })
     }
     if (t.src === 'audius') {
       const r = await audius.trending(t.genre)
       const ids = new Set(queue.value.map((x) => x.id))
-      return r.filter((x) => !ids.has(x.id)).slice(0, 20)
+      return separate(r.filter((x) => !ids.has(x.id)).slice(0, 20), t)
     }
     if (t.src === 'jamendo' && jamendo.jamendoKey()) {
       const r = await jamendo.similar(t.id).catch(() => jamendo.popular())
       const ids = new Set(queue.value.map((x) => x.id))
-      return r.filter((x) => !ids.has(x.id)).slice(0, 20)
+      return separate(r.filter((x) => !ids.has(x.id)).slice(0, 20), t)
     }
   } catch {}
   return []

@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.13
+// Boum · passe-pubs 1.14
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.13'
+  const VER = '1.14'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -180,26 +180,68 @@
   // Le lecteur intégré limite son volume à 100 %. Travailler dans son
   // document, uniquement sur une source de même origine déjà en lecture.
   // Une source distante sans CORS deviendrait muette une fois connectée.
-  let context, curve, gainRequest, requestedDb = 0
+  // Mixage demandé par Boum : gain (0, 3 ou 5 dB) et profil (quatre corrections en dB).
+  // Mêmes filtres que src/lib/equalizer.js, pour un son identique dans tous les lecteurs.
+  let context, curve, gainRequest, mix = null
   const graphs = new WeakMap()
+  const BANDS = [['lowshelf', 96], ['peaking', 290, 0.85], ['peaking', 2350, 0.8], ['highshelf', 7800]]
+  const HEAD = 4 // réserve avant la courbe finale, qui n'accepte que des valeurs de -1 à 1
   function gainCurve() {
     if (curve) return curve
-    curve = new Float32Array(8193)
-    const scale = 10 ** (5 / 20)
+    curve = new Float32Array(16385)
     for (let i = 0; i < curve.length; i++) {
-      const x = (i / 4096 - 1) * scale
-      // Zone linéaire à +5 dB, puis transition douce vers un plafond de -1 dBFS.
+      const x = (i / 8192 - 1) * HEAD
+      // Zone fidèle, puis transition douce vers un plafond de -1 dBFS.
       const level = Math.abs(x)
-      curve[i] = level <= 0.7 ? x : Math.sign(x) * (0.7 + 0.19 * Math.tanh((level - 0.7) / 0.19))
+      curve[i] = level <= 0.8 ? x : Math.sign(x) * (0.8 + 0.09 * Math.tanh((level - 0.8) / 0.09))
     }
     return curve
   }
+  function readMix(d) {
+    const clamp = (x, a, b) => Math.max(a, Math.min(b, Number.isFinite(x) ? x : 0))
+    const db = d.db === 5 || d.db === 3 ? d.db : 0
+    const eq = Array.isArray(d.eq) && d.eq.length === BANDS.length ? d.eq.map((x) => clamp(x, -6, 6)) : null
+    return db || eq ? { db, eq, trim: eq ? clamp(d.trim, -6, 0) : 0 } : null
+  }
+  function buildGraph(video) {
+    const dry = context.createGain()
+    const wet = context.createGain()
+    wet.gain.value = 0
+    const filters = BANDS.map(([type, hz, q]) => {
+      const f = context.createBiquadFilter()
+      f.type = type
+      f.frequency.value = Math.min(hz, context.sampleRate * 0.45)
+      if (q) f.Q.value = q
+      f.gain.value = 0
+      return f
+    })
+    const level = context.createGain()
+    // Le compresseur retient les crêtes ; il ajoute lui-même du volume, qu'on retire juste après.
+    const limiter = context.createDynamicsCompressor()
+    limiter.threshold.value = -4
+    limiter.knee.value = 3
+    limiter.ratio.value = 14
+    limiter.attack.value = 0.002
+    limiter.release.value = 0.12
+    const undo = context.createGain()
+    undo.gain.value = MAKEUP / HEAD
+    const shape = context.createWaveShaper()
+    shape.curve = gainCurve()
+    dry.connect(context.destination)
+    filters.reduce((a, b) => a.connect(b)).connect(level).connect(limiter).connect(undo).connect(shape).connect(wet).connect(context.destination)
+    // Dernière étape seulement, car cette liaison est irréversible.
+    const source = context.createMediaElementSource(video)
+    source.connect(dry)
+    source.connect(filters[0])
+    return { dry, wet, filters, level }
+  }
+  const MAKEUP = 0.823 // mesuré : ce compresseur ajoute 1,69 dB
   function applyGain() {
     const video = watched
     let graph = graphs.get(video)
     let on = false
     try {
-      const allowed = requestedDb === 5 && video && video.isConnected && !video.paused &&
+      const allowed = mix && video && video.isConnected && !video.paused &&
         !inAd && !inAdNow(playerEl()) && !video.mediaKeys && video.currentSrc &&
         new URL(video.currentSrc).origin === location.origin && window.AudioContext
       if (allowed && !context) {
@@ -207,21 +249,14 @@
         context.onstatechange = applyGain
       }
       if (allowed && context.state === 'running') {
-        if (!graph) {
-          const dry = context.createGain()
-          const wet = context.createGain()
-          wet.gain.value = 0
-          const shape = context.createWaveShaper()
-          shape.curve = gainCurve()
-          dry.connect(context.destination)
-          shape.connect(wet).connect(context.destination)
-          // Dernière étape seulement, car cette liaison est irréversible.
-          const source = context.createMediaElementSource(video)
-          source.connect(dry)
-          source.connect(shape)
-          graph = { dry, wet }
+        const fresh = !graph
+        if (fresh) {
+          graph = buildGraph(video)
           graphs.set(video, graph)
         }
+        const set = (param, value) => fresh ? (param.value = value) : param.setTargetAtTime(value, context.currentTime, 0.018)
+        graph.filters.forEach((f, i) => set(f.gain, mix.eq ? mix.eq[i] : 0))
+        set(graph.level.gain, 10 ** ((mix.trim + mix.db) / 20))
         on = true
       }
     } catch { on = false }
@@ -229,10 +264,10 @@
       graph.dry.gain.setTargetAtTime(on ? 0 : 1, context.currentTime, 0.015)
       graph.wet.gain.setTargetAtTime(on ? 1 : 0, context.currentTime, 0.015)
     }
-    if (gainRequest != null) say('gain', { db: on ? 5 : 0, request: gainRequest })
+    if (gainRequest != null) say('gain', { db: on ? mix.db : 0, eq: on && !!mix.eq, request: gainRequest })
   }
   function resumeGain() {
-    if ((requestedDb || graphs.has(watched)) && context && ['suspended', 'interrupted'].includes(context.state)) {
+    if ((mix || graphs.has(watched)) && context && ['suspended', 'interrupted'].includes(context.state)) {
       context.resume().catch(() => {})
     }
   }
@@ -245,7 +280,7 @@
     if (e.origin !== boum || e.source !== window.parent || !d || typeof d !== 'object' || d.source !== 'boum') return
     if (d.type === 'gain' && Number.isSafeInteger(d.request)) {
       gainRequest = d.request
-      requestedDb = d.db === 5 ? 5 : 0
+      mix = readMix(d)
       applyGain()
       resumeGain()
     } else if (d.type === 'cfg' && d.cfg && typeof d.cfg === 'object') {
@@ -368,7 +403,7 @@
     if (watched === v) return
     normalSpeed(watched)
     watched = v
-    if (requestedDb || graphs.has(v)) applyGain()
+    if (mix || graphs.has(v)) applyGain()
     hideMini()
     reportMini()
     updateSoundButton()
@@ -386,7 +421,7 @@
         // Nouvelle source sans pub = le morceau : vitesse normale tout de suite.
         if (v === watched && !inAdNow(playerEl())) normalSpeed(v)
         if (v === watched && (n === 'loadedmetadata' || n === 'playing')) offerAudio()
-        if (v === watched && (requestedDb || graphs.has(v)) && ['playing', 'pause', 'emptied', 'loadedmetadata'].includes(n)) {
+        if (v === watched && (mix || graphs.has(v)) && ['playing', 'pause', 'emptied', 'loadedmetadata'].includes(n)) {
           applyGain()
           if (n === 'playing') resumeGain()
         }
@@ -416,7 +451,7 @@
     }
     if (!inAd) {
       inAd = true
-      requestedDb = 0
+      mix = null
       if (context) applyGain()
       hideMini()
       adStart = now

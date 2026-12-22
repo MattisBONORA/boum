@@ -144,6 +144,16 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 .sheet-close { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); }
 .sheet-title { font: 700 20px/1.25 var(--font-d); margin: 0 36px 14px 0; }
 .sheet-text { margin: -6px 0 16px; font-size: 15px; line-height: 1.45; }
+/* Réglages du morceau */
+.ts-tabs { display: flex; margin-bottom: 14px; }
+.ts-tabs button { flex: 1; height: 34px; }
+.sheet-text.ts-text { margin-top: 0; }
+.sheet .set-group.mix { margin: 0; }
+.sheet .mix :is(.mix-hero, .set-card, .mix-need) { background-color: rgba(255, 255, 255, .055); }
+.ts-ads { display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 14px; padding: 10px 4px 0; font-size: 13px; color: var(--text-2); text-align: left; }
+.ts-ads span { flex: 1; }
+.ts-ads i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #ff9f0a; }
+.ts-ads i.on { background: #30d158; }
 .sheet-actions { display: flex; gap: 10px; margin-top: 18px; }
 .sheet-actions .btn { flex: 1; }
 .sheet-form { display: flex; gap: 8px; margin-bottom: 10px; }

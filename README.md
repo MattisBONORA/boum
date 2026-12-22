@@ -30,7 +30,7 @@ npm run build    # génère dist/ (site statique)
 
 ## Écouter sur téléphone
 
-Ouvre [Boum test](https://mattisbonora.github.io/boum/test/) dans ton navigateur. Dans **Réglages → Lecture → Passe-pubs mobile → Guide**, ouvre le [script 1.13](https://mattisbonora.github.io/boum/test/boum.user.js). Si tu as déjà le script, remplace l’ancienne version puis recharge Boum.
+Ouvre [Boum test](https://mattisbonora.github.io/boum/test/) dans ton navigateur. Dans **Réglages → Lecture → Passe-pubs mobile → Guide**, ouvre le [script 1.14](https://mattisbonora.github.io/boum/test/boum.user.js). Si tu as déjà le script, remplace l’ancienne version puis recharge Boum.
 
 - Sur iPhone ou iPad, active [Userscripts](https://apps.apple.com/app/id1463298887) dans Safari. Ouvre le script puis confirme son installation dans le menu Userscripts. Si Safari télécharge le fichier, place-le dans le dossier indiqué par Userscripts.
 - Sur Android, installe [Tampermonkey pour Firefox](https://addons.mozilla.org/android/addon/tampermonkey/) puis ouvre le script dans Firefox. Chrome Android ne charge pas l’extension de bureau.
@@ -40,7 +40,7 @@ Boum utilise en priorité les fichiers de l’appareil et les versions audio que
 
 **En cas d’erreur.** Les crédits servent à rechercher une vidéo. Si le lecteur refuse une vidéo du catalogue, Boum essaie une autre version déjà connue, puis peut demander une recherche si aucune alternative n’est enregistrée. Un choix manuel reste prioritaire. Les erreurs de lecture et les extraits expirés ne doivent pas faire défiler la file. Le dernier problème est indiqué dans Réglages → Lecture sur mobile.
 
-**Mixage et volume.** Dans **Réglages → Mixage audio**, choisis Original, Équilibré, Techno ou Voix, puis active « Gain supplémentaire » si un titre est trop faible. +3 dB s’applique aux fichiers et aux flux audio compatibles. +5 dB fonctionne aussi pour les vidéos YouTube, avec l’extension ou le script 1.13 et si le navigateur le permet. Dans ce lecteur, seul le gain est appliqué, pas le profil. Un limiteur contient les crêtes.
+**Mixage et volume.** Dans le grand lecteur (bouton **Réglages** en haut à droite sur ordinateur, icône de curseurs en bas sur téléphone) ou dans **Réglages → Mixage audio**, choisis Original, Équilibré, Techno ou Voix, puis active « Gain supplémentaire » si un titre est trop faible. Le profil et le gain s’appliquent aux fichiers, à Audius, Jamendo, Internet Archive et aux extraits. Pour les vidéos YouTube, il faut l’extension ou le script 1.14 et un navigateur compatible. Sur téléphone, « Mixage des vidéos YouTube » est coupé au départ, car le son d’origine résiste mieux à l’écran verrouillé. SoundCloud garde son son d’origine. Un limiteur contient les crêtes.
 
 **Données et batterie.** Sur téléphone, un seul lecteur secondaire prépare le titre suivant. Quand tu choisis un autre titre, il devient prioritaire. La préparation vidéo automatique s’interrompt en pause ou quand tu quittes l’écran. Elle ne démarre pas si le navigateur signale une connexion 2G ou le mode économie de données. Boum peut aussi préparer un fichier local pour le lire dès la fin du morceau en cours.
 

@@ -242,6 +242,7 @@
   box-shadow: 0 6px 24px rgba(0,0,0,.32);
 }
 .np-top .np-background { position: absolute; right: 12px; color: white; }
+.np-top .np-settings { position: absolute; right: 0; top: 12px; color: white; }
 
 /* Titre suivant prêt (sa pub est passée) : pastille verte */
 .icon-btn.ready-next { position: relative; }
