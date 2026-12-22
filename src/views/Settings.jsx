@@ -9,7 +9,7 @@ import { settings, setSetting, exportBackup, importBackup, offline, libraryTrack
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
 import { downloadFile, isIOS, isHandheld, isStandalone, plural } from '../lib/util.js'
-import { energySaver, setEnergySaver, ytKey, ytExtVer, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastWarmMs, lastAdMs } from '../lib/youtube.js'
+import { energySaver, setEnergySaver, ytKey, ytExtVer, reloadExtension, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastWarmMs, lastAdMs } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
 import { href } from '../lib/router.js'
@@ -157,6 +157,7 @@ export function ExtRow() {
   }, [energySaver.value])
   const [open, setOpen] = useState(false)
   const on = !!ytExtVer.value
+  const old = on && ytExtVer.value.localeCompare(scriptVersion, 'en', { numeric: true }) < 0
   const delay = lastStart.value
   const seconds = (ms) => ms < 100 ? 'moins de 0,1 s' : (ms / 1000).toFixed(1).replace('.', ',') + ' s'
   const edge = /Edg\//.test(navigator.userAgent)
@@ -217,10 +218,22 @@ export function ExtRow() {
   }
   return (
     <>
-      <Row icon="puzzle-piece" color="#30d158" title="Extension passe-pubs" hint={on ? 'Détectée pendant cette session. Elle tente d’avancer les pubs YouTube.' : 'Sur ordinateur (Chrome ou Edge), elle passe les pubs YouTube toute seule. Les titres démarrent beaucoup plus vite.'}>
-        {on ? <span class="dim2" style={{ fontSize: 13 }}>{'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '')}</span>
+      <Row icon="puzzle-piece" color={old ? '#ff9f0a' : '#30d158'} title="Extension passe-pubs" hint={old ? `Chrome utilise encore la version ${ytExtVer.value}. La ${scriptVersion} est disponible.` : on ? 'Détectée pendant cette session. Elle tente d’avancer les pubs YouTube.' : 'Sur ordinateur (Chrome ou Edge), elle passe les pubs YouTube toute seule. Les titres démarrent beaucoup plus vite.'}>
+        {old ? <button class="btn btn-tinted btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Mettre à jour'}</button>
+          : on ? <span class="dim2" style={{ fontSize: 13 }}>{'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '')}</span>
           : <button class="btn btn-tinted btn-sm" onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Activer'}</button>}
       </Row>
+      {old && open && (
+        <div class="set-text ext-steps">
+          <ol>
+            <li><a class="btn btn-tinted btn-sm" href={import.meta.env.BASE_URL + 'boum-extension.zip'} download>Télécharger la {scriptVersion}</a></li>
+            <li>Ouvre le fichier et copie ce qu’il y a dans <b>boum-extension</b>.</li>
+            <li>Colle-le dans le dossier <b>que Chrome utilise déjà</b>, en remplaçant les fichiers. Si tu l’extrais ailleurs, par exemple dans « boum-extension (1) », Chrome garde l’ancienne version.</li>
+            <li><button class="btn btn-tinted btn-sm" onClick={() => { reloadExtension(); setTimeout(() => location.reload(), 2000) }}>Recharger l’extension</button></li>
+          </ol>
+          <div class="dim2">Tu ne sais plus où est ce dossier ? Va à l’adresse <b>{page}</b> <button class="link" onClick={copy}>copier</button>, puis ouvre « Détails » sous Boum : le chemin est indiqué.</div>
+        </div>
+      )}
       {!on && open && (
         <div class="set-text ext-steps">
           <ol>

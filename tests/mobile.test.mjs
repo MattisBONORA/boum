@@ -898,6 +898,74 @@ test('Survol dans un album, une seule recherche pour un titre inconnu et aucune 
   assert.deepEqual(await page.evaluate(() => [events, yt.ytQuota.value.s]), [['Chanson1234'], 1])
 })
 
+test('Recherche YouTube vide, une seule autre formulation avant de renoncer', async (t) => {
+  const page = await setup(t)
+  const queries = []
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const url = new URL(route.request().url())
+    const search = url.pathname.endsWith('/search')
+    const q = url.searchParams.get('q')
+    if (search) queries.push(q)
+    return route.fulfill({ json: { items: search && (/^Boum /.test(q) || /Introuvable/.test(q)) ? [] : [{
+      id: search ? { videoId: 'Chanson1234' } : 'Chanson1234',
+      snippet: { title: 'L’amour', channelTitle: 'Boum - Topic', liveBroadcastContent: 'none' },
+      status: { embeddable: true }, contentDetails: { duration: 'PT3M20S' }
+    }] } })
+  })
+  const found = await page.evaluate(async () => {
+    const t = { src: 'deezer', artist: 'Boum', duration: 200 }
+    return [await yt.findVideo({ ...t, id: 'dz:91', title: 'L’amour' }), await yt.findVideo({ ...t, id: 'dz:92', title: 'Introuvable' })]
+  })
+  assert.deepEqual(found, ['Chanson1234', null])
+  assert.deepEqual(queries, ['Boum L’amour', 'L’amour - Boum audio', 'Boum Introuvable', 'Introuvable - Boum audio'])
+})
+
+test('Après une pub coupée, le morceau retenu par YouTube est gardé au lieu d’être rechargé', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const data = YT.Player.prototype.getVideoData, time = YT.Player.prototype.getCurrentTime
+    window.hold = true
+    YT.Player.prototype.getVideoData = function () { return hold && this.id === 'video1' ? { video_id: 'pub' } : data.call(this) }
+    YT.Player.prototype.getCurrentTime = function () { return hold && this.id === 'video1' ? 3 : time.call(this) }
+    p.playList(list)
+  })
+  await page.waitForFunction(() => yt.warmState('video1') === 'loading')
+  await page.waitForTimeout(600)
+  const state = await page.evaluate(() => {
+    const sl = __boumYt.slots.find(s => s.warm?.id === 'video1')
+    sl.extAd = false
+    sl.extEndAt = Date.now()
+    sl.warm.hadAd = true
+    sl.warm.lastMove = Date.now() - 9000
+    const attente = yt.canPromote('video1')
+    sl.extEndAt = Date.now() - 25000
+    sl.warm.since = Date.now() - 30000
+    const vieux = yt.canPromote('video1')
+    sl.extEndAt = Date.now()
+    return [attente, vieux]
+  })
+  assert.deepEqual(state, [true, false])
+  await page.evaluate(() => p.next())
+  await page.waitForTimeout(500)
+  await page.evaluate(() => { hold = false })
+  await page.waitForFunction(() => p.playing.value && p.qi.value === 1 && yt.ytContent.value)
+  assert.equal(await page.evaluate(() => events.filter(x => x === 'video1').length), 1)
+})
+
+test('Écouter écran verrouillé, fichiers et musique libre sans jamais de titre YouTube', async (t) => {
+  const page = await setup(t)
+  const got = await page.evaluate(async () => {
+    const lock = await import('/src/lib/lockscreen.js')
+    const free = (i) => ({ id: 'au:libre' + i, src: 'audius', artist: 'Libre ' + i, title: 'Son ' + i, duration: 200 })
+    store.addToLibrary([list[0], list[1], free(1)])
+    lock.freeTracks.value = [free(1), free(2), free(3)]
+    const mine = lock.lockedTracks().map(x => x.id)
+    const ok = lock.playLocked()
+    return { mine, ok, file: p.queue.value.map(x => x.id).sort(), seul: p.audioOnly.value, videos: events.length }
+  })
+  assert.deepEqual(got, { mine: ['au:libre1'], ok: true, file: ['au:libre1', 'au:libre2', 'au:libre3'], seul: true, videos: 0 })
+})
+
 test('Mix du jour compact sur l’accueil, liste complète au clic sur son nom', async (t) => {
   const page = await setup(t)
   await page.evaluate(async () => {

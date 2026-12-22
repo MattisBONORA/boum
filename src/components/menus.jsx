@@ -16,6 +16,7 @@ import { canDownload, download, removeDownload } from '../lib/downloads.js'
 import { family, isFamilyMember, people, sendTrack, myUid } from '../lib/sync.js'
 import { search as searchAudio } from '../lib/sources/audius.js'
 import { directAudio } from '../lib/mobile-audio.js'
+import { lockedTracks, freeTracks, loadFree, playLocked } from '../lib/lockscreen.js'
 import { backgroundAudio, setBackgroundAudio, videoOf, usePhoneAudio, audioOnly, toggleAudioOnly, hasDirectAudio, handoff, audioMatch, selectAudioMatch, localId, pos, mode, curVideo } from '../lib/player.js'
 import { slim, getBlob } from '../lib/store.js'
 import { platformLinks, parseLink } from '../lib/sources/links.js'
@@ -225,6 +226,19 @@ function TrackSettings({ tab = 'mix' }) {
   </>
 }
 
+// Une file qui continue écran verrouillé : fichiers et musique libre, jamais de vidéo.
+function LockedListening() {
+  useEffect(() => { loadFree() }, [])
+  const mine = lockedTracks().length
+  const free = freeTracks.value.length
+  return <>
+    <button class="openin-btn locked-btn" disabled={!mine && !free} onClick={() => { if (playLocked()) { closeSheet(); toast('Tu peux verrouiller ton écran', { icon: 'lock' }) } }}>
+      <Icon name="lock" size={20} /><span>Écouter écran verrouillé</span>
+    </button>
+    <p class="dim small">{mine ? `Tes ${mine} titre${mine > 1 ? 's' : ''} en fichier ou en musique libre${mine < 25 ? ', puis des titres libres d’Audius' : ''}.` : 'Des titres libres d’Audius, car tu n’as pas encore de fichier ici.'} Pour y retrouver tes chansons, importe tes MP3 dans <a class="link" href={href('library')} onClick={() => { closeSheet(); nowOpen.value = false }}>Bibliothèque</a> : Boum les reconnaît et les lit à la place de YouTube.</p>
+  </>
+}
+
 function Background({ embedded }) {
   const t = current.value
   const [results, setResults] = useState(null)
@@ -258,6 +272,7 @@ function Background({ embedded }) {
       : direct ? 'Le lecteur audio du téléphone est actif. Tu peux changer d’app ou verrouiller ton écran. Audio seul saute les titres sans piste audio disponible.'
       : 'Le téléphone peut interrompre ce lecteur au verrouillage. Tu peux associer un fichier ou chercher le titre sur Audius.'}</p>
     <div class="openin">
+      {isHandheld() && <LockedListening />}
       {isHandheld() && <button class="openin-btn" aria-pressed={backgroundAudio.value} onClick={() => setBackgroundAudio(!backgroundAudio.value)}>
         <Icon name={backgroundAudio.value ? 'check-circle-fill' : 'speaker-high'} size={20} />
         <span>Priorité à l’arrière-plan · {backgroundAudio.value ? 'activée' : 'désactivée'}</span>

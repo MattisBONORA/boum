@@ -19,6 +19,10 @@ function clearPip() {
   clearTimeout(pipTimer)
   pipPrompt.value = pipAvailable.value = pipActive.value = false
 }
+// Ordinateur : relit les fichiers de l'extension après une mise à jour de son dossier.
+export function reloadExtension() {
+  for (const sl of slots) if (sl.extOrigin) sl.frame?.querySelector('iframe')?.contentWindow?.postMessage({ source: 'boum', type: 'reload-ext' }, sl.extOrigin)
+}
 export function showMiniPlayerButton() {
   const sl = A()
   if (!mobile || !sl.extOrigin || !pipAvailable.value || !ytContent.value || ytAd.value) return
@@ -722,9 +726,15 @@ export function warmAdFailed(id) {
   return w?.state === 'failed' && w.hadAd
 }
 
+// Une fois la pub coupée par le script, YouTube retient le morceau, souvent 3 à 5 s et parfois plus
+// de 10 s. Le lecteur est immobile mais pas bloqué : le recharger ferait repartir une série de pubs.
+const HOLD_MAX = 20000
+const held = (sl) => !!sl?.warm && !sl.extAd && sl.extEndAt >= sl.warm.since && Date.now() - sl.extEndAt < HOLD_MAX
+
 function warmStalled(id) {
-  const w = warmOf(id)?.warm
-  return !!w && w.state === 'loading' && Date.now() - w.lastMove > (w.hadAd ? 5000 : 1600)
+  const sl = warmOf(id)
+  const w = sl?.warm
+  return !!w && w.state === 'loading' && !held(sl) && Date.now() - w.lastMove > (w.hadAd ? 5000 : 1600)
 }
 
 export function canPromote(id) {
@@ -840,7 +850,7 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
   const read = () => {
     if (!alive()) return
     const now = Date.now()
-    if (now - w.since > WARM_MAX || now - w.lastMove > (w.hadAd ? 12000 : 4500)) { failWarm(sl, w); return }
+    if (now - w.since > WARM_MAX || (!held(sl) && now - w.lastMove > (w.hadAd ? 12000 : 4500))) { failWarm(sl, w); return }
     let x
     try { x = sample(p, id, dur, w.prev) } catch { schedule(400); return }
     const changed = w.prev?.vid !== x.vid
@@ -1337,7 +1347,13 @@ const usable = (c) => !c.fake && !c.blocked && c.titleOk
 // Les vidéos candidates pour un titre, de la meilleure à la moins bonne (recherche : 100 unités).
 export async function searchVideos(t, fast = false) {
   if (!ytKey()) throw new Error('Ajoute ta clé YouTube dans Réglages')
-  const q = `${String(t.artist || '').split(',')[0]} ${t.title}`
+  const artist = String(t.artist || '').split(',')[0]
+  // YouTube répond parfois « aucun résultat » à « artiste titre » alors que la vidéo existe
+  // (vu le 23/12/2026). Une seule autre formulation, uniquement dans ce cas.
+  const list = await searchWith(t, `${artist} ${t.title}`, fast)
+  return list.length || searchesOut() ? list : searchWith(t, `${t.title} - ${artist} audio`, fast)
+}
+async function searchWith(t, q, fast) {
   const params = { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' }
   if (mobile) params.fields = 'items(id/videoId,snippet(title,channelTitle,liveBroadcastContent))'
   const r = await api('search', params)

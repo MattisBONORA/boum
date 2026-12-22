@@ -83,6 +83,11 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - iOS ne lance pas les extensions de Safari dans une app web ouverte en plein écran depuis l'écran d'accueil. Aucun code de la page ne peut le contourner.
 - Test 2 retire donc le mode plein écran sur iPhone (`index.html`) pour que l'icône ouvre Safari. Depuis iOS 26, il faut aussi désactiver « Ouvrir comme app web » à l'ajout. `src/components/safari.jsx` guide l'utilisateur.
 
+## Après une pub coupée
+- Le script coupe la pub en 0,3 à 1,2 s, mais YouTube retient ensuite le morceau, le plus souvent 3 à 5 s et parfois plus de 10 s (mesuré le 23/12/2026). **Ne jamais recharger la vidéo pendant cette attente** : une nouvelle série de pubs repart (`held` dans `youtube.js`). Le seul moyen de ne pas attendre est de préparer le titre à l'avance.
+- Une recherche « artiste titre » sans aucun résultat est refaite une fois avec « titre - artiste audio ».
+- `src/lib/lockscreen.js` : « Écouter écran verrouillé », uniquement des fichiers et de la musique libre.
+
 ## Règles non négociables
 - **Une seule clé YouTube Data API.** Pas de rotation de plusieurs clés pour contourner le quota.
 - Ne jamais écrire de clé, de mot de passe ou de jeton dans le code ou dans un commit au-delà de ce qui existe déjà dans `src/config.js`.
