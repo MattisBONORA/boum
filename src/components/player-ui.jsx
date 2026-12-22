@@ -479,7 +479,7 @@ function QueueHistory() {
     <div class="queue-history">
       <div class="queue-head"><span>Historique</span></div>
       {out.map((t) => (
-        <div class="qrow qprev" {...hoverProps(t)} onClick={() => playNow(t)} onContextMenu={(e) => openTrackMenu(e, t)}>
+        <div class="qrow qprev" {...hoverProps(t, 250)} onClick={() => playNow(t)} onContextMenu={(e) => openTrackMenu(e, t)}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
           <QueuePrep track={t} />
@@ -530,7 +530,7 @@ function Queue() {
       <div class="queue-head"><span>À suivre</span>{list.length > 0 && <button class="btn-plain btn btn-sm" onClick={clearUpNext}>Effacer</button>}</div>
       {!list.length && <p class="dim queue-empty">{settings.value.autoplay && !audioOnly.value ? 'La lecture automatique enchaînera avec des titres similaires.' : 'Rien à suivre.'}</p>}
       {list.map((t, i) => (
-        <div class={(audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow") + dg.cls(i)} style={dg.style(i)} {...hoverProps(t)} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
+        <div class={(audioOnly.value && !hasDirectAudio(t) ? "qrow dim2" : "qrow") + dg.cls(i)} style={dg.style(i)} {...hoverProps(t, 250)} onClick={() => jumpTo(base + i)} onContextMenu={(e) => openTrackMenu(e, t, { queue: true, index: base + i })}>
           <Artwork src={t.artwork} size={40} />
           <div class="trow-main"><div class="ellipsis">{excerptOnly(t) && <span class="x30">30 s</span>}{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
           <QueuePrep track={t} />

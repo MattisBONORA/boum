@@ -8,7 +8,7 @@ export const profiles = {
   techno: { name: 'Techno', hint: 'Kick et sous-grave renforcés, bas médiums allégés.', db: [3.4, -1.4, 0.6, 0.3], trim: -1.4 },
   vocal: { name: 'Voix', hint: 'Rap et chant plus présents, sans pousser les sifflantes.', db: [0.3, -1.1, 2, -0.5], trim: -0.7 }
 }
-const bands = [['lowshelf', 96], ['peaking', 290, 0.85], ['peaking', 2350, 0.8], ['highshelf', 7800]]
+export const bands = [['lowshelf', 96], ['peaking', 290, 0.85], ['peaking', 2350, 0.8], ['highshelf', 7800]]
 export const profile = signal('balanced')
 export const boost = signal(false)
 export const boostDb = signal(3)

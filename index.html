@@ -3,18 +3,19 @@
 <head>
   <meta charset="utf-8">
   <script>
-    // Version test (/boum/test/) : ses données locales restent à part de celles du Boum normal.
+    // Versions test (/boum/test/ et /boum/test2/) : leurs données locales restent à part de celles du Boum normal.
     // La connexion (Firebase) reste partagée : pas besoin de se reconnecter.
     (function () {
-      if (!/\/test\//.test(location.pathname)) return
-      var P = 'test:', S = Storage.prototype, g = S.getItem, st = S.setItem, r = S.removeItem
+      var v = /\/(test2?)\//.exec(location.pathname)
+      if (!v) return
+      var P = v[1] + ':', S = Storage.prototype, g = S.getItem, st = S.setItem, r = S.removeItem
       var k = function (x) { x = String(x); return x.indexOf('boum') === 0 ? P + x : x }
       S.getItem = function (x) { return g.call(this, k(x)) }
       S.setItem = function (x, v) { return st.call(this, k(x), v) }
       S.removeItem = function (x) { return r.call(this, k(x)) }
       var o = IDBFactory.prototype.open
-      IDBFactory.prototype.open = function (n) { var a = [].slice.call(arguments); if (String(n).indexOf('boum') === 0) a[0] = 'test-' + n; return o.apply(this, a) }
-      document.title = 'Boum test'
+      IDBFactory.prototype.open = function (n) { var a = [].slice.call(arguments); if (String(n).indexOf('boum') === 0) a[0] = v[1] + '-' + n; return o.apply(this, a) }
+      document.title = v[1] === 'test2' ? 'Boum test 2' : 'Boum test'
     })()
   </script>
   <meta name="referrer" content="strict-origin-when-cross-origin">

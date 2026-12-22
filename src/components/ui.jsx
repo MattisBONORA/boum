@@ -4,6 +4,7 @@ import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime, isHandheld } from '../lib/util.js'
 import { current, playing, playNow, excerptOnly, hoverPrep, prepState } from '../lib/player.js'
+import { knownVideo } from '../lib/youtube.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
 import { toast } from './toast.js'
@@ -162,9 +163,10 @@ export function useLongPress(cb, ms = 480) {
 
 // Une seconde sur la même ligne, y compris dans la file. Le curseur et
 // la pastille orange partagent le même état, sans minuterie de surveillance.
-let ring, target, delay, hide, stopWatching
+let ring, target, delay, early, hide, stopWatching
 function stopHover() {
   clearTimeout(delay)
+  clearTimeout(early)
   clearTimeout(hide)
   stopWatching?.()
   target = stopWatching = null
@@ -176,16 +178,26 @@ function moveRing(e) {
   ring.style.left = e.clientX + 'px'
   ring.style.top = e.clientY + 'px'
 }
-function startHover(e, t) {
+// prepMs : quand commencer à préparer. L'anneau, lui, n'apparaît qu'au bout de 1 s.
+// Avant 1 s, seuls les titres dont la vidéo est déjà connue sont préparés : traverser la file
+// à la souris ne doit pas lancer de recherches YouTube (quota).
+function startHover(e, t, prepMs) {
   if (e.pointerType !== 'mouse' || e.buttons || isHandheld()) return
   stopHover()
   target = e.currentTarget
   ring ||= document.createElement('div')
   moveRing(e)
   addEventListener('pointermove', moveRing, { passive: true })
-  delay = setTimeout(() => {
-    if (!target?.isConnected || target.dataset.prepId !== t.id || document.hidden) return stopHover()
+  const here = () => target?.isConnected && target.dataset.prepId === t.id && !document.hidden
+  let started = false
+  if (prepMs < 1000 && (t.src === 'youtube' || knownVideo(t))) early = setTimeout(() => {
+    if (!here()) return stopHover()
+    started = true
     hoverPrep(t)
+  }, prepMs)
+  delay = setTimeout(() => {
+    if (!here()) return stopHover()
+    if (!started) hoverPrep(t)
     stopWatching = effect(() => {
       const state = prepState(t)
       const pending = state === 'loading'
@@ -200,11 +212,11 @@ function startHover(e, t) {
 }
 for (const event of ['blur', 'hashchange', 'pagehide', 'pointerdown']) addEventListener(event, stopHover)
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopHover() })
-export function hoverProps(t) {
+export function hoverProps(t, prepMs = 1000) {
   if (!t?.src) return {}
   return {
     'data-prep-id': t.id,
-    onPointerEnter: e => startHover(e, t),
+    onPointerEnter: e => startHover(e, t, prepMs),
     onPointerLeave: e => { if (target === e.currentTarget) stopHover() }
   }
 }

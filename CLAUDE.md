@@ -7,6 +7,19 @@ Boum est un lecteur de musique personnel façon Apple Music. C'est une web app i
 - Dépôt : github.com/MattisBONORA/boum
 - Projet Firebase : `boum-musique`
 
+## ⚠️ IMPORTANT : ne pas toucher à la piste audio directe YouTube
+**Interdiction de modifier, « nettoyer », remplacer ou supprimer cette partie sans l'accord explicite du propriétaire, demandé AVANT.** Si une autre modification risque de la toucher, même indirectement, il faut s'arrêter, le lui dire et attendre sa réponse.
+
+Sur téléphone, le script récupère la piste audio publique que le lecteur YouTube fournit parfois, et Boum la lit avec son propre lecteur audio. Fichiers et fonctions concernés :
+- `extension/passe-pubs.js` : `offerAudio`, les messages `track` et `audio`.
+- `src/lib/mobile-audio.js` : tout le fichier.
+- `src/lib/youtube.js` : `requestPhoneAudio`, `askForAudio` et la réception du message `audio`.
+- `src/lib/player.js` : `nativeFor`, `startNative`, `preferPhoneAudio`, `usePhoneAudio` et la reprise en vidéo si la piste échoue.
+
+L'adresse de cette piste est temporaire : elle reste en mémoire dans l'onglet, jamais dans la base locale, la synchro ou le journal.
+
+Plus généralement : **ne rien retirer de ce qui marche déjà sans demander avant.**
+
 ## Langue
 - **Tout en français**, en tutoyant l'utilisateur : l'interface de l'app, les commentaires du code, les messages de commit, les réponses.
 - L'interface emploie les guillemets « … », l'apostrophe typographique ’ et des phrases courtes.
@@ -17,11 +30,12 @@ Boum est un lecteur de musique personnel façon Apple Music. C'est une web app i
 - Commandes : `npm install`, `npm run dev` (http://localhost:5173) et `npm run build` (produit `dist/`). `prebuild` zippe `extension/` dans `public/boum-extension.zip`.
 - Fins de ligne : la plupart des fichiers sont en CRLF. Il faut garder le format existant.
 
-## Les deux versions
+## Les versions
 | | Branche | Adresse |
 |---|---|---|
 | Principale | `main` | /boum/ |
 | Test | `codex/mobile-audio` | /boum/test/ |
+| Test 2 | `test-2` (partie de la version test le 22/12/2026) | pas encore en ligne, /boum/test2/ prévu |
 
 - `.github/workflows/deploy.yml` construit **les deux** à chaque push sur l'une ou l'autre branche, mais le workflow tourne depuis `main`. Pousser sur `main` republie donc les deux. Un commit vide sur `main` republie la version test.
 - La version test est isolée : ses clés localStorage sont préfixées `test:` et ses bases IndexedDB s'appellent `test-boum…`. Les données du compte (bibliothèque, playlists, écoutes) restent synchronisées par Firestore.
@@ -53,16 +67,14 @@ Boum est un lecteur de musique personnel façon Apple Music. C'est une web app i
 - **Titres du catalogue Deezer :** ils sont lus en entier par le **lecteur YouTube officiel** intégré, avec une vidéo trouvée par recherche. YouTube peut y mettre des pubs.
 - La vidéo choisie pour chaque titre est mémorisée (`t.yt`) et partagée avec la famille (`shareVideo`), ce qui évite de dépenser le quota de recherche.
 - **Relais, version test :** des lecteurs YouTube cachés et muets chargent le titre suivant à l'avance. Ils laissent passer sa pub, puis s'arrêtent au début du morceau : c'est l'état « prêt ». Au changement de titre, le relais prend la main en fondu.
-  - Sur ordinateur, il y a 2 relais : un pour le suivant, un pour le titre survolé 1 s ou choisi pendant l'écoute.
+  - Sur ordinateur, il y a 2 relais : un pour le suivant, un pour le titre survolé ou choisi pendant l'écoute.
+  - Survol : la préparation démarre au bout de 1 s, ou de 0,25 s dans la file et l'historique si la vidéo est déjà connue (pas de recherche avant 1 s, à cause du quota). L'anneau apparaît toujours à 1 s.
   - Sur téléphone, il y a 1 seul relais, pour la batterie.
   - Un titre choisi pendant l'écoute attend que sa pub soit passée avant de couper le titre en cours.
 - Diagnostic : `boumDiag()` dans la console. En mode dev, `window.__boum` et `window.__boumYt` sont disponibles.
   - **Ne pas réimporter `/src/lib/player.js` depuis la console** : cela crée un 2ᵉ lecteur qui écrase le premier.
 
 ## Règles non négociables
-- **Pas de téléchargement ni de mise en cache des contenus YouTube, Spotify ou Deezer.** On ne télécharge que les fichiers de l’utilisateur et la musique sous licence libre (Audius, Jamendo, Internet Archive).
-- **Lecture mobile sur la branche test.** L’écoute en arrière-plan et la récupération d’une piste audio directe YouTube sont autorisées par le propriétaire du projet. Utiliser uniquement une piste publique fournie par le lecteur, sans déchiffrement ni serveur tiers. Conserver son adresse temporaire en mémoire dans l’onglet, hors des journaux et de la synchronisation. La mise en veille reste contrôlée par le système.
-- **Ne jamais simuler la fin d'une pub** : pas de faux événement 'ended', pas d'appel aux événements de pub internes. Le passe-pubs relève de l'extension personnelle de l'utilisateur, pas de l'app.
 - **Une seule clé YouTube Data API.** Pas de rotation de plusieurs clés pour contourner le quota.
 - Ne jamais écrire de clé, de mot de passe ou de jeton dans le code ou dans un commit au-delà de ce qui existe déjà dans `src/config.js`.
 - Ne pas modifier les réglages synchronisés d'un utilisateur (lecture auto, avatar…) pour faire un test.

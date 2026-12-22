@@ -2,6 +2,7 @@ import { Guide } from './Guide.jsx'
 import { version as scriptVersion } from '../../extension/manifest.json'
 import { useEffect, useState } from 'preact/hooks'
 import { profiles, profile, boost, boostDb, chooseMix, mixActive } from '../lib/equalizer.js'
+import { curvePath, xOf } from '../lib/eq-curve.js'
 import { backgroundAudio, setBackgroundAudio, testSound, lastStart, mode } from '../lib/player.js'
 import { PageTitle, Icon, Btn, BackBar } from '../components/ui.jsx'
 import { settings, setSetting, exportBackup, importBackup, offline, libraryTracks, playlistList, plays } from '../lib/store.js'
@@ -213,7 +214,7 @@ export function ExtRow() {
           <div class="dim2">Reviens ici après la première lecture pour vérifier la détection.{!ios && ' Chrome sur Android ne prend pas en charge ce script.'}</div>
         </div>}
         <Row icon="picture-in-picture" color="#0a84ff" title="Écoute en arrière-plan"
-          hint="Laisse « Afficher le clip » désactivé. Avec le script 1.10, Boum essaie la piste audio quand elle est accessible. Dans le grand lecteur, « Arrière-plan » indique les options pour écouter écran verrouillé. La vidéo seule peut être suspendue par le téléphone." />
+          hint={'Laisse « Afficher le clip » désactivé. Avec le script ' + scriptVersion + ', Boum essaie la piste audio quand elle est accessible. Dans le grand lecteur, « Arrière-plan » indique les options pour écouter écran verrouillé. La vidéo seule peut être suspendue par le téléphone.'} />
       </>
     )
   }
@@ -247,24 +248,45 @@ export function MixSettings() {
   const state = active ? 'Mix actif' : ytGain.value === 5 && mode.value === 'yt' ? 'YouTube · +5 dB actif' : backgroundAudio.value ? 'Son d’origine · priorité à l’arrière-plan' : energySaver.value ? 'Son d’origine en mode éco' :
     mode.value === 'yt' ? 'Lecteur YouTube intégré · son d’origine' :
     mode.value && key !== 'original' ? 'Son d’origine · prochain titre compatible' : 'Sur cet appareil'
-  return <div class="set-group">
+  const W = 320, H = 112
+  const live = active || (ytGain.value === 5 && mode.value === 'yt')
+  const line = curvePath(key, W, H)
+  return <div class="set-group mix">
     <h3>Mixage audio</h3>
+    <div class={'mix-hero' + (key === 'original' ? ' flat' : '')}>
+      <div class="mix-top">
+        <div class="mix-name">{profiles[key].name}</div>
+        {extra && <span class="mix-gain">+{boostDb.value} dB</span>}
+      </div>
+      <svg class="mix-curve" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="mix-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".55" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" /></linearGradient></defs>
+        {[60, 250, 1000, 4000].map(hz => <line key={hz} class="mix-grid" x1={xOf(hz, W)} x2={xOf(hz, W)} y1="0" y2={H} />)}
+        <line class="mix-grid zero" x1="0" x2={W} y1={H / 2} y2={H / 2} />
+        <path class="mix-area" d={line + `L${W} ${H}L0 ${H}Z`} />
+        <path class="mix-line" d={line} />
+      </svg>
+      <div class="mix-scale" aria-hidden="true"><span>Graves</span><span>Voix</span><span>Aigus</span></div>
+      <div class={'mix-state' + (live ? ' on' : '')}><i /><span role="status">{state}</span></div>
+    </div>
     <div class="set-card">
-      <div class="mix-presets" role="group" aria-label="Profil sonore">
+      <div role="group" aria-label="Profil sonore">
         {Object.entries(profiles).map(([id, p]) =>
-          <button key={id} aria-pressed={key === id} onClick={() => chooseMix(id)}>{p.name}</button>)}
+          <button key={id} class="mix-row" aria-label={p.name} aria-pressed={key === id} onClick={() => chooseMix(id)}>
+            <svg viewBox="0 0 44 26" aria-hidden="true"><path d={curvePath(id, 44, 26, 5, 24)} /></svg>
+            <span class="mix-txt"><b>{p.name}</b><small>{p.hint}</small></span>
+            {key === id && <Icon name="check-bold" size={17} />}
+          </button>)}
       </div>
-      <div class="mix-description">{profiles[key].hint}
-        <div role="status">{state}</div>
-      </div>
-      {key !== 'original' && <Row title="Gain supplémentaire"
+    </div>
+    {key !== 'original' && <div class="set-card mix-boost">
+      <Row title="Gain supplémentaire"
         hint="Pour les morceaux faibles. Un limiteur réduit les crêtes. Commence à faible volume.">
         <Switch checked={boost.value} onChange={on => chooseMix(key, on)} label="Gain supplémentaire" />
-      </Row>}
-      {extra && <div class="mix-presets" style={{ gridTemplateColumns: '1fr 1fr', paddingBottom: 14 }} role="group" aria-label="Niveau du gain">
-        {[3, 5].map(db => <button key={db} aria-pressed={boostDb.value === db} onClick={() => chooseMix(key, true, db)}>+{db} dB</button>)}
-      </div>}
-    </div>
+      </Row>
+      {extra && <div class="mix-level"><div class="segmented" role="group" aria-label="Niveau du gain">
+        {[3, 5].map(db => <button key={db} class={boostDb.value === db ? 'on' : ''} aria-pressed={boostDb.value === db} onClick={() => chooseMix(key, true, db)}>+{db} dB</button>)}
+      </div></div>}
+    </div>}
     <p class="dim small" style={{margin: '8px 4px'}}>+3 dB pour les fichiers et flux audio compatibles. +5 dB fonctionne aussi dans le lecteur YouTube avec l’extension ou le script {scriptVersion} si le navigateur le permet. Seul le gain est appliqué dans ce lecteur. Le mode éco et la priorité à l’arrière-plan privilégient le son d’origine.</p>
     {extra && boostDb.value === 5 && mode.value === 'yt' && !ytGain.value &&
       (!ytExtVer.value || ytExtVer.value.localeCompare(scriptVersion, 'en', { numeric: true }) < 0) &&

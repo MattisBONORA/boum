@@ -30,7 +30,7 @@ npm run build    # génère dist/ (site statique)
 
 ## Écouter sur téléphone
 
-Ouvre [Boum test](https://mattisbonora.github.io/boum/test/) dans ton navigateur. Dans **Réglages → Lecture → Passe-pubs mobile → Guide**, ouvre le [script 1.10](https://mattisbonora.github.io/boum/test/boum.user.js). Si tu as déjà le script, remplace l’ancienne version puis recharge Boum.
+Ouvre [Boum test](https://mattisbonora.github.io/boum/test/) dans ton navigateur. Dans **Réglages → Lecture → Passe-pubs mobile → Guide**, ouvre le [script 1.13](https://mattisbonora.github.io/boum/test/boum.user.js). Si tu as déjà le script, remplace l’ancienne version puis recharge Boum.
 
 - Sur iPhone ou iPad, active [Userscripts](https://apps.apple.com/app/id1463298887) dans Safari. Ouvre le script puis confirme son installation dans le menu Userscripts. Si Safari télécharge le fichier, place-le dans le dossier indiqué par Userscripts.
 - Sur Android, installe [Tampermonkey pour Firefox](https://addons.mozilla.org/android/addon/tampermonkey/) puis ouvre le script dans Firefox. Chrome Android ne charge pas l’extension de bureau.
@@ -39,6 +39,8 @@ Ouvre [Boum test](https://mattisbonora.github.io/boum/test/) dans ton navigateur
 Boum utilise en priorité les fichiers de l’appareil et les versions audio que tu as associées à tes titres. Pour une vidéo, laisse **Afficher le clip** désactivé afin de garder la pochette à l’écran. Le script essaie d’avancer dans la partie déjà chargée de la publicité et rétablit ensuite la vitesse normale. L’extrait Deezer de 30 secondes sert de secours si le morceau complet est indisponible. Le délai dépend du lecteur, du réseau et des restrictions de lecture automatique. Dans **Réglages → Lecture**, tu peux voir les dernières durées de démarrage, de préparation et de coupure détectées.
 
 **En cas d’erreur.** Les crédits servent à rechercher une vidéo. Si le lecteur refuse une vidéo du catalogue, Boum essaie une autre version déjà connue, puis peut demander une recherche si aucune alternative n’est enregistrée. Un choix manuel reste prioritaire. Les erreurs de lecture et les extraits expirés ne doivent pas faire défiler la file. Le dernier problème est indiqué dans Réglages → Lecture sur mobile.
+
+**Mixage et volume.** Dans **Réglages → Mixage audio**, choisis Original, Équilibré, Techno ou Voix, puis active « Gain supplémentaire » si un titre est trop faible. +3 dB s’applique aux fichiers et aux flux audio compatibles. +5 dB fonctionne aussi pour les vidéos YouTube, avec l’extension ou le script 1.13 et si le navigateur le permet. Dans ce lecteur, seul le gain est appliqué, pas le profil. Un limiteur contient les crêtes.
 
 **Données et batterie.** Sur téléphone, un seul lecteur secondaire prépare le titre suivant. Quand tu choisis un autre titre, il devient prioritaire. La préparation vidéo automatique s’interrompt en pause ou quand tu quittes l’écran. Elle ne démarre pas si le navigateur signale une connexion 2G ou le mode économie de données. Boum peut aussi préparer un fichier local pour le lire dès la fin du morceau en cours.
 
