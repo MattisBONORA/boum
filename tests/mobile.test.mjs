@@ -2442,3 +2442,15 @@ test('Survoler « Lire » ou « Lecture » prépare le titre avant le clic, à l
   assert.equal(await page.evaluate(() => events.filter(x => x === 'video5').length), 1)
   assert.ok(await page.evaluate(() => p.pos.value) >= 41)
 })
+
+test('Le titre d’après sans vidéo connue est cherché une seule fois, puis préparé', async (t) => {
+  const page = await setup(t, true)
+  let searches = 0
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    if (route.request().url().includes('/search')) searches++
+    return route.fulfill({ json: { items: [{ id: route.request().url().includes('/search') ? { videoId: 'trouvee0001' } : 'trouvee0001', snippet: { title: 'Boum - Titre 2 (Audio)', channelTitle: 'Boum - Topic' }, contentDetails: { duration: 'PT3M20S' }, status: { embeddable: true } }] } })
+  })
+  await page.evaluate(() => { delete list[2].yt; delete list[2].ytv; p.playList(list.slice(0, 4)) })
+  await page.waitForFunction(() => yt.warmState('trouvee0001') === 'ready')
+  assert.deepEqual([searches, await page.evaluate(() => yt.warmSig.value.map(x => x.role))], [1, ['next', 'next2']])
+})

@@ -72,7 +72,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - **Titres du catalogue Deezer :** ils sont lus en entier par le **lecteur YouTube officiel** intégré, avec une vidéo trouvée par recherche. YouTube peut y mettre des pubs.
 - La vidéo choisie pour chaque titre est mémorisée (`t.yt`) et partagée avec la famille (`shareVideo`), ce qui évite de dépenser le quota de recherche.
 - **Relais, version test :** des lecteurs YouTube cachés et muets chargent le titre suivant à l'avance. Ils laissent passer sa pub, puis s'arrêtent au début du morceau : c'est l'état « prêt ». Au changement de titre, le relais prend la main en fondu.
-  - Sur ordinateur, il y a 4 relais (2 si la mémoire est faible) : le suivant (`next`), celui d'après (`next2`, seulement si sa vidéo est connue et une fois le suivant prêt), et les titres survolés ou choisis, qui restent prêts. `setWarmRoles` remet les rôles quand la file change, sans rien recharger.
+  - Sur ordinateur, il y a 4 relais (2 si la mémoire est faible) : le suivant (`next`), celui d'après (`next2`, une fois le suivant prêt ; sa vidéo n'est cherchée que s'il reste plus de 40 recherches), et les titres survolés ou choisis, qui restent prêts. `setWarmRoles` remet les rôles quand la file change, sans rien recharger.
   - Survol : la préparation démarre au bout de 0,35 s (0,25 s dans la file et l'historique) si la vidéo est déjà connue, sinon à 1 s (pas de recherche avant, à cause du quota). L'anneau apparaît toujours à 1 s. Les boutons « Lire » (`prep` de `Btn`) et « Lecture » préparent aussi leur titre au survol.
   - Un suivant en échec est réessayé au bout de 31 s.
   - Sur téléphone, il y a 1 seul relais, pour la batterie.

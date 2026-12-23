@@ -1366,10 +1366,17 @@ yt.warmSig.subscribe((list) => {
   else if (w?.state === 'failed') queueMicrotask(() => scheduleNext(31000))
 })
 
-// Le titre d'après, pour pouvoir passer deux fois de suite sans attendre. Seulement si sa vidéo
-// est déjà connue : pas de recherche en plus (quota).
+// Le titre d'après, pour pouvoir passer deux fois de suite sans attendre. Sa recherche est
+// seulement avancée (il sera bientôt le suivant), et on garde une bonne réserve de quota.
 function prepareSecond(t, id) {
-  if (id && yt.warmState(id) === 'ready') warmTrack(t, 'next2')
+  if (!id || yt.warmState(id) !== 'ready' || !goesToYt(t) || localId(t)) return
+  if (t.src !== 'youtube' && !yt.knownVideo(t)) {
+    if (searchedNext.has(t.id) || !yt.ytKey() || yt.searchesLeft() <= 40) return
+    searchedNext.add(t.id)
+    yt.findVideo(t).then(() => scheduleNext(), () => {})
+    return
+  }
+  warmTrack(t, 'next2')
 }
 function warmTrack(t, role, start, requested) {
   if (!t || !goesToYt(t) || localId(t)) return
