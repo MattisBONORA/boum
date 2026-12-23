@@ -187,14 +187,15 @@ export function useLongPress(cb, ms = 480) {
 
 // Une seconde sur la même ligne, y compris dans la file. Le curseur et
 // la pastille orange partagent le même état, sans minuterie de surveillance.
-let ring, target, delay, early, hide, stopWatching
+let ring, target, delay, early, hide, stopWatching, seen = false
 function stopHover() {
   clearTimeout(delay)
   clearTimeout(early)
   clearTimeout(hide)
   stopWatching?.()
   target = stopWatching = null
-  hoverEnd()
+  hoverEnd(seen)
+  seen = false
   ring?.remove()
   removeEventListener('pointermove', moveRing)
 }
@@ -222,6 +223,7 @@ function startHover(e, t, prepMs) {
   }, prepMs)
   delay = setTimeout(() => {
     if (!here()) return stopHover()
+    seen = true
     if (!started) hoverPrep(t)
     stopWatching = effect(() => {
       const state = prepState(t)

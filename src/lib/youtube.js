@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals'
-import { boost, boostDb, profile, profiles } from './equalizer.js'
+import { boost, boostDb, profile, customMix, profiles } from './equalizer.js'
 import { backgroundAudio, energySaver, canUseCombined, acceptAudio, directAudio } from './mobile-audio.js'
 import { YT_KEY } from '../config.js'
 import { settings, setSetting, upsertTrack, tracks } from './store.js'
@@ -114,7 +114,7 @@ function sendGain(sl) {
   const p = profiles[profile.peek()]
   sl.gainRequest = (sl.gainRequest || 0) + 1
   sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
-    source: 'boum', type: 'gain', db: on ? db : 0, eq: on ? p.db : null, trim: on ? p.trim : 0, request: sl.gainRequest
+    source: 'boum', type: 'gain', db: on ? db : 0, eq: on ? p.db : null, trim: on ? p.trim : 0, room: on ? p.room || 0 : 0, request: sl.gainRequest
   }, sl.extOrigin)
 }
 function sendSession(sl) {
@@ -1285,7 +1285,7 @@ energySaver.subscribe(() => {
   refreshMonitor()
   if (host) { follow(); sendSession(A()) }
 })
-for (const setting of [boost, boostDb, profile, backgroundAudio, ytMix]) {
+for (const setting of [boost, boostDb, profile, customMix, backgroundAudio, ytMix]) {
   setting.subscribe(() => { if (host) sendGain(A()) })
 }
 ytContent.subscribe(ready => {

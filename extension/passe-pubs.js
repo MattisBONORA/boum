@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.15
+// Boum · passe-pubs 1.16
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.15'
+  const VER = '1.16'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -201,7 +201,30 @@
     const clamp = (x, a, b) => Math.max(a, Math.min(b, Number.isFinite(x) ? x : 0))
     const db = d.db === 5 || d.db === 3 ? d.db : 0
     const eq = Array.isArray(d.eq) && d.eq.length === BANDS.length ? d.eq.map((x) => clamp(x, -6, 6)) : null
-    return db || eq ? { db, eq, trim: eq ? clamp(d.trim, -6, 0) : 0 } : null
+    return db || eq ? { db, eq, trim: eq ? clamp(d.trim, -6, 0) : 0, room: eq ? clamp(d.room, 0, 0.6) : 0 } : null
+  }
+  // Résonance (mix Night) : une pièce fabriquée par calcul, qui s'assombrit en s'éteignant.
+  // Les graves n'y entrent pas : ils restent nets et l'écho ne brouille pas la basse.
+  function makeRoom(ctx, from, to) {
+    const rate = ctx.sampleRate, n = Math.round(rate * 2.4), wait = Math.round(rate * 0.024)
+    const echo = ctx.createBuffer(2, n, rate)
+    for (let c = 0; c < 2; c++) {
+      const out = echo.getChannelData(c)
+      let seed = 7919 + c * 104729, low = 0
+      for (let i = wait; i < n; i++) {
+        seed = (seed * 16807) % 2147483647
+        const t = (i - wait) / rate
+        low += ((seed / 1073741824 - 1) - low) * (0.10 + 0.42 * Math.exp(-t * 2.6))
+        out[i] = low * Math.exp(-t * 2.9) * Math.min(1, t / 0.012) * Math.min(1, (n - i) / (rate * 0.1))
+      }
+    }
+    const send = ctx.createGain(), cut = ctx.createBiquadFilter(), hall = ctx.createConvolver()
+    send.gain.value = 0
+    cut.type = 'highpass'
+    cut.frequency.value = 210
+    hall.buffer = echo
+    from.connect(send).connect(cut).connect(hall).connect(to)
+    return send
   }
   function buildGraph(video) {
     const dry = context.createGain()
@@ -233,7 +256,7 @@
     const source = context.createMediaElementSource(video)
     source.connect(dry)
     source.connect(filters[0])
-    return { dry, wet, filters, level }
+    return { dry, wet, filters, level, limiter }
   }
   const MAKEUP = 0.823 // mesuré : ce compresseur ajoute 1,69 dB
   function applyGain() {
@@ -257,6 +280,8 @@
         const set = (param, value) => fresh ? (param.value = value) : param.setTargetAtTime(value, context.currentTime, 0.018)
         graph.filters.forEach((f, i) => set(f.gain, mix.eq ? mix.eq[i] : 0))
         set(graph.level.gain, 10 ** ((mix.trim + mix.db) / 20))
+        if (mix.room && !graph.send) graph.send = makeRoom(context, graph.level, graph.limiter)
+        if (graph.send) graph.send.gain.setTargetAtTime(mix.room, context.currentTime, 0.018)
         on = true
       }
     } catch { on = false }

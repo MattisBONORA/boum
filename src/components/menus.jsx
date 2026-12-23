@@ -101,7 +101,7 @@ export function confirmDeletePlaylist(p) {
   })
 }
 
-async function shareTrack(t) {
+export async function shareTrack(t) {
   const text = `${t.title} — ${t.artist}`
   const url = t.link || platformLinks(t)[1].url
   try {

@@ -48,13 +48,16 @@ export const upNext = computed(() => queue.value.slice(qi.value + 1))
 // direct : fichier complet sans YouTube (Audius, Jamendo, fichier), il démarre tout de suite sans pub.
 const hoverSearch = signal(null)
 const nextSearch = signal(null)
+// Titres survolés pendant qu'un autre charge : [{ t, keep }]. Le titre demandé passe toujours en premier,
+// ceux-ci partent dès qu'il joue. keep : la souris est restée assez longtemps, on s'en souvient.
+const hoverWait = signal([])
 export function prepState(t) {
   if (t && hasDirectAudio(t)) return 'direct'
   if (!t || t.src === 'soundcloud') return null
   const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   const w = id && yt.warmSig.value.find((x) => x.id === id && x.state !== 'failed')
   if (w) return w.state
-  if (hoverSearch.value === t.id || nextSearch.value === t.id || pendingTrack.value?.id === t.id) return 'loading'
+  if (hoverSearch.value === t.id || nextSearch.value === t.id || pendingTrack.value?.id === t.id || hoverWait.value.some(x => x.t.id === t.id)) return 'loading'
   return null
 }
 export const nextReady = computed(() => {
@@ -1302,24 +1305,32 @@ let moreFor = null
 // Le survol prolongé est un choix explicite. findVideo consulte la famille
 // avant la recherche et partage la même requête avec un éventuel clic.
 let hoverRequest = null
-// Titre survolé pendant qu'un autre charge : sa préparation part dès que le chargement est fini,
-// si la souris est toujours dessus. Avant, ce survol était perdu.
-let hoverWait = null
 function cancelHoverRequest() {
   hoverRequest = null
   hoverSearch.value = null
 }
-export function hoverEnd() { hoverWait = null }
+// La souris quitte le titre. Après une seconde dessus (seen), l'anneau l'a promis : on le garde.
+export function hoverEnd(seen) {
+  const list = hoverWait.peek()
+  if (list.some(x => !x.keep)) hoverWait.value = list.flatMap(x => x.keep ? [x] : seen ? [{ ...x, keep: true }] : [])
+}
 effect(() => {
-  if (loading.value || pendingTrack.value || !hoverWait) return
+  if (loading.value || pendingTrack.value || !hoverWait.value.length) return
   queueMicrotask(() => {
-    const t = hoverWait
-    if (t && !loading.value && !deferId) hoverPrep(t)
+    if (loading.value || deferId) return
+    const list = hoverWait.peek()
+    hoverWait.value = []
+    // Une seule recherche YouTube à la fois : d'abord les vidéos connues, le dernier survolé en dernier.
+    list.forEach((x, i) => { if (i === list.length - 1 || yt.knownVideo(x.t)) hoverPrep(x.t) })
   })
 })
+let quotaTold = false
 export async function hoverPrep(t) {
   cancelHoverRequest()
-  hoverWait = (loading.value || deferId) && !isHandheld() ? t : null
+  if ((loading.value || deferId) && !isHandheld() && t?.src && t.id !== current.value?.id && t.id !== pendingTrack.value?.id &&
+      goesToYt(t) && yt.fullPlayback() && yt.warmState(yt.knownVideo(t)) !== 'ready') {
+    hoverWait.value = [...hoverWait.peek().filter(x => x.keep && x.t.id !== t.id), { t, keep: false }].slice(-2)
+  }
   if (loading.value || isHandheld() || document.hidden || !t?.src || t.id === current.value?.id ||
       !goesToYt(t) || !yt.fullPlayback() || deferId) return
   let id = yt.knownVideo(t)
@@ -1328,7 +1339,14 @@ export async function hoverPrep(t) {
     hoverSearch.value = t.id
     try {
       id = await yt.findVideo(t)
-    } catch { return }
+    } catch {
+      // Sans vidéo connue ni recherche possible, rien ne peut se préparer : le dire une fois.
+      if (hoverRequest === request && yt.quotaOutNow() && !quotaTold) {
+        quotaTold = true
+        toast('Les recherches YouTube du jour sont épuisées. Les titres jamais lancés se prépareront à partir de 9 h.', { icon: 'info', ms: 7000 })
+      }
+      return
+    }
     finally { if (hoverRequest === request) hoverSearch.value = null }
     // Une ancienne réponse peut compléter la bibliothèque sans remplacer
     // le nouveau survol, ni interrompre un titre demandé entre-temps.

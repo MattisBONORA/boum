@@ -1,8 +1,9 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { version as scriptVersion } from '../../extension/manifest.json'
-import { Icon } from './ui.jsx'
-import { profiles, profile, boost, boostDb, chooseMix, mixActive } from '../lib/equalizer.js'
+import { Icon, Artwork } from './ui.jsx'
+import { bands, profiles, profile, boost, boostDb, chooseMix, mixActive, tuneMix, readLevels, MAX_DB } from '../lib/equalizer.js'
 import { curvePath, xOf } from '../lib/eq-curve.js'
-import { backgroundAudio, mode } from '../lib/player.js'
+import { backgroundAudio, mode, playing, displayedTrack, toggle } from '../lib/player.js'
 import { energySaver, ytExtVer, ytGain, ytEq, ytMix, setYtMix } from '../lib/youtube.js'
 import { isHandheld } from '../lib/util.js'
 
@@ -12,7 +13,85 @@ export function Switch({ checked, onChange, label }) {
 }
 const Line = ({ title, hint, children }) => <div class="set-row no-ic"><div class="set-title">{title}</div>{children}{hint && <div class="hint">{hint}</div>}</div>
 
+// Couleur de chaque mix : le pad, la courbe et la lumière de la console.
+const COLORS = {
+  original: '#c9ccd6', balanced: '#ff8a3d', techno: '#9b5cff', vocal: '#ff4f93',
+  rap: '#ffc02e', bass: '#ff4136', night: '#4c7dff', custom: '#2edbb4'
+}
+const NAMES = ['Basses', 'Corps', 'Voix', 'Aigus']
+const VIEW = MAX_DB + 1.6 // dB en haut et en bas de la courbe, avec une marge
+const signed = (db) => (db > 0 ? '+' : db < 0 ? '−' : '') + String(Math.abs(db)).replace('.', ',')
+const half = (x) => Math.max(-MAX_DB, Math.min(MAX_DB, Math.round(x * 2) / 2))
+
+// La platine : la pochette du titre tourne quand la musique joue. La toucher met en pause.
+function Platter() {
+  const t = displayedTrack.value
+  const on = playing.value
+  return <button class={'dj-platter' + (on ? ' on' : '')} disabled={!t} onClick={toggle} aria-label={on ? 'Arrêter la platine' : 'Lancer la platine'}>
+    <span class="dj-disc"><Artwork src={t?.artwork} size={62} round icon="vinyl-record" /></span>
+    <span class="dj-shine" />
+    <svg class="dj-arm" viewBox="0 0 40 100" aria-hidden="true"><circle cx="29" cy="12" r="9" /><path d="M29 12 L27 62 L14 84" /><rect x="7" y="80" width="11" height="17" rx="3" transform="rotate(28 12 88)" /></svg>
+  </button>
+}
+
+// Un curseur posé sur la courbe. Seul le bouton se prend : le reste laisse défiler la page.
+function Fader({ i, db, onGrab }) {
+  const from = useRef(null)
+  const put = (v) => { const next = half(v); if (next !== db) tuneMix((all) => { all[i] = next; return { db: all } }) }
+  const end = () => { if (from.current) { from.current = null; onGrab(false) } }
+  const stop = (e) => e.stopPropagation()
+  return <div class="dj-fader" style={{ left: xOf(bands[i][1], 100) + '%' }}>
+    <button class="dj-cap" role="slider" aria-orientation="vertical" aria-label={NAMES[i]}
+      aria-valuemin={-MAX_DB} aria-valuemax={MAX_DB} aria-valuenow={db} aria-valuetext={signed(db) + ' dB'}
+      style={{ top: 50 - db / VIEW * 50 + '%' }}
+      onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop}
+      onPointerDown={(e) => { stop(e); if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); from.current = { y: e.clientY, db, h: e.currentTarget.parentNode.clientHeight }; onGrab(true) }}
+      onPointerMove={(e) => { const f = from.current; if (f) put(f.db - (e.clientY - f.y) / f.h * 2 * VIEW) }}
+      onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
+      onDblClick={() => put(0)}
+      onKeyDown={(e) => {
+        const v = { ArrowUp: db + 0.5, ArrowRight: db + 0.5, ArrowDown: db - 0.5, ArrowLeft: db - 0.5, Home: -MAX_DB, End: MAX_DB }[e.key]
+        if (v != null) { e.preventDefault(); stop(e); put(v) }
+      }} />
+  </div>
+}
+
+// Le son en direct derrière la courbe, quand Boum y a accès (fichiers, Audius, extraits).
+function Levels() {
+  const ref = useRef()
+  const live = mixActive.value && playing.value && !energySaver.value
+  useEffect(() => {
+    const cv = ref.current
+    if (!live || !cv) return
+    const g = cv.getContext('2d'), bins = new Uint8Array(1024), N = 40
+    const edge = Array.from({ length: N + 1 }, (_, k) => Math.max(1, Math.round(30 * (16000 / 30) ** (k / N) / 23.4)))
+    const color = getComputedStyle(cv).getPropertyValue('--mix').trim() || '#fff'
+    let id, top = 60
+    const draw = () => {
+      id = requestAnimationFrame(draw)
+      const w = cv.clientWidth, h = cv.clientHeight
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h }
+      g.clearRect(0, 0, w, h)
+      if (!readLevels(bins)) return
+      g.fillStyle = color
+      let max = 0
+      for (let k = 0; k < N; k++) {
+        let v = 0
+        for (let b = edge[k]; b <= Math.max(edge[k], edge[k + 1] - 1); b++) v = Math.max(v, bins[b])
+        max = Math.max(max, v)
+        const tall = Math.min(1, v / top) ** 1.6 * h * 0.92
+        g.fillRect(k * w / N + 1, h - tall, w / N - 2, tall)
+      }
+      top = Math.max(40, max, top * 0.995)
+    }
+    draw()
+    return () => cancelAnimationFrame(id)
+  }, [live, profile.value])
+  return <canvas ref={ref} class="dj-levels" aria-hidden="true" />
+}
+
 export function MixSettings({ compact }) {
+  const [grab, setGrab] = useState(false)
   const key = profile.value
   const active = mixActive.value && key !== 'original'
   const extra = key !== 'original' && boost.value
@@ -24,36 +103,53 @@ export function MixSettings({ compact }) {
     mode.value === 'native' ? 'Son d’origine · piste audio du téléphone' :
     mode.value === 'yt' ? 'Lecteur YouTube intégré · son d’origine' :
     mode.value && key !== 'original' ? 'Son d’origine · prochain titre compatible' : 'Sur cet appareil'
-  const W = 320, H = 112
+  const W = 320, H = 168
   const live = active || onYt
-  const line = curvePath(key, W, H)
+  const line = curvePath(key, W, H, VIEW)
+  const mix = profiles[key]
+  const room = mix.room || 0
+  // Avant la 1.16, le passe-pubs joue Night sans sa résonance.
+  const dryScript = room > 0 && onYt && !!ytExtVer.value && ytExtVer.value.localeCompare('1.16', 'en', { numeric: true }) < 0
+  const install = import.meta.env.BASE_URL + (phone ? 'boum-' + scriptVersion + '.user.js' : 'boum-extension.zip')
   return <div class="set-group mix">
     {!compact && <h3>Mixage audio</h3>}
-    <div class={'mix-hero' + (key === 'original' ? ' flat' : '')}>
-      <div class="mix-top">
-        <div class="mix-name">{profiles[key].name}</div>
-        {extra && <span class="mix-gain">+{boostDb.value} dB</span>}
+    <div class={'dj' + (key === 'original' ? ' flat' : '') + (key === 'night' ? ' dusk' : '') + (playing.value ? ' live' : '')} style={{ '--mix': COLORS[key] }}>
+      <div class="dj-head">
+        <Platter />
+        <div class="dj-info">
+          <div class="dj-name">{mix.name}{extra && <span class="mix-gain">+{boostDb.value} dB</span>}</div>
+          <p>{mix.hint}</p>
+          <div class={'mix-state' + (live ? ' on' : '')}><i /><span role="status">{state}</span></div>
+        </div>
       </div>
-      <svg class="mix-curve" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-        <defs><linearGradient id="mix-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".55" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" /></linearGradient></defs>
-        {[60, 250, 1000, 4000].map(hz => <line key={hz} class="mix-grid" x1={xOf(hz, W)} x2={xOf(hz, W)} y1="0" y2={H} />)}
-        <line class="mix-grid zero" x1="0" x2={W} y1={H / 2} y2={H / 2} />
-        <path class="mix-area" d={line + `L${W} ${H}L0 ${H}Z`} />
-        <path class="mix-line" d={line} />
-      </svg>
-      <div class="mix-scale" aria-hidden="true"><span>Graves</span><span>Voix</span><span>Aigus</span></div>
-      <div class={'mix-state' + (live ? ' on' : '')}><i /><span role="status">{state}</span></div>
-    </div>
-    <div class="set-card">
-      <div role="group" aria-label="Profil sonore">
+      <div class={'dj-eq' + (grab ? ' grab' : '')}>
+        <Levels />
+        <svg class="mix-curve" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="mix-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--mix)" stop-opacity=".5" /><stop offset="1" stop-color="var(--mix)" stop-opacity="0" /></linearGradient></defs>
+          <line class="mix-grid zero" x1="0" x2={W} y1={H / 2} y2={H / 2} />
+          <path class="mix-area" d={line + `L${W} ${H}L0 ${H}Z`} />
+          <path class="mix-line" d={line} />
+        </svg>
+        {bands.map((b, i) => <Fader key={i} i={i} db={mix.db[i]} onGrab={setGrab} />)}
+      </div>
+      <div class="dj-labels" aria-hidden="true">{bands.map((b, i) =>
+        <span key={i} style={{ left: xOf(b[1], 100) + '%' }}><b>{signed(mix.db[i])}</b>{NAMES[i]}</span>)}</div>
+      <label class="dj-room"><Icon name="waveform" size={18} /><span>Résonance</span>
+        <input type="range" min="0" max="60" step="2" value={Math.round(room * 100)} style={{ '--v': room / 0.6 * 100 + '%' }}
+          aria-label="Résonance" onInput={(e) => { const v = e.target.value / 100; tuneMix(() => ({ room: v })) }} />
+      </label>
+      <div class="dj-pads" role="group" aria-label="Profil sonore">
         {Object.entries(profiles).map(([id, p]) =>
-          <button key={id} class="mix-row" aria-label={p.name} aria-pressed={key === id} onClick={() => chooseMix(id)}>
-            <svg viewBox="0 0 44 26" aria-hidden="true"><path d={curvePath(id, 44, 26, 5, 24)} /></svg>
-            <span class="mix-txt"><b>{p.name}</b><small>{p.hint}</small></span>
-            {key === id && <Icon name="check-bold" size={17} />}
+          <button key={id} class="dj-pad" style={{ '--pad': COLORS[id] }} aria-label={p.name} aria-pressed={key === id} onClick={() => chooseMix(id)}>
+            <svg viewBox="0 0 44 22" aria-hidden="true"><path d={curvePath(id, 44, 22, 6, 24)} /></svg>
+            <b>{p.name}</b>
           </button>)}
       </div>
     </div>
+    {dryScript && <div class="mix-need">
+      <p>La résonance sur YouTube demande la version {scriptVersion} du passe-pubs. Avec la {ytExtVer.value}, tu entends déjà les basses et les aigus du mix.</p>
+      <a class="btn btn-tinted btn-sm" href={install}>Installer la version {scriptVersion}</a>
+    </div>}
     {key !== 'original' && <div class="set-card mix-boost">
       <Line title="Gain supplémentaire"
         hint="Pour les morceaux faibles. Un limiteur réduit les crêtes. Commence à faible volume.">
@@ -73,7 +169,7 @@ export function MixSettings({ compact }) {
       <div class="mix-need">
         <p>{oldScript ? `La version ${ytExtVer.value} du passe-pubs ne sait pas mixer les vidéos.` : 'Sur YouTube, le mixage passe par ' + (phone ? 'le script' : 'l’extension') + ' passe-pubs. ' + (phone ? 'Il n’est pas détecté : si tu viens de l’installer, recharge Boum.' : 'Elle n’est pas détectée : si tu viens de l’installer, recharge Boum.')}</p>
         {!oldScript && !phone && <button class="btn btn-tinted btn-sm" onClick={() => location.reload()}>Recharger Boum</button>}
-        <a class="btn btn-tinted btn-sm" href={import.meta.env.BASE_URL + (phone ? 'boum-' + scriptVersion + '.user.js' : 'boum-extension.zip')}>Installer la version {scriptVersion}</a>
+        <a class="btn btn-tinted btn-sm" href={install}>Installer la version {scriptVersion}</a>
       </div>}
     {!compact && <p class="dim small" style={{margin: '8px 4px'}}>Le mixage s’applique à tes fichiers, à Audius, Jamendo, Internet Archive et aux extraits. Pour les vidéos YouTube, il faut l’extension ou le script {scriptVersion}. SoundCloud garde son son d’origine, car son lecteur est fermé. Le mode éco et la priorité à l’arrière-plan privilégient aussi le son d’origine.</p>}
   </div>

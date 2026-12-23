@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { artSize, Icon, Artwork, hoverProps } from '../components/ui.jsx'
-import { openTrackMenu } from '../components/menus.jsx'
+import { openTrackMenu, shareTrack } from '../components/menus.jsx'
 import { toast } from '../components/toast.js'
 import { playNow, pause, playing, nowOpen, volume } from '../lib/player.js'
 import { likes, toggleLike } from '../lib/store.js'
 import { pickSeeds, feedback, nudge, disliked } from '../lib/taste.js'
 import * as deezer from '../lib/sources/deezer.js'
+import { go as openPage } from '../lib/router.js'
 import { shuffleArr, debounce } from '../lib/util.js'
 
 /*
   Onglet Swipe : un extrait de 30 s par écran, qu'on fait défiler comme sur TikTok.
+  - La pochette remplit l'écran et se fond dans ses couleurs ; les actions sont à droite, sous le pouce.
+  - Toucher = pause, toucher deux fois = J'aime, glisser sur la barre du bas = avancer dans l'extrait.
   - Le fil mélange des titres proches de ce que tu écoutes (radios Deezer de tes artistes
     récents) et les tendances du moment.
   - L'extrait joue sur un lecteur à part : la musique en cours se met en pause quand il démarre,
@@ -92,7 +95,31 @@ function mix(list, add) {
   return res
 }
 
-const KIND = { niche: 'Pépite à découvrir', tendance: 'Tendance', explore: 'Exploration' }
+const KIND = { proche: 'Pour toi', niche: 'Pépite à découvrir', tendance: 'Tendance', explore: 'Exploration' }
+
+// Avancement de l'extrait, écrit directement dans la page : le fil n'est pas redessiné à chaque mesure.
+function Progress() {
+  const bar = useRef(), line = useRef(), held = useRef(false)
+  const show = (x) => { if (line.current) line.current.style.transform = `scaleX(${x})` }
+  useEffect(() => {
+    const tick = () => { if (!held.current) show(audio.duration ? audio.currentTime / audio.duration : 0) }
+    tick()
+    audio.addEventListener('timeupdate', tick)
+    return () => audio.removeEventListener('timeupdate', tick)
+  }, [])
+  const at = (e) => { const r = bar.current.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) }
+  const move = (e) => { if (held.current) show(at(e)) }
+  const end = (e) => {
+    if (!held.current) return
+    held.current = false
+    bar.current.classList.remove('held')
+    if (e.type === 'pointerup' && audio.duration) audio.currentTime = at(e) * audio.duration
+  }
+  return (
+    <div class="sw-prog" ref={bar} onPointerDown={(e) => { e.stopPropagation(); held.current = true; bar.current.classList.add('held'); bar.current.setPointerCapture(e.pointerId); move(e) }}
+      onPointerMove={move} onPointerUp={end} onPointerCancel={end}><i ref={line} /></div>
+  )
+}
 
 // Titres déjà montrés (gardés d'une fois sur l'autre) : Swipe ne les remontre plus.
 const SEEN_KEY = 'boum-swipe-seen'
@@ -109,7 +136,9 @@ export function Swipe() {
   const [cur, setCur] = useState(0)
   const [needTap, setNeedTap] = useState(false)
   const [paused, setPaused] = useState(false)
-  const [prog, setProg] = useState(0)
+  const [burst, setBurst] = useState(null) // cœur du double appui : { x, y, n }
+  const lastTap = useRef(0)
+  const tapTimer = useRef()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const fails = useRef(0)
@@ -170,8 +199,6 @@ export function Swipe() {
 
   useEffect(() => {
     more()
-    const tu = () => setProg(audio.duration ? audio.currentTime / audio.duration : 0)
-    audio.addEventListener('timeupdate', tu)
     // La musique repart (mini-lecteur, clavier…) : l'extrait se tait.
     const unsub = playing.subscribe((p) => { if (p && !audio.paused) { audio.pause(); setPaused(true) } })
     const unsubVol = volume.subscribe((v) => { audio.volume = v })
@@ -196,7 +223,7 @@ export function Swipe() {
     }
     el?.addEventListener('wheel', wheel, { passive: false })
     return () => {
-      audio.removeEventListener('timeupdate', tu)
+      clearTimeout(tapTimer.current)
       el?.removeEventListener('wheel', wheel)
       unsub()
       unsubVol()
@@ -214,7 +241,8 @@ export function Swipe() {
     shownAt.current = { i: cur, at: Date.now() }
     const t = items[cur]
     if (!t) return
-    setProg(0)
+    clearTimeout(tapTimer.current)
+    setBurst(null)
     if (!nowOpen.value) playAt(cur)
     if (items.length - cur < 6) more()
   }, [cur, items.length > 0])
@@ -231,7 +259,7 @@ export function Swipe() {
 
   // Souris : on peut aussi « glisser » comme sur un téléphone.
   const down = (e) => {
-    if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('button, a, input')) return
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('button, a, input, .sw-prog')) return
     drag.current = { y: e.clientY }
     dragged.current = false
   }
@@ -251,6 +279,31 @@ export function Swipe() {
   function togglePause() {
     if (audio.paused) playAt(cur, true)
     else { audio.pause(); setPaused(true) }
+  }
+
+  const like = (t, quiet) => {
+    const now = toggleLike(t)
+    acted.current.add(t.id)
+    nudge(t, now ? 3 : -2)
+    if (!quiet) toast(now ? 'Ajouté à tes coups de cœur' : 'Retiré des coups de cœur', { icon: 'heart-fill' })
+  }
+
+  // Un appui = pause, deux appuis = J'aime (jamais l'inverse). Relancer le son se fait tout de suite :
+  // l'iPhone l'exige pendant le toucher. La pause attend un instant de savoir si un second appui arrive.
+  const tap = (e, t) => {
+    if (dragged.current) { dragged.current = false; return }
+    const now = Date.now()
+    if (now - lastTap.current < 320) {
+      lastTap.current = 0
+      clearTimeout(tapTimer.current)
+      const r = e.currentTarget.getBoundingClientRect()
+      setBurst({ x: e.clientX - r.left, y: e.clientY - r.top, n: now })
+      if (!likes.value[t.id]) like(t, true)
+      return
+    }
+    lastTap.current = now
+    if (audio.paused) togglePause()
+    else tapTimer.current = setTimeout(togglePause, 320)
   }
 
   const full = (t) => {
@@ -282,34 +335,40 @@ export function Swipe() {
         return (
           <section class={`sw-card ${on ? 'on' : ''}`} key={t.id}>
             {near && <img class="sw-bg" src={artSize(t.artwork, 60)} alt="" />}
-            <div class="sw-shade" />
-            <div class="sw-main">
-              <div class="sw-art" onClick={() => { if (dragged.current) { dragged.current = false; return } on && togglePause() }} role="button" aria-label={paused ? 'Lecture' : 'Pause'}>
-                {near && <Artwork src={t.artwork} eager={on} />}
-                {on && paused && !needTap && <div class="sw-paused"><Icon name="play-fill" size={46} /></div>}
-              </div>
-              <div class="sw-meta">
-                <div class="sw-title">{t.title}{t.explicit && <span class="explicit">E</span>}</div>
-                <div class="sw-artist">{t.artist}{t.album ? ' · ' + t.album : ''}</div>
-                {KIND[t._k] && <span class={`sw-kind ${t._k}`}>{KIND[t._k]}</span>}
-              </div>
-              <div class="sw-prog"><i style={{ width: (on ? prog * 100 : 0) + '%' }} /></div>
-              <div class="sw-actions">
-                <button class={`sw-btn ${liked ? 'on' : ''}`} onClick={() => { const on = toggleLike(t); acted.current.add(t.id); nudge(t, on ? 3 : -2); toast(on ? 'Ajouté à tes coups de cœur' : 'Retiré des coups de cœur', { icon: 'heart-fill' }) }}>
-                  <Icon name={liked ? 'heart-fill' : 'heart'} size={24} /><span>J’aime</span>
+            <div class={'sw-stage' + (on && paused ? ' still' : '')}>
+              <div class="sw-cover">{near && <Artwork src={t.artwork} eager={on || i === cur + 1} />}</div>
+              <div class="sw-shade" />
+              <button class="sw-tap" tabIndex={on ? 0 : -1} aria-label={paused ? 'Lecture' : 'Pause'} onClick={(e) => { if (on) tap(e, t) }} />
+              {on && paused && !needTap && <div class="sw-paused"><Icon name="play-fill" size={40} /></div>}
+              {on && burst && <div class="sw-burst" key={burst.n} style={{ left: burst.x, top: burst.y }}><Icon name="heart-fill" size={110} /></div>}
+              <div class="sw-rail">
+                {t.artistId && <button class="sw-face" aria-label={'Voir ' + t.artist} onClick={() => openPage('artist/' + t.artistId)}>
+                  <Artwork src={near ? t.artistPicture || t.artwork : null} size={50} round icon="user" />
+                </button>}
+                <button class={`sw-btn ${liked ? 'on' : ''}`} aria-pressed={liked} onClick={() => like(t)}>
+                  <Icon name="heart-fill" size={34} /><span>J’aime</span>
                 </button>
                 <button class="sw-btn" onClick={(e) => openTrackMenu(e, t)}>
-                  <Icon name="plus" size={24} /><span>Ajouter</span>
+                  <Icon name="plus-bold" size={30} /><span>Ajouter</span>
                 </button>
-                <button class="sw-btn main" {...hoverProps(t)} onClick={() => full(t)}>
-                  <Icon name="play-fill" size={22} /><span>Écouter en entier</span>
+                <button class="sw-btn" onClick={() => shareTrack(t)}>
+                  <Icon name="share-network" size={31} /><span>Partager</span>
                 </button>
               </div>
-              {i === 0 && (
-                <div class="sw-hint">
-                  {FINE ? 'Molette, flèches ↑ ↓ ou boutons à droite pour changer de titre' : <><Icon name="caret-up" size={16} /> Fais glisser vers le haut pour le titre suivant</>}
-                </div>
-              )}
+              <div class="sw-main">
+                {i === 0 && (
+                  <div class="sw-hint">
+                    {FINE ? 'Molette ou flèches ↑ ↓ pour changer de titre' : <><Icon name="caret-up" size={16} /> Glisse vers le haut pour la suite</>}
+                  </div>
+                )}
+                {KIND[t._k] && <span class={`sw-kind ${t._k}`}>{KIND[t._k]}</span>}
+                <div class="sw-title">{t.title}{t.explicit && <span class="explicit">E</span>}</div>
+                <div class="sw-artist">{t.artist}{t.album && t.album !== t.title ? ' · ' + t.album : ''}</div>
+                <button class="sw-full" {...hoverProps(t)} onClick={() => full(t)}>
+                  <Icon name="play-fill" size={18} />Écouter en entier
+                </button>
+              </div>
+              {on ? <Progress key={t.id} /> : <div class="sw-prog"><i /></div>}
             </div>
           </section>
         )

@@ -384,6 +384,8 @@
 }
 .app.eco .spinner { animation: spin 1s steps(8) infinite !important; }
 .app.eco :is(.coll-glow, .sw-bg) { display: none; }
+.app.eco :is(.dj-disc, .sw-card.on .sw-cover img) { animation: none; }
+.app.eco :is(.mix-line, .dj-arm) { filter: none; }
 .app.eco .menu, .app.eco .toast { background: #161616; }
 .app.eco .scrub.drag .scrub-track { background: #444; }
 
