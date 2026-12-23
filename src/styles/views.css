@@ -399,6 +399,7 @@
 .safari-card ol b { font-size: inherit; }
 .mix-need { margin-top: 12px; padding: 14px 16px; border-radius: 14px; background: var(--surface); font-size: 14px; line-height: 1.4; }
 .mix-need p { margin: 0 0 10px; color: var(--text-2); }
+.mix-need .btn { margin: 0 8px 4px 0; }
 .mix-level .segmented { display: flex; }
 .mix-level .segmented button { flex: 1; height: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .mix-line, .mix-area { transition: none; } }

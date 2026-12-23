@@ -2467,6 +2467,10 @@ test('Test 3 dans Brave : installation proposée, réglage sans script et rien s
   })
   await page.getByText('Pubs bloquées par Brave').waitFor()
   assert.equal(await page.getByText('Extension passe-pubs').count(), 0)
+  await page.getByText('Extension pour le gain et le mixage', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Activer' }).click()
+  await page.getByText('brave://extensions').waitFor()
+  await page.getByRole('button', { name: 'Recharger Boum' }).waitFor()
   await card.getByRole('button', { name: 'Installer Boum' }).click()
   assert.equal(await page.evaluate(() => asked), true)
   await page.evaluate(() => dispatchEvent(new Event('appinstalled')))
@@ -2476,4 +2480,35 @@ test('Test 3 dans Brave : installation proposée, réglage sans script et rien s
   await page.route(/\/boum\/test3\/$/, route => route.fulfill({ contentType: 'text/html', body: html }))
   await page.goto(origin + '/boum/test3/')
   assert.deepEqual(await page.evaluate(() => { localStorage.setItem('boum-x', '1'); return [document.title, Object.keys(localStorage).includes('test3:boum-x')] }), ['Boum test 3', true])
+})
+
+test('Audius : même titre proposé une fois, jamais choisi sans un geste, remix écartés', async (t) => {
+  const page = await setup(t, true)
+  let asked = 0
+  const hit = (id, title, name, duration) => ({ id, title, duration, user: { id: 'u' + id, name }, artwork: {}, is_streamable: true })
+  await page.route('https://api.audius.co/v1/tracks/search**', route => {
+    asked++
+    route.fulfill({ json: { data: [hit('RMX', 'Essai Audius (Remix)', 'Artiste A', 200), hit('COV', 'Essai Audius', 'Quelqu’un', 200), hit('LONG', 'Essai Audius', 'Artiste A', 260), hit('BON', 'Artiste A - Essai Audius (feat. Zoé)', 'Artiste A', 201)] } })
+  })
+  const same = await page.evaluate(async () => {
+    const { sameTrack } = await import('/src/lib/sources/audius.js')
+    const r = (title, artist, duration) => ({ id: title, title, artist, duration })
+    const t = { title: 'Loyal', artist: 'ODESZA', duration: 207 }
+    return [[r('Loyal', 'ODESZA', 208)], [r('Loyal (Live)', 'ODESZA', 207)], [r('Loyal', 'Autre', 207)], [r('Loyal', 'ODESZA', 240)]].map(l => !!sameTrack(t, l))
+  })
+  assert.deepEqual(same, [true, false, false, false])
+  await page.evaluate(async () => {
+    window.song = { id: 'dz:777', src: 'deezer', title: 'Essai Audius', artist: 'Artiste A, Zoé', yt: 'aaaaaaaaaaa', ytPick: true, duration: 200 }
+    await import('/src/lib/audius-find.js')
+    ;(await import('/tests/ui-fixture.jsx')).mountOverlays()
+    p.playList([song])
+  })
+  await page.getByText('Ce son est sur Audius, sans pub').waitFor({ timeout: 20000 })
+  assert.equal(await page.evaluate(() => p.audioMatch(song)), null)
+  await page.getByRole('button', { name: 'Écouter' }).click()
+  await page.waitForFunction(() => p.audioMatch(song) === 'au:BON')
+  await page.getByRole('button', { name: 'Annuler' }).click()
+  await page.waitForFunction(() => p.audioMatch(song) === null)
+  await page.waitForTimeout(9500)
+  assert.equal(asked, 1)
 })

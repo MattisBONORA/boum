@@ -1,4 +1,5 @@
 // Audius : des millions de titres complets, gratuits et légaux, mis en ligne par les artistes.
+import { norm } from '../util.js'
 const API = 'https://api.audius.co/v1'
 const APP = 'boum-player'
 
@@ -46,5 +47,21 @@ export const trending = (genre, time = 'week') => au('/tracks/trending', { genre
 export const user = (id) => au('/users/' + id.replace(/^au:/, '')).then(mapUser)
 export const userTracks = (id) => au(`/users/${id.replace(/^au:/, '')}/tracks`, { limit: 50, sort: 'plays' }).then((d) => d.filter(ok).map(mapTrack))
 export const streamUrl = (id) => `${API}/tracks/${id.replace(/^au:/, '')}/stream?app_name=${APP}`
+
+// Le même enregistrement, publié par l'artiste lui-même. Tri volontairement strict : Audius est plein
+// de reprises et de remix qui portent le même nom. Mieux vaut ne rien proposer que proposer un faux.
+const VARIANT = /\b(cover|remix|rmx|mix|live|karaoke|instrumental|acoustic|acoustique|sped|speed|slowed|reverb|nightcore|edit|mashup|bootleg|tribute|flip|rework|remake|vip|demo|8d|type beat|snippet|preview|extended|acapella|a cappella)\b/g
+const variants = (s) => [...new Set(String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(VARIANT) || [])].sort().join()
+export function sameTrack(t, list) {
+  const title = norm(t.title), kind = variants(t.title)
+  const artists = String(t.artist || '').split(/,|&|\/|\bfeat\.?\b|\bft\.?\b| x | et /i).map(norm).filter(Boolean)
+  if (!title || !artists.length || !(t.duration > 0)) return null
+  return list.find((r) => {
+    const by = norm(r.artist)
+    // « Artiste - Titre » : on retire le nom de l'artiste avant de comparer.
+    const names = [norm(r.title), ...String(r.title).split(/\s[-–—]\s/).slice(1).map(norm)]
+    return artists.includes(by) && names.includes(title) && variants(r.title) === kind && Math.abs(r.duration - t.duration) <= 4
+  }) || null
+}
 
 export const GENRES = ['Electronic', 'Hip-Hop/Rap', 'Lo-Fi', 'Pop', 'R&B/Soul', 'House', 'Alternative', 'Rock', 'Ambient', 'Jazz', 'Techno', 'Dubstep', 'Trap']

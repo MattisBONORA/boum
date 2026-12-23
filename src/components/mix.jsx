@@ -71,7 +71,8 @@ export function MixSettings({ compact }) {
     </div>}
     {key !== 'original' && mode.value === 'yt' && !live && (!ytExtVer.value || oldScript) &&
       <div class="mix-need">
-        <p>{oldScript ? `La version ${ytExtVer.value} du passe-pubs ne sait pas mixer les vidéos.` : 'Sur YouTube, le mixage passe par ' + (phone ? 'le script' : 'l’extension') + ' passe-pubs.'}</p>
+        <p>{oldScript ? `La version ${ytExtVer.value} du passe-pubs ne sait pas mixer les vidéos.` : 'Sur YouTube, le mixage passe par ' + (phone ? 'le script' : 'l’extension') + ' passe-pubs. ' + (phone ? 'Il n’est pas détecté : si tu viens de l’installer, recharge Boum.' : 'Elle n’est pas détectée : si tu viens de l’installer, recharge Boum.')}</p>
+        {!oldScript && !phone && <button class="btn btn-tinted btn-sm" onClick={() => location.reload()}>Recharger Boum</button>}
         <a class="btn btn-tinted btn-sm" href={import.meta.env.BASE_URL + (phone ? 'boum-' + scriptVersion + '.user.js' : 'boum-extension.zip')}>Installer la version {scriptVersion}</a>
       </div>}
     {!compact && <p class="dim small" style={{margin: '8px 4px'}}>Le mixage s’applique à tes fichiers, à Audius, Jamendo, Internet Archive et aux extraits. Pour les vidéos YouTube, il faut l’extension ou le script {scriptVersion}. SoundCloud garde son son d’origine, car son lecteur est fermé. Le mode éco et la priorité à l’arrière-plan privilégient aussi le son d’origine.</p>}

@@ -145,10 +145,10 @@ function copyDiag() {
   else prompt('Copie ce texte :', text)
 }
 
-// Dans Brave, aucun script à installer.
+// Brave s'occupe des pubs. L'extension y reste utile pour le gain et le mixage des vidéos.
 function BraveRow() {
   return <Row icon="check-circle-fill" color="#30d158" title="Pubs bloquées par Brave"
-    hint="Aucune extension à installer. Si une pub passe quand même, ouvre Boum dans un onglet de Brave et vérifie que ses protections (l’icône du lion) sont activées pour cette page.">
+    hint="Si une pub passe quand même, ouvre Boum dans un onglet de Brave et vérifie que ses protections (l’icône du lion) sont activées pour cette page.">
     <span class="dim2" style={{ fontSize: 13 }}>Brave</span>
   </Row>
 }
@@ -173,7 +173,7 @@ export function ExtRow() {
   const delay = lastStart.value
   const seconds = (ms) => ms < 100 ? 'moins de 0,1 s' : (ms / 1000).toFixed(1).replace('.', ',') + ' s'
   const edge = /Edg\//.test(navigator.userAgent)
-  const page = edge ? 'edge://extensions' : 'chrome://extensions'
+  const page = (isBrave.value ? 'brave' : edge ? 'edge' : 'chrome') + '://extensions'
   const copy = () => { navigator.clipboard?.writeText(page).then(() => toast('Adresse copiée : colle-la dans un nouvel onglet'), () => {}) }
   if (isHandheld()) {
     const ios = isIOS()
@@ -232,10 +232,10 @@ export function ExtRow() {
       </>
     )
   }
-  if (brave) return <BraveRow />
   return (
     <>
-      <Row icon="puzzle-piece" color={old ? '#ff9f0a' : '#30d158'} title="Extension passe-pubs" hint={old ? `Chrome utilise encore la version ${ytExtVer.value}. La ${scriptVersion} est disponible.` : on ? 'Détectée pendant cette session. Elle tente d’avancer les pubs YouTube.' : 'Sur ordinateur (Chrome ou Edge), elle passe les pubs YouTube toute seule. Les titres démarrent beaucoup plus vite.'}>
+      {isBrave.value && <BraveRow />}
+      <Row icon="puzzle-piece" color={old ? '#ff9f0a' : '#30d158'} title={isBrave.value ? 'Extension pour le gain et le mixage' : 'Extension passe-pubs'} hint={isBrave.value && !on ? 'Pas détectée. Brave bloque les pubs, mais il faut l’extension pour le gain et le mixage des vidéos YouTube.' : old ? `${isBrave.value ? 'Brave' : 'Chrome'} utilise encore la version ${ytExtVer.value}. La ${scriptVersion} est disponible.` : on ? 'Détectée pendant cette session. Elle tente d’avancer les pubs YouTube.' : 'Sur ordinateur (Chrome ou Edge), elle passe les pubs YouTube toute seule. Les titres démarrent beaucoup plus vite.'}>
         {old ? <button class="btn btn-tinted btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Mettre à jour'}</button>
           : on ? <span class="dim2" style={{ fontSize: 13 }}>{'Active' + (ytExtVer.value ? ' · ' + ytExtVer.value : '')}</span>
           : <button class="btn btn-tinted btn-sm" onClick={() => setOpen(!open)}>{open ? 'Fermer' : 'Activer'}</button>}
@@ -253,6 +253,7 @@ export function ExtRow() {
       )}
       {!on && open && (
         <div class="set-text ext-steps">
+          <p>Tu l’as déjà installée ? <button class="btn btn-tinted btn-sm" onClick={() => location.reload()}>Recharger Boum</button> puis lance un titre YouTube.</p>
           <ol>
             <li><a class="btn btn-tinted btn-sm" href={import.meta.env.BASE_URL + 'boum-extension.zip'} download>Télécharger l’extension</a></li>
             <li>Ouvre le fichier téléchargé et fais glisser le dossier <b>boum-extension</b> sur ton Bureau (ou clic droit → Extraire tout).</li>

@@ -1,4 +1,5 @@
 import { isBrave } from '../lib/brave.js'
+import { onAudius, useAudius } from '../lib/audius-find.js'
 import { MobileHandoff } from './mobile-handoff.jsx'
 import { QueueHandoff } from './queue-handoff.jsx'
 import { MixSettings } from './mix.jsx'
@@ -7,7 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast, closeToast } from './toast.js'
 import { go, href } from '../lib/router.js'
-import { nowOpen, playNext, addToQueue, playList, removeFromQueue, current, pendingTrack, replay } from '../lib/player.js'
+import { nowOpen, playNext, addToQueue, playList, playNow, removeFromQueue, current, pendingTrack, replay } from '../lib/player.js'
 import { ytExtVer, pipActive, pipAvailable, showMiniPlayerButton, ytContent, ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
@@ -66,6 +67,7 @@ export function openTrackMenu(e, t, ctx = {}) {
     { sep: true },
     t.albumId?.startsWith('dz:') && { icon: 'vinyl-record', label: 'Aller à l’album', run: () => go('album/' + t.albumId) },
     t.artistId && !t.artistId.startsWith('lib:') && { icon: 'user', label: 'Aller à l’artiste', run: () => go('artist/' + t.artistId) },
+    onAudius(t) && { icon: 'music-notes', label: 'Écouter la version Audius', run: () => { useAudius(t); if (current.value?.id !== t.id) playNow(t) } },
     { icon: 'arrow-square-out', label: 'Ouvrir dans…', run: () => openSheet('openIn', { track: t }) },
     !['local', 'audius', 'youtube', 'jamendo', 'archive', 'soundcloud'].includes(t.src) && { icon: 'warning', label: 'Mauvaise version (remix, live…)', run: () => reportBad(t) },
     String((tracks.value[t.id] || t).ytBad || '') && { icon: 'arrow-u-up-left', label: 'Annuler « Mauvaise version »', run: () => { undoBadVersion(t); toast('Version d’origine remise', { icon: 'check-circle-fill' }); if (current.value?.id === t.id) replay() } },
