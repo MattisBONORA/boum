@@ -2500,6 +2500,15 @@ test('Audius : même titre proposé une fois, jamais choisi sans un geste, remix
     return [[r('Loyal', 'ODESZA', 208)], [r('Loyal (Live)', 'ODESZA', 207)], [r('Loyal', 'Autre', 207)], [r('Loyal', 'ODESZA', 240)]].map(l => !!sameTrack(t, l))
   })
   assert.deepEqual(same, [true, false, false, false])
+  const copies = await page.evaluate(async () => {
+    const { sameCopy } = await import('/src/lib/sources/audius.js')
+    const t = { title: 'Skyfall', artist: 'Adele', duration: 286 }
+    return [['Adele_Skyfall_Ost_Skyfall', 286], ['Adele - Skyfall (Official Lyric Video) [DeumyOzKqgI]', 289], ['Skyfall', 286], ['Adele - Skyfall (Piano)', 286],
+      ['Adele - Skyfall (Cover)', 286], ['Adele - Skyfall [Slowed + Reverb]', 286], ['Adele - Skyfall', 320], ['Adele - Hello', 286], ['DJ Truc - Adele Skyfall', 286]]
+      .map(([title, duration]) => !!sameCopy(t, [{ title, duration, artist: 'Quelqu’un' }]))
+      .concat(!!sameCopy({ title: 'Adele', artist: 'Adele', duration: 200 }, [{ title: 'Adele', duration: 200, artist: 'X' }]))
+  })
+  assert.deepEqual(copies, [true, true, false, false, false, false, false, false, false, false])
   await page.evaluate(async () => {
     window.song = { id: 'dz:777', src: 'deezer', title: 'Essai Audius', artist: 'Artiste A, Zoé', yt: 'aaaaaaaaaaa', ytPick: true, duration: 200 }
     await import('/src/lib/audius-find.js')
@@ -2782,7 +2791,7 @@ test('Ordinateur : le suivant se prépare aussi quand Boum est caché, jamais su
 test('Audius : le message revient à la visite suivante, et la pastille reste affichée', async (t) => {
   const page = await setup(t)
   await page.evaluate(async () => {
-    localStorage.setItem('boum-audius-vus2', JSON.stringify({ 'dz:0': ['au:BON', Date.now()] }))
+    localStorage.setItem('boum-audius-vus3', JSON.stringify({ 'dz:0': ['au:BON', Date.now()] }))
     yt.setEnergySaver(false)
     await import('/src/lib/audius-find.js')
     const f = await import('/tests/ui-fixture.jsx')
