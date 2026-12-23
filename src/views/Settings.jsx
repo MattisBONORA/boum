@@ -148,8 +148,8 @@ function copyDiag() {
 // Brave s'occupe des pubs. L'extension y reste utile pour le gain et le mixage des vidéos.
 function BraveRow() {
   return <Row icon="check-circle-fill" color="#30d158" title="Pubs bloquées par Brave"
-    hint="Si une pub passe quand même, ouvre Boum dans un onglet de Brave et vérifie que ses protections (l’icône du lion) sont activées pour cette page.">
-    <span class="dim2" style={{ fontSize: 13 }}>Brave</span>
+    hint="Si une pub passe, recharge Boum : Brave a besoin d’une minute après son installation ou une mise à jour. Vérifie aussi que l’icône du lion est active sur cette page.">
+    <button class="btn btn-gray btn-sm" onClick={copyDiag}>Copier le journal</button>
   </Row>
 }
 

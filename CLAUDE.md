@@ -85,6 +85,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 ## Test 3 : application installée depuis Brave
 - `src/lib/brave.js` (détection, installation) et `src/components/brave.jsx` (carte de l'accueil).
 - Mesuré le 23/12/2026 sur Windows, en fenêtre d'application : Brave retire `adPlacements` et `adSlots` du lecteur intégré (0 pub prévue sur 4 titres, contre 1 par titre dans Chrome).
+- Un lecteur YouTube ouvert avant l'arrivée des listes de Brave (juste après son installation) garde ses pubs jusqu'au rechargement de la page. `src/lib/brave-ads.js` propose alors de recharger.
 - L'extension reste utile dans Brave pour le gain et le mixage des vidéos YouTube. Elle n'entre pas dans les lecteurs déjà ouverts : il faut recharger Boum après l'installation.
 - `src/lib/audius-find.js` : « Ce son est sur Audius ». Une recherche par titre après 8 s d'écoute (jamais en mode éco), réponse gardée 30 jours. `sameTrack` est strict : compte de l'artiste, même titre, durée à 4 s près. Jamais de changement de version sans un geste.
 - iPhone : une icône d'écran d'accueil tourne avec le moteur de Safari, jamais avec Brave. Android : pas encore essayé.

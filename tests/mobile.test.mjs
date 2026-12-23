@@ -2512,3 +2512,18 @@ test('Audius : même titre proposé une fois, jamais choisi sans un geste, remix
   await page.waitForTimeout(9500)
   assert.equal(asked, 1)
 })
+
+test('Brave laisse passer une pub : rechargement proposé une seule fois, jamais ailleurs', async (t) => {
+  const page = await setup(t, true)
+  await page.evaluate(async () => {
+    window.b = await import('/src/lib/brave.js')
+    await import('/src/lib/brave-ads.js')
+    window.toasts = (await import('/src/components/toast.js')).toasts
+    b.isBrave.value = false
+    yt.ytAd.value = true
+    yt.ytAd.value = false
+  })
+  assert.equal(await page.evaluate(() => toasts.value.length), 0)
+  assert.equal(await page.evaluate(() => { b.isBrave.value = true; yt.ytAd.value = true; return toasts.value[0]?.action.label }), 'Recharger Boum')
+  assert.equal(await page.evaluate(() => { toasts.value = []; yt.ytAd.value = false; yt.ytAd.value = true; return toasts.value.length }), 0)
+})
