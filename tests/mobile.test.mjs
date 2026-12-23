@@ -2527,3 +2527,31 @@ test('Brave laisse passer une pub : rechargement proposé une seule fois, jamais
   assert.equal(await page.evaluate(() => { b.isBrave.value = true; yt.ytAd.value = true; return toasts.value[0]?.action.label }), 'Recharger Boum')
   assert.equal(await page.evaluate(() => { toasts.value = []; yt.ytAd.value = false; yt.ytAd.value = true; return toasts.value.length }), 0)
 })
+
+test('Titre lent sans pub : la musique en cours continue jusqu’au démarrage du suivant', async (t) => {
+  const page = await setup(t, true)
+  await page.clock.install()
+  await page.evaluate(() => {
+    const load = YT.Player.prototype.playVideo
+    window.lent = true
+    YT.Player.prototype.playVideo = function () { if (lent && this.id === 'video4') { window.relais = this; return this.state(3) } return load.call(this) }
+    p.playList(list)
+  })
+  for (let i = 0; i < 30 && !await page.evaluate(() => p.playing.value); i++) await page.clock.runFor(200)
+  await page.evaluate(() => p.playNow(list[4]))
+  const now = () => page.evaluate(() => [active().id, p.playing.value, p.pendingTrack.value?.id, events.filter(v => v === 'video4').length])
+  // 9 s sans rien : avant, tout était coupé puis rechargé au bout de 4,5 s.
+  for (let i = 0; i < 18; i++) await page.clock.runFor(500)
+  assert.deepEqual(await now(), ['video0', true, 'dz:4', 1])
+  await page.evaluate(() => { lent = false; relais.playVideo() })
+  for (let i = 0; i < 20 && await page.evaluate(() => active().id) !== 'video4'; i++) await page.clock.runFor(250)
+  assert.deepEqual(await now(), ['video4', true, undefined, 1])
+  // Toujours rien après deux essais : le morceau actuel continue.
+  await page.evaluate(() => {
+    const load = YT.Player.prototype.playVideo
+    YT.Player.prototype.playVideo = function () { if (this.id === 'video3') return; return load.call(this) }
+    p.playNow(list[3])
+  })
+  for (let i = 0; i < 60; i++) await page.clock.runFor(500)
+  assert.deepEqual(await page.evaluate(() => [active().id, p.playing.value, p.pendingTrack.value]), ['video4', true, null])
+})

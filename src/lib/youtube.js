@@ -742,10 +742,15 @@ if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => cur, st: () => ({
 // Le relais charge la vidéo sans le son, laisse passer sa pub (le passe-pubs l'avance s'il est là),
 // puis s'arrête au début du morceau : « prêt ». Au changement de titre, il prend la main en fondu.
 const WARM_MAX = 75000
+// Préparation interrompue par une pub ou par un chargement trop lent : la vidéo n'est pas en cause,
+// donc la musique en cours ne doit pas être coupée. Une vidéo illisible (erreur du lecteur) n'en fait pas partie.
 export function warmAdFailed(id) {
   const w = warmOf(id)?.warm
-  return w?.state === 'failed' && w.hadAd
+  return w?.state === 'failed' && (w.hadAd || !!w.slow)
 }
+// Sans pub aussi, YouTube met parfois 6 à 9 s à envoyer le son (mesuré dans Brave le 23/12/2026).
+// À 4,5 s, le titre était jugé en panne : la musique se coupait et tout repartait de zéro.
+const STALL_MAX = 12000
 
 // Une fois la pub coupée par le script, YouTube retient le morceau pendant la durée minimale de la
 // pub : 4 à 5 s en général, 16 s mesurées avec deux pubs, sans doute 30 s au pire. Le lecteur est
@@ -872,7 +877,7 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
   const read = () => {
     if (!alive()) return
     const now = Date.now()
-    if (now - w.since > WARM_MAX || (!held(sl) && now - w.lastMove > (w.hadAd ? 12000 : 4500))) { failWarm(sl, w); return }
+    if (now - w.since > WARM_MAX || (!held(sl) && now - w.lastMove > STALL_MAX)) { w.slow = true; failWarm(sl, w); return }
     let x
     try { x = sample(p, id, dur, w.prev) } catch { schedule(400); return }
     const changed = w.prev?.vid !== x.vid
