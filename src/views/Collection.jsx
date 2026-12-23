@@ -1,4 +1,4 @@
-import { Artwork, Mosaic, Btn, IconBtn, Icon, TrackList, TrackRow, hoverProps, Section, Shelf, Card, useAsync, ErrorBox, Loading, Empty, BackBar } from '../components/ui.jsx'
+import { artSize, Artwork, Mosaic, Btn, IconBtn, Icon, TrackList, TrackRow, hoverProps, Section, Shelf, Card, useAsync, ErrorBox, Loading, Empty, BackBar } from '../components/ui.jsx'
 import { route, href, go } from '../lib/router.js'
 import { playList, playNow } from '../lib/player.js'
 import { useState, useEffect, useRef } from 'preact/hooks'
@@ -20,7 +20,7 @@ export function CollHeader({ kind, title, art, artTracks, artist, artistId, meta
   const total = list.reduce((s, t) => s + (t.duration || 0), 0)
   return (
     <>
-      <div class="coll-glow">{(art || artTracks?.[0]?.artwork) && <img src={art || artTracks[0].artwork} alt="" />}</div>
+      <div class="coll-glow">{(art || artTracks?.[0]?.artwork) && <img src={artSize(art || artTracks[0].artwork, 60)} alt="" />}</div>
       <div class="coll-head">
         <div class="coll-art">{art ? <Artwork src={art} eager /> : <Mosaic tracks={artTracks || list} />}</div>
         <div class="coll-info">
@@ -74,7 +74,7 @@ export function Album() {
       <div class="view">
         <BackBar />
         <CollHeader kind="Album" title={a.title} art={a.artwork} artist={a.artist} meta="Dans ta bibliothèque" list={list} />
-        <TrackList tracks={list} numbered showAlbum={false} />
+        <TrackList tracks={list} numbered showAlbum={false} by={a.artist} />
       </div>
     )
   }
@@ -98,7 +98,7 @@ function DzAlbum({ id }) {
           { icon: 'playlist', label: 'Ajouter à une playlist', run: () => openSheet('addToPlaylist', { tracks: a.tracks }) },
           { icon: 'lightning', label: 'Blind test sur cet album', run: () => go('blindtest?source=album:' + a.id) }
         ]} />
-      <TrackList tracks={a.tracks} numbered showAlbum={false} />
+      <TrackList tracks={a.tracks} numbered showAlbum={false} by={a.artist} />
       <div class="coll-foot">{a.date && new Date(a.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}<br />{a.label && `℗ ${a.label}`}</div>
       {others.length > 0 && <Section title={`Plus de ${a.artist}`}><Shelf>{others.map((x) => <Card item={x} kind="album" to={href('album/' + x.id)} sub={x.year} />)}</Shelf></Section>}
     </div>
@@ -133,9 +133,11 @@ export function Playlist() {
     <div class="view">
       <BackBar title={p.name} />
       <CollHeader kind={p.shared ? 'Playlist de la famille' : 'Playlist'} title={p.name} art={p.cover} artTracks={list} meta={(p.shared ? 'Partagée' + (p.by ? ' par ' + p.by : '') + ' · ' : '') + (p.updated ? 'Modifiée le ' + new Date(p.updated).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '')} desc={p.desc} list={list}
-        actions={[{ icon: 'pencil-simple', label: 'Renommer', run: edit }, { icon: 'export', label: 'Exporter', run: () => exportPlaylist(p.name, list) }, { icon: 'dots-three-bold', label: 'Plus', run: more }]}
-        extra={<div class="mobile-only" style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8 }}><Btn kind="gray" class="btn-sm" icon="dots-three-bold" onClick={more}>Options</Btn></div>} />
-      <PlaylistAdd p={p} list={list} />
+        actions={[{ icon: 'pencil-simple', label: 'Renommer', run: edit }, { icon: 'export', label: 'Exporter', run: () => exportPlaylist(p.name, list) }, { icon: 'dots-three-bold', label: 'Plus', run: more }]} />
+      <div class="pl-bar">
+        <PlaylistAdd p={p} list={list} />
+        <Btn kind="gray" class="btn-sm mobile-only" icon="dots-three-bold" onClick={more}>Options</Btn>
+      </div>
       {list.length > 0 && (p.shared ? (
         // Playlist de la famille : chaque titre dit qui l'a ajouté. On ne retire que ses propres ajouts
         // (l'organisateur et le créateur de la playlist peuvent tout retirer).

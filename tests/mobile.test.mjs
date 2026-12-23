@@ -577,7 +577,7 @@ test('Le bouton Actif exige la réponse du script dans la bonne iframe et dispar
   assert.equal(await activeBtn.count(), 0)
   await page.evaluate(() => p.playList(list))
   await activeBtn.waitFor()
-  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.14')
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.15')
   await page.route('https://www.youtube.com/embed/empty', (route) => route.fulfill({ contentType: 'text/html', body: '<body></body>' }))
   await page.evaluate(() => new Promise(resolve => {
     const frame = active().frame
@@ -1124,15 +1124,15 @@ test('Safari bloqué en mémoire tampon, le même titre repart sans recherche', 
 test('Un ancien script propose la mise à jour vers le fichier mobile versionné', async t => {
   const page = await setup(t)
   await page.route('https://www.youtube.com/embed/**', route => route.fulfill({
-    contentType: 'text/html', body: embed.replace("const VER = '1.14'", "const VER = '1.6'")
+    contentType: 'text/html', body: embed.replace("const VER = '1.15'", "const VER = '1.6'")
   }))
   await page.evaluate(async () => {
     await (await import('/tests/ui-fixture.jsx')).mountExtension()
     p.playList(list.slice(0, 1))
   })
   await page.getByRole('button', { name: 'Mettre à jour le passe-pubs mobile' }).waitFor()
-  const link = page.getByRole('link', { name: 'Installer la version 1.14' })
-  assert.match(await link.getAttribute('href'), /boum-1\.14\.user\.js$/)
+  const link = page.getByRole('link', { name: 'Installer la version 1.15' })
+  assert.match(await link.getAttribute('href'), /boum-1\.15\.user\.js$/)
   assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.6')
 })
 
@@ -2216,9 +2216,9 @@ test('Passe-pubs, démarre même si YouTube refuse le script dans sa page', { sk
   const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: id, worldName: 'gestionnaire' })
   const run = () => cdp.send('Runtime.evaluate', { expression: script, contextId: executionContextId })
   assert.equal((await run()).exceptionDetails, undefined)
-  assert.equal(await frame.evaluate(() => document.documentElement.getAttribute('data-boum-pubs')), '1.14')
+  assert.equal(await frame.evaluate(() => document.documentElement.getAttribute('data-boum-pubs')), '1.15')
   await run()
-  await page.waitForFunction(() => yt.ytExtVer.value === '1.14')
+  await page.waitForFunction(() => yt.ytExtVer.value === '1.15')
   // Vrai média de 10 s : les valeurs simulées de la page sont invisibles depuis l'espace isolé.
   const wav = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(preview)).arrayBuffer())))
   const started = Date.now()
@@ -2332,4 +2332,53 @@ test('Gain sur ordinateur, vidéo locale réelle à volume nul et retour sans re
   await page.waitForFunction(() => !yt.ytEq.value)
   assert.deepEqual(await frame.evaluate(() => [v.volume, v.paused, v.muted]), [0, false, true])
   assert.deepEqual(await page.evaluate(() => events), ['video0'])
+})
+
+test('Écran noir en éco, seul après trente secondes, un toucher rallume sans couper le son', async t => {
+  const page = await setup(t)
+  await page.clock.install()
+  await page.evaluate(async () => {
+    window.locks = 0
+    Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => { locks++; return { addEventListener() {}, release: async () => { locks-- } } } } })
+    window.night = await import('/src/lib/night.js')
+    await (await import('/tests/ui-fixture.jsx')).mountApp('')
+    yt.setEnergySaver(true)
+    p.queue.value = [{ id: 'dz:n1', src: 'deezer', title: 'Nuit', artist: 'Artiste', duration: 200 }]
+    p.qi.value = 0; p.mode.value = 'yt'; p.playing.value = true
+  })
+  await page.clock.runFor(20000)
+  await page.mouse.click(200, 5)
+  await page.clock.runFor(20000)
+  assert.equal(await page.evaluate(() => night.asleep.value), false)
+  await page.clock.runFor(11000)
+  await page.waitForSelector('.night')
+  assert.deepEqual(await page.evaluate(() => [locks, getComputedStyle(document.querySelector('.tabbar')).visibility, !!document.querySelector('.mini')]), [1, 'hidden', false])
+  await page.locator('.night').click()
+  await page.waitForSelector('.night', { state: 'detached' })
+  assert.deepEqual(await page.evaluate(() => [locks, p.playing.value, !!document.querySelector('.mini')]), [0, true, true])
+  // Réglage coupé : plus rien d'automatique, le bouton du lecteur éco marche toujours.
+  await page.evaluate(() => { night.setAutoNight(false); p.nowOpen.value = true })
+  await page.clock.runFor(70000)
+  assert.equal(await page.evaluate(() => night.asleep.value), false)
+  await page.getByRole('button', { name: 'Écran noir' }).click()
+  await page.waitForSelector('.night')
+  // Boum a besoin d'un toucher : l'écran se rallume.
+  await page.evaluate(() => { p.audioNeedsTap.value = true })
+  await page.waitForSelector('.night', { state: 'detached' })
+  await page.evaluate(() => { p.audioNeedsTap.value = false; p.playing.value = false; yt.setEnergySaver(false) })
+})
+
+test('Vignettes à la bonne taille et vidéo réduite seulement en éco', async t => {
+  const page = await setup(t)
+  const sizes = await page.evaluate(async () => {
+    const { artSize } = await import('/src/components/ui.jsx')
+    const u = 'https://cdn-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg'
+    const n = (...a) => /\/(\d+)x/.exec(artSize(u, ...a))[1]
+    const normal = [n(46), n(), n(undefined, true)]
+    yt.setEnergySaver(true)
+    const eco = [n(46), n(), n(undefined, true)]
+    yt.setEnergySaver(false)
+    return { normal, eco, other: artSize('https://i.ytimg.com/vi/x/hqdefault.jpg', 46) }
+  })
+  assert.deepEqual(sizes, { normal: ['250', '500', '1000'], eco: ['250', '250', '500'], other: 'https://i.ytimg.com/vi/x/hqdefault.jpg' })
 })

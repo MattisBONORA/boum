@@ -9,6 +9,7 @@ import { settings, setSetting, exportBackup, importBackup, offline, libraryTrack
 import { ACCENTS, APP_NAME, YT_KEY } from '../config.js'
 import { syncEnabled, user, syncState, lastSync, syncError, signIn, signUp, signOut, resetPassword, syncNow, family, getFamilyCode, setFamilyCode, setFamilyKey, listMembers, removeMember } from '../lib/sync.js'
 import { downloadFile, isIOS, isHandheld, isStandalone, plural } from '../lib/util.js'
+import { autoNight, setAutoNight } from '../lib/night.js'
 import { energySaver, setEnergySaver, ytKey, ytExtVer, reloadExtension, ytChecking, checkExtension, ytFailure, ytQuota, searchesOut, lastWarmMs, lastAdMs } from '../lib/youtube.js'
 import { toast } from '../components/toast.js'
 import { pickFiles } from './Library.jsx'
@@ -87,14 +88,14 @@ function Family() {
   if (!admin) {
     return (
       <div class="set-card"><div class="set-text">
-        Tu fais partie de la famille ({f.size + 1} personne{f.size ? 's' : ''}). {f.ytKey ? 'La clé YouTube de la famille est utilisée pour toi, sauf si tu mets la tienne dans « Lecture intégrale » : tu auras alors tes 100 recherches à toi.' : 'L’organisateur n’a pas encore partagé de clé YouTube : mets la tienne dans « Lecture intégrale ».'} Les vidéos trouvées par l’un servent à tous, sans rien dépenser.
+        Tu fais partie de la famille ({(f.size || 0) + 1} personne{f.size ? 's' : ''}). {f.ytKey ? 'La clé YouTube de la famille est utilisée pour toi, sauf si tu mets la tienne dans « Lecture intégrale » : tu auras alors tes 100 recherches à toi.' : 'L’organisateur n’a pas encore partagé de clé YouTube : mets la tienne dans « Lecture intégrale ».'} Les vidéos trouvées par l’un servent à tous, sans rien dépenser.
       </div></div>
     )
   }
   return (
     <div class="set-card">
       <div class="set-text">
-        Tu es l’organisateur. {f.size + 1} personne{f.size ? 's' : ''} sur 15. Seuls ceux qui ont le code d’accès peuvent entrer ; les autres ne voient que l’écran de connexion.
+        Tu es l’organisateur. {(f.size || 0) + 1} personne{f.size ? 's' : ''} sur 15. Seuls ceux qui ont le code d’accès peuvent entrer ; les autres ne voient que l’écran de connexion.
       </div>
       <div class="set-text">
         <form style={{ display: 'flex', gap: 8 }} onSubmit={async (e) => { e.preventDefault(); const v = e.target.code.value.trim(); if (v.length < 4) { toast('4 caractères au moins'); return } await setFamilyCode(v); setCode(v); e.target.reset(); toast('Nouveau code enregistré : ceux qui sont déjà entrés restent') }}>
@@ -157,7 +158,8 @@ export function ExtRow() {
   }, [energySaver.value])
   const [open, setOpen] = useState(false)
   const on = !!ytExtVer.value
-  const old = on && ytExtVer.value.localeCompare(scriptVersion, 'en', { numeric: true }) < 0
+  // La 1.15 n'ajoute que l'économie d'énergie sur téléphone : sur ordinateur, la 1.14 suffit.
+  const old = on && ytExtVer.value.localeCompare('1.14', 'en', { numeric: true }) < 0
   const delay = lastStart.value
   const seconds = (ms) => ms < 100 ? 'moins de 0,1 s' : (ms / 1000).toFixed(1).replace('.', ',') + ' s'
   const edge = /Edg\//.test(navigator.userAgent)
@@ -177,9 +179,13 @@ export function ExtRow() {
           <Switch checked={backgroundAudio.value} onChange={setBackgroundAudio} label="Priorité à l’arrière-plan" />
         </Row>
         <Row icon="lightning-fill" color="#e2a126" title="Économie d’énergie"
-          hint="Lecteur noir et jaune, commandes essentielles, sans clip. Boum prépare le prochain titre YouTube dans les 30 dernières secondes si l’app reste visible et la connexion le permet.">
+          hint="Lecteur noir et jaune, sans clip, sans flou ni animation, petites pochettes. La vidéo YouTube cachée passe en 144p, avec le même son (script 1.15). Le titre suivant se prépare dans les 30 dernières secondes.">
           <Switch checked={energySaver.value} onChange={setEnergySaver} label="Économie d’énergie" />
         </Row>
+        {energySaver.value && <Row icon="moon" color="#3a3a3c" title="Écran noir pendant l’écoute"
+          hint="Après 30 secondes sans toucher l’écran, il ne reste que l’heure et le titre, presque éteints. Un toucher rallume. Les titres YouTube continuent, car Boum reste ouvert.">
+          <Switch checked={autoNight.value} onChange={setAutoNight} label="Écran noir pendant l’écoute" />
+        </Row>}
         <Row icon="puzzle-piece" color={outdated ? '#ff9f0a' : '#30d158'} title="Passe-pubs mobile"
           hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${outdated ? 'Version ' + scriptVersion + ' disponible.' : ''}` : needsSafari() ? 'Boum est ouvert depuis son icône en plein écran. L’iPhone n’y lance pas les scripts, donc les pubs durent en entier. Ouvre Boum dans Safari.' : !ios && !/Firefox/i.test(navigator.userAgent) ? 'Ce navigateur ne lance pas les scripts, donc les pubs durent en entier. Ouvre Boum dans ' + browser + '.' : 'Pas détecté : sans lui, les pubs durent en entier. Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
           <button class={`btn btn-sm ${on && !outdated ? 'ext-active' : 'btn-tinted'}`} aria-expanded={open}

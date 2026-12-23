@@ -4,7 +4,7 @@ import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime, isHandheld } from '../lib/util.js'
 import { current, playing, playNow, excerptOnly, hoverPrep, prepState } from '../lib/player.js'
-import { knownVideo } from '../lib/youtube.js'
+import { knownVideo, energySaver } from '../lib/youtube.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
 import { toast } from './toast.js'
@@ -34,13 +34,23 @@ export function Btn({ icon, children, onClick, kind = 'fill', class: cls = '', d
   return <button type="button" class={`btn btn-${kind} ${cls}`} onClick={onClick} disabled={disabled}>{inner}</button>
 }
 
+// Pochettes Deezer à la bonne taille : une vignette de 46 px n'a pas besoin d'une image de 1000 px.
+// En mode éco, encore plus petit.
+const CDN = /^(https:\/\/[^/]*dzcdn\.net\/.+\/)\d+x\d+-/
+export function artSize(src, px, eager) {
+  if (!src || !CDN.test(src)) return src
+  const eco = energySaver.value
+  const n = px && px <= 80 ? 250 : eco ? (eager ? 500 : 250) : eager ? 1000 : 500
+  return src.replace(CDN, '$1' + n + 'x' + n + '-')
+}
+
 export function Artwork({ src, size, round, class: cls = '', alt = '', icon = 'music-note', eager }) {
   const [err, setErr] = useState(false)
   useEffect(() => setErr(false), [src])
   return (
     <div class={`art ${round ? 'round' : ''} ${cls}`} style={size ? { width: size, height: size } : null}>
       {src && !err
-        ? <img src={src} alt={alt} class={/ytimg\.com\/vi\/.*\/(hq|sd)default/.test(src) ? 'yt-thumb' : null} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setErr(true)} draggable={false} />
+        ? <img src={artSize(src, size, eager)} alt={alt} class={/ytimg\.com\/vi\/.*\/(hq|sd)default/.test(src) ? 'yt-thumb' : null} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setErr(true)} draggable={false} />
         : <div class="art-ph"><Icon name={icon} size={size ? Math.max(16, size * 0.38) : 40} /></div>}
     </div>
   )
@@ -51,7 +61,7 @@ export function Mosaic({ tracks: list, class: cls = '' }) {
   if (arts.length < 4) return <Artwork src={arts[0]} class={cls} icon="playlist" />
   return (
     <div class={`art mosaic ${cls}`}>
-      {arts.map((a) => <img src={a} loading="lazy" alt="" draggable={false} />)}
+      {arts.map((a) => <img src={artSize(a)} loading="lazy" alt="" draggable={false} />)}
     </div>
   )
 }
@@ -75,9 +85,12 @@ export function Empty({ icon = 'music-notes', title, text, children }) {
   )
 }
 
+// Les messages techniques du navigateur (en anglais) n'aident personne : on ne montre que les nôtres.
+const readable = (m) => (m && !/fetch|import|module|network|undefined|null|JSON|unexpected|https?:|is not|load failed|abort/i.test(m) ? m : '')
+
 export function ErrorBox({ error, retry }) {
   return (
-    <Empty icon="warning" title="Oups, ça n’a pas chargé" text={navigator.onLine ? (error?.message || 'Réessaie dans un instant.') : 'Tu es hors connexion. Ta bibliothèque et tes téléchargements restent disponibles.'}>
+    <Empty icon="warning" title="Oups, ça n’a pas chargé" text={navigator.onLine ? (readable(error?.message) || 'La connexion a eu un raté. Réessaie dans un instant.') : 'Tu es hors connexion. Ta bibliothèque et tes téléchargements restent disponibles.'}>
       {retry && <Btn kind="tinted" icon="arrows-clockwise" onClick={retry}>Réessayer</Btn>}
     </Empty>
   )
@@ -277,7 +290,7 @@ function useSwipe(t, on) {
 }
 
 // ---- Ligne de titre ----
-export function TrackRow({ track: t, list, index, num, ctx, showArt = true, showAlbum = true, sub, swipe = true }) {
+export function TrackRow({ track: t, list, index, num, ctx, showArt = true, showAlbum = true, sub, swipe = true, by }) {
   const cur = current.value
   const isCur = cur && cur.id === t.id
   const lp = useLongPress((e) => openTrackMenu(e, t, { ...ctx, index }))
@@ -287,6 +300,8 @@ export function TrackRow({ track: t, list, index, num, ctx, showArt = true, show
   const sw = useSwipe(t, swipe)
   const liked = !!likes.value[t.id]
   const off = offline.value.has(t.id)
+  // Dans un album, l'artiste n'est rappelé que s'il change (invité, compilation).
+  const quiet = by && sub == null && !off && t.src !== 'soundcloud' && t.artist === by
   return (
     <div class={`trow ${isCur ? 'cur' : ''}${sw.onTouchStart ? ' can-swipe' : ''}`} onClick={(e) => { if (!e.currentTarget.dataset.swiped) onPlay() }} {...lp} {...hover} {...sw} role="button" tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && onPlay()}>
@@ -304,10 +319,10 @@ export function TrackRow({ track: t, list, index, num, ctx, showArt = true, show
           <span class="ellipsis">{excerptOnly(t) && <span class="x30" title="Jouera en extrait de 30 s">30 s</span>}{t.title}{t.version && <span class="dim"> {t.version}</span>}</span>
           {t.explicit && <Explicit />}
         </div>
-        <div class="trow-sub ellipsis">
+        {!quiet && <div class="trow-sub ellipsis">
           {off && <Icon name="arrow-circle-down-fill" size={13} class="trow-off" />}
           {t.src === 'soundcloud' && 'SoundCloud · '}{sub ?? (<>{t.artist}{showAlbum && t.album ? ` · ${t.album}` : ''}</>)}
-        </div>
+        </div>}
       </div>
       {liked && <Icon name="heart-fill" size={14} class="trow-liked" />}
       <div class="trow-dur">{t.duration ? fmtTime(t.duration) : ''}</div>
@@ -318,11 +333,11 @@ export function TrackRow({ track: t, list, index, num, ctx, showArt = true, show
   )
 }
 
-export function TrackList({ tracks: list, ctx, numbered, showAlbum = true, limit }) {
+export function TrackList({ tracks: list, ctx, numbered, showAlbum = true, limit, by }) {
   const items = limit ? list.slice(0, limit) : list
   return (
     <div class={`tlist ${numbered ? 'numbered' : ''}`}>
-      {items.map((t, i) => <TrackRow key={t.id + ':' + i} track={t} list={list} index={i} num={numbered ? (t.trackNo || i + 1) : null} ctx={ctx} showAlbum={showAlbum} />)}
+      {items.map((t, i) => <TrackRow key={t.id + ':' + i} track={t} list={list} index={i} num={numbered ? (t.trackNo || i + 1) : null} ctx={ctx} showAlbum={showAlbum} by={by} />)}
     </div>
   )
 }
@@ -393,9 +408,24 @@ export function PageTitle({ children, right }) {
   )
 }
 
+// Comme dans Apple Music : la barre est transparente en haut de la page, puis devient
+// floutée quand on défile. Le titre y apparaît une fois celui de la page passé.
 export function BackBar({ title }) {
+  const bar = useRef()
+  useEffect(() => {
+    const box = bar.current?.closest('.content')
+    if (!box) return
+    const follow = () => {
+      const y = box.scrollTop
+      bar.current?.classList.toggle('stuck', y > 24)
+      bar.current?.classList.toggle('titled', y > 300)
+    }
+    follow()
+    box.addEventListener('scroll', follow, { passive: true })
+    return () => box.removeEventListener('scroll', follow)
+  }, [])
   return (
-    <div class="backbar">
+    <div class="backbar" ref={bar}>
       <button class="backbar-btn" onClick={() => history.length > 1 ? history.back() : go('')} aria-label="Retour">
         <Icon name="caret-left-bold" size={22} />
       </button>

@@ -13,6 +13,11 @@
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; background: rgba(255,255,255,.1); font-size: 13px; font-weight: 600; transition: background .15s, color .15s; }
 .chip.on { background: rgba(255,255,255,.9); color: #000; }
 .queue-tools { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px 8px 12px; }
+@media (max-width: 899px) {
+  /* Quatre pastilles égales sur une ligne, comme sous « À suivre » dans Apple Music */
+  .queue-tools { flex-wrap: nowrap; }
+  .queue-tools .chip { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; height: 50px; padding: 0 2px; border-radius: 13px; font-size: 11px; white-space: nowrap; }
+}
 .queue-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; font-weight: 700; font-size: 16px; }
 .queue-empty { padding: 8px; font-size: 14px; }
 .qrow { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 14px; }
@@ -21,6 +26,8 @@
 .small { font-size: 12.5px; }
 
 /* ---------- Paroles ---------- */
+.lyrics-wrap { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.lyrics-wrap .lyrics { flex: 1; height: auto; min-height: 0; }
 .lyrics { height: 100%; overflow-y: auto; padding: 0 6px; mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent); -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent); scrollbar-width: none; }
 .lyrics::-webkit-scrollbar { display: none; }
 .lyrics-pad { height: 35%; }
@@ -71,13 +78,13 @@
 .np-meta { display: flex; align-items: center; gap: 10px; }
 .np-title-block { flex: 1; overflow: hidden; }
 .np-title { font: 700 22px/1.25 var(--font-d); letter-spacing: -.01em; }
-.np-artist { display: block; max-width: 100%; text-align: left; font-size: 20px; color: rgba(255,255,255,.6); }
+.np-artist { display: block; max-width: 100%; min-height: 34px; text-align: left; font-size: 20px; color: rgba(255,255,255,.6); }
 .np-circle { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.14); transition: transform .15s var(--ease); }
 .np-circle:active { transform: scale(.88); }
-.np-circle.on { color: var(--accent); background: rgba(255,255,255,.9); }
+.np-circle.on { color: var(--accent); }
 .np-scrub { margin-top: 16px; }
 .np-scrub .scrub-track { background: rgba(255,255,255,.22); }
-.np-scrub .scrub-fill { background: linear-gradient(90deg, #fff, rgba(255,255,255,.92) 60%, rgb(var(--accent-rgb))); }
+.np-scrub .scrub-fill { background: rgba(255,255,255,.9); }
 .np-times { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.55); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .np-times .mode-pill { background: rgba(255,255,255,.14); color: rgba(255,255,255,.8); }
 .np-controls { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px; }
@@ -171,8 +178,8 @@
 
 /* ---------- Paroles : recaler ---------- */
 .lyrics-tools {
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-  padding: 8px 0 4px; pointer-events: none;
+  flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 4px 0 2px; pointer-events: none;
 }
 .lyrics-tools > * { pointer-events: auto; }
 .lyrics-tools .chip { background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.85); font-size: 12.5px; padding: 5px 11px; }
@@ -203,7 +210,7 @@
 .bad-ver:hover { color: #fff; background: rgba(255, 69, 58, 0.35); }
 /* Titre en extrait de 30 s : bien visible */
 .mode-pill.excerpt { background: rgba(255, 159, 10, 0.2); color: #ffb340; font-weight: 700; }
-.x30 { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 6px; font-size: 10.5px; font-weight: 800; line-height: 16px; vertical-align: 1px; color: #1a1000; background: #ffb340; }
+.x30 { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 15px; vertical-align: 1px; color: #ffb340; background: rgba(255, 159, 10, 0.18); }
 
 /* ---------- Karaoké ---------- */
 .karaoke { position: fixed; inset: 0; z-index: 400; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 24px; background: #000; overflow: hidden; }
@@ -319,7 +326,7 @@
   --glass-strong: #090909;
 }
 .app.eco .btn-fill { color: #080808; box-shadow: none; }
-.app.eco :is(.tabbar, .backbar, .mini, .sheet) {
+.app.eco :is(.tabbar, .backbar.stuck, .mini, .sheet) {
   background: #080808; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 .app.eco > .mini { border: 1px solid #282820; animation: none; }
@@ -334,10 +341,10 @@
   background: #000; color: #fafafa; transition: none;
   padding: calc(var(--st) + 6px) max(6vw, var(--sr)) calc(var(--sb) + 10px) max(6vw, var(--sl));
 }
-.eco-head, .eco-exit, .eco-queue { display: flex; align-items: center; justify-content: center; }
+.eco-head, .eco-exit, .eco-queue, .eco-night { display: flex; align-items: center; justify-content: center; }
 .eco-head { justify-content: space-between; touch-action: none; }
 .eco-head .icon-btn { width: 44px; height: 44px; }
-.eco-exit, .eco-queue { gap: 7px; color: var(--accent); font-size: 14px; font-weight: 650; height: 46px; justify-self: center; padding: 0 12px; }
+.eco-exit, .eco-queue, .eco-night { gap: 7px; color: var(--accent); font-size: 14px; font-weight: 650; height: 46px; justify-self: center; padding: 0 12px; }
 .eco-exit span { color: #aaa; font-weight: 500; }
 .eco-cover { display: grid; place-items: center; min-height: 0; container-type: size; }
 .eco-cover, .eco-info { touch-action: pan-y pinch-zoom; }
@@ -367,3 +374,27 @@
 .app.eco .home-hero::before { content: none; }
 .app.eco .home-hero .btn-glass { backdrop-filter: none; }
 .app.eco .mix-quick button { background: var(--accent); color: #000; }
+.app.eco .quick-ic[style*="--grad"] { color: #000; }
+.eco-foot { display: flex; justify-content: center; gap: 10px; }
+
+/* Éco : aucun flou, aucune ombre, aucune animation. Seul le rond d'attente tourne, par à-coups. */
+.app.eco *, .app.eco *::before, .app.eco *::after {
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important;
+  animation: none !important; transition: none !important;
+}
+.app.eco .spinner { animation: spin 1s steps(8) infinite !important; }
+.app.eco :is(.coll-glow, .sw-bg) { display: none; }
+.app.eco .menu, .app.eco .toast { background: #161616; }
+.app.eco .scrub.drag .scrub-track { background: #444; }
+
+/* Écran noir : tout le reste est masqué et n'est plus dessiné */
+.app.asleep > :not(.night) { visibility: hidden !important; content-visibility: hidden; }
+.app.asleep::after { content: none; }
+.night {
+  position: fixed; inset: 0; z-index: 600; background: #000; display: grid; place-items: center; text-align: center;
+  padding: 24px; cursor: none; touch-action: none; outline: none;
+}
+.night-txt { display: flex; flex-direction: column; gap: 4px; max-width: 74vw; color: #4c4c4c; font-size: 14px; }
+.night-txt b { font: 300 46px/1.1 var(--font); color: #5e5e5e; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.night-txt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.night p { position: absolute; left: 32px; right: 32px; bottom: calc(var(--sb) + 40px); font-size: 13px; line-height: 1.45; color: #6a6a6a; }

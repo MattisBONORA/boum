@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Icon, Artwork, hoverProps } from '../components/ui.jsx'
+import { artSize, Icon, Artwork, hoverProps } from '../components/ui.jsx'
 import { openTrackMenu } from '../components/menus.jsx'
 import { toast } from '../components/toast.js'
 import { playNow, pause, playing, nowOpen, volume } from '../lib/player.js'
@@ -281,7 +281,7 @@ export function Swipe() {
         const on = i === cur
         return (
           <section class={`sw-card ${on ? 'on' : ''}`} key={t.id}>
-            {near && <img class="sw-bg" src={t.artwork} alt="" />}
+            {near && <img class="sw-bg" src={artSize(t.artwork, 60)} alt="" />}
             <div class="sw-shade" />
             <div class="sw-main">
               <div class="sw-art" onClick={() => { if (dragged.current) { dragged.current = false; return } on && togglePause() }} role="button" aria-label={paused ? 'Lecture' : 'Pause'}>

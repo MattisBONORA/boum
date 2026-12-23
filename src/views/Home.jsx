@@ -9,7 +9,7 @@ import { greeting } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import { pickFiles } from './Library.jsx'
-import { openSheet, openTrackMenu } from '../components/menus.jsx'
+import { openSheet } from '../components/menus.jsx'
 import { inbox, dismissInbox } from '../lib/sync.js'
 
 function topArtistId() {
@@ -125,15 +125,7 @@ export function Home() {
 
       {recent.length > 0 && (
         <Section title="Écoutés récemment">
-          <div class="recent-grid">{recent.slice(0, 12).map((t) => (
-            <button class="recent-card" {...hoverProps(t)} onClick={() => playNow(t)} onContextMenu={(e) => { e.preventDefault(); openTrackMenu(e, t) }}>
-              <Artwork src={t.artwork} size={42} />
-              <span class="recent-txt">
-                <span class="recent-title"><span class="ellipsis">{t.title}</span>{t.explicit && <span class="explicit">E</span>}</span>
-                <span class="recent-sub ellipsis">Morceau · {t.artist}</span>
-              </span>
-            </button>
-          ))}</div>
+          <Shelf>{recent.slice(0, 20).map((t) => <Card key={t.id} item={t} sub={t.artist} onPlay={() => playNow(t)} />)}</Shelf>
         </Section>
       )}
 

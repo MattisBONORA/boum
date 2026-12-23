@@ -89,6 +89,13 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - `src/lib/queue-link.js` et `queue-handoff.jsx` : « Toute la file dans Brave » envoie jusqu’à 50 vidéos en un seul lien `watch_videos`. YouTube en fait une playlist, et le navigateur choisi enchaîne.
 - `src/lib/lockscreen.js` : « Écouter écran verrouillé », uniquement des fichiers et de la musique libre.
 
+## Mode économie d'énergie (téléphone)
+- L'interface pèse peu : ce qui coûte, c'est **l'écran allumé** et **la vidéo YouTube décodée** alors qu'elle est cachée.
+- `src/lib/night.js` et `src/components/night-screen.jsx` : écran noir après 30 s sans toucher (réglage « Écran noir pendant l’écoute »), ou tout de suite avec le bouton du lecteur éco. Le verrou d'écran (`wakeLock`) n'est demandé que pour un titre YouTube.
+- Script 1.15 : le message `session` porte `eco`, et `smallVideo` demande du 144p au lecteur. Mesuré : 854×480 → 256×144, même piste sonore. La taille du lecteur ne change rien à la qualité envoyée. Sur ordinateur, la 1.14 suffit.
+- En éco, pas de flou, d'ombre ni d'animation (fin de `player.css`).
+- `artSize` (`ui.jsx`) choisit la taille des pochettes Deezer. Ne pas afficher `t.artwork` (1000 px) directement dans une vignette.
+
 ## Règles non négociables
 - **Une seule clé YouTube Data API.** Pas de rotation de plusieurs clés pour contourner le quota.
 - Ne jamais écrire de clé, de mot de passe ou de jeton dans le code ou dans un commit au-delà de ce qui existe déjà dans `src/config.js`.

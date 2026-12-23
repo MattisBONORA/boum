@@ -11,7 +11,7 @@
   --sep-strong: rgba(255, 255, 255, 0.16);
   --text: #fff;
   --text-2: rgba(235, 235, 245, 0.62);
-  --text-3: rgba(235, 235, 245, 0.36);
+  --text-3: rgba(235, 235, 245, 0.45);
   --accent: #ff6b3d;
   --accent-rgb: 255, 107, 61;
   /* Signature Boum : l'accent qui file vers le violet. */
@@ -87,7 +87,7 @@ h1, h2, h3, h4, p { margin: 0; }
   transition: transform 0.15s var(--ease), background 0.2s, opacity 0.2s;
 }
 .btn:active:not(:disabled) { transform: scale(0.96); }
-.btn-fill { background-color: var(--accent); background-image: var(--grad-soft); color: #fff; box-shadow: 0 6px 18px rgba(var(--accent-rgb), .28); }
+.btn-fill { background-color: var(--accent); background-image: var(--grad-soft); color: #fff; }
 .btn-fill:hover { filter: brightness(1.08); }
 .btn-tinted { background: var(--surface-2); color: var(--accent); }
 .btn-tinted:hover { background: var(--surface-3); }

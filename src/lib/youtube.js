@@ -122,7 +122,7 @@ function sendSession(sl) {
   if (!sl.extOrigin || !mobile) return
   const active = sl === A() && !!expected
   sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
-    source: 'boum', type: 'session', active, clip: active && ytShowVideo(),
+    source: 'boum', type: 'session', active, clip: active && ytShowVideo(), eco: energySaver.value && !ytManual.value,
     confirmed, unlock: active && !ytAd.value && ytNeedsTap.value,
     title: active ? mediaTrack?.title : '', artist: active ? mediaTrack?.artist : ''
   }, sl.extOrigin)

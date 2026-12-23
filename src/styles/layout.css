@@ -26,7 +26,7 @@
 .side-link .ic { color: var(--text-2); }
 .side-link.on .ic { color: var(--accent); }
 .side-link:hover { background: rgba(255, 255, 255, 0.06); }
-.side-link.on { background: linear-gradient(90deg, rgba(var(--accent-rgb), .16), rgba(255, 255, 255, 0.05)); box-shadow: inset 2px 0 0 var(--accent); }
+.side-link.on { background: rgba(255, 255, 255, 0.1); font-weight: 550; }
 .side-link .side-art { width: 24px; height: 24px; border-radius: 5px; }
 .side-link span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-link .count { flex: none; font-size: 12px; color: var(--text-3); }
@@ -74,16 +74,11 @@
   }
   .tab {
     flex: 1 1 0; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-    font-size: 10px; font-weight: 550; letter-spacing: -0.01em; color: rgba(255, 255, 255, 0.42); transition: color 0.15s; overflow: hidden;
+    font-size: 10px; font-weight: 500; letter-spacing: -0.01em; color: rgba(255, 255, 255, 0.58); transition: color 0.15s; overflow: hidden;
   }
   .tab span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tab.on { color: #fff; }
-  .tab.on .ic { color: var(--accent); }
-  .tab::before {
-    content: ''; position: absolute; top: 0; left: 50%; width: 26px; height: 3px; border-radius: 0 0 3px 3px; transform: translateX(-50%) scaleX(0);
-    background: linear-gradient(90deg, var(--accent), var(--accent-2)); box-shadow: 0 0 14px rgba(var(--accent-rgb), .9); transition: transform .3s var(--spring);
-  }
-  .tab.on::before { transform: translateX(-50%) scaleX(1); }
+  /* Comme Apple Music : l'onglet actif se reconnaît à sa couleur, icône et texte. */
+  .tab.on { color: var(--accent); }
   .tab:active .ic { transform: scale(0.88); }
   .tab .ic { transition: transform 0.15s var(--ease); }
 
@@ -101,19 +96,23 @@
   .mini-sub { font-size: 13px; color: var(--text-2); }
   .mini .icon-btn { width: 42px; height: 42px; }
   .mini-prog { position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; background: rgba(255, 255, 255, 0.12); border-radius: 2px; overflow: hidden; }
-  .mini-prog i { display: block; height: 100%; background: var(--grad); border-radius: 2px; }
+  .mini-prog i { display: block; height: 100%; background: rgba(255, 255, 255, .8); transform-origin: left; }
 }
 
 /* ---------- En-têtes de pages ---------- */
 .page-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 34px 0 18px; }
-.page-title h1 { font: 700 clamp(30px, 4vw, 38px)/1.08 var(--font-d); letter-spacing: -0.025em; }
+.page-title h1 { min-height: 36px; font: 700 clamp(30px, 4vw, 38px)/1.08 var(--font-d); letter-spacing: -0.025em; }
 .page-title-right { display: flex; gap: 8px; align-items: center; }
 @media (max-width: 899px) { .page-title { padding: 18px 0 14px; } }
+/* Après la flèche de retour, le titre suit de près */
+.backbar + .page-title { padding-top: 6px; }
 
 .backbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; height: 52px; margin: 0 calc(var(--pad) * -1); padding: 0 calc(var(--pad) - 10px); }
 .backbar-btn { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--accent); }
 .backbar-btn:hover { background: rgba(255, 255, 255, 0.06); }
 .backbar-title { font-weight: 600; opacity: 0; transition: opacity 0.2s; }
+.backbar.titled .backbar-title { opacity: 1; }
+@media (min-width: 900px) { .backbar.stuck { background: rgba(0, 0, 0, .72); backdrop-filter: saturate(1.6) blur(20px); } }
 @media (max-width: 899px) { .backbar { margin: 0 -18px; padding: 0 8px; top: calc(var(--st) * -1 - 8px); } }
 
 .loading-page { display: grid; place-items: center; min-height: 50vh; }
@@ -126,8 +125,9 @@
 
 /* Téléphone : la barre de retour reste lisible quand on fait défiler, et rien ne se voit entre le mini-lecteur et les onglets */
 @media (max-width: 899px) {
-  .backbar { background: rgba(0, 0, 0, .72); backdrop-filter: saturate(1.6) blur(20px); -webkit-backdrop-filter: saturate(1.6) blur(20px); }
-  .view.has-hero .backbar { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .backbar { transition: background .2s; }
+  .backbar.stuck { background: rgba(0, 0, 0, .72); backdrop-filter: saturate(1.6) blur(20px); -webkit-backdrop-filter: saturate(1.6) blur(20px); }
+  .view.has-hero .backbar, .view.has-hero .backbar.stuck { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .app::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--tabbar-h) + var(--mini-h) + 22px); background: linear-gradient(rgba(0, 0, 0, 0), #000 34%); pointer-events: none; z-index: 1; }
 }
 
@@ -165,8 +165,10 @@
   .app.installed.swipe-on::after { height: calc(var(--tabbar-h) + 6px); }
   .app.installed.swipe-on .sw-main { padding-top: 10px; padding-bottom: calc(var(--tabbar-h) + 10px); }
   .app.installed .artist-hero { margin-top: -6px; }
-  .app.eco :is(.mini, .backbar, .tabbar) { backdrop-filter: none; -webkit-backdrop-filter: none; background: #17171a; }
+  .app.eco :is(.mini, .backbar.stuck, .tabbar) { backdrop-filter: none; -webkit-backdrop-filter: none; background: #17171a; }
   .app.eco .view { animation: none; }
+  /* Éco : ce qui est hors de l'écran n'est ni calculé ni peint */
+  .app.eco .content .section { content-visibility: auto; contain-intrinsic-size: auto 280px; margin-inline: -18px; padding-inline: 18px; }
 }
 @media (max-width: 359px), (max-width: 899px) and (max-height: 480px) {
   .app.installed { --tabbar-h: calc(44px + var(--sb)); }

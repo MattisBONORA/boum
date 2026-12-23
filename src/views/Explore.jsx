@@ -138,7 +138,7 @@ export function Explore() {
       <PageTitle>Explorer</PageTitle>
       <CategoryTiles groups={CATEGORY_GROUPS.slice(0, 1)} />
       {rel.error && <ErrorBox error={rel.error} retry={rel.reload} />}
-      {rel.data && (
+      {rel.data?.length > 0 && (
         <Section title="Dernières sorties">
           <Shelf>{rel.data.map((a) => <Card item={a} kind="album" to={href('album/' + a.id)} />)}</Shelf>
         </Section>

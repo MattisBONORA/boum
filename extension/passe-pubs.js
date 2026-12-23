@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.14
+// Boum · passe-pubs 1.15
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.14'
+  const VER = '1.15'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -316,6 +316,7 @@
       }
     } else if (mobile && d.type === 'session') {
       mediaSession(d)
+      smallVideo(d.eco === true)
     } else if (d.type === 'reload-ext') {
       // Les fichiers de l'extension ont changé : on la recharge (Boum recharge ensuite la page).
       try { chrome.runtime.sendMessage('reload') } catch {}
@@ -343,6 +344,14 @@
     return true
   }
 
+  // Mode éco de Boum : la vidéo est cachée, on demande donc la plus petite image (144p), comme avec
+  // le menu ⚙ de YouTube. La piste sonore ne change pas. Rien n'est touché si l'éco n'a jamais servi.
+  let small = false
+  function smallVideo(on) {
+    if (!on && !small) return
+    const q = on ? 'tiny' : 'auto'
+    try { playerEl()?.setPlaybackQualityRange?.(q, q); small = on } catch {}
+  }
   const playerEl = () => document.querySelector('.html5-video-player')
   const inAdNow = (p) => !!p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'))
 

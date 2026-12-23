@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { render } from 'preact'
-import { signal } from '@preact/signals'
-import { Icon, IconBtn, Artwork, Bars, hoverProps } from './ui.jsx'
+import { computed, signal } from '@preact/signals'
+import { Icon, IconBtn, Artwork, Bars, hoverProps, artSize } from './ui.jsx'
 import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
   current, displayedTrack, pendingTrack, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, nextReady,
@@ -11,6 +11,7 @@ import {
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
 import { energySaver, setEnergySaver, ytSlot, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
+import { asleep, sleepScreen } from '../lib/night.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile, isHandheld } from '../lib/util.js'
 import { go } from '../lib/router.js'
@@ -186,7 +187,7 @@ export function SidePanel() {
 // ---------- Mobile : mini-lecteur ----------
 // Réserver le geste horizontal au bandeau et à la pochette. Les commandes,
 // la barre de progression et le défilement de la file gardent leurs gestes.
-function useTrackSwipe() {
+export function useTrackSwipe() {
   const start = useRef(null)
   return {
     onTouchStart(e) {
@@ -207,15 +208,17 @@ function useTrackSwipe() {
   }
 }
 
+// En éco, le trait avance toutes les 5 secondes : l'écran n'est pas redessiné entre-temps.
+const miniPos = computed(() => energySaver.value ? Math.floor(pos.value / 5) * 5 : pos.value)
 function MiniProgress() {
-  const pct = !pendingTrack.value && dur.value ? (pos.value / dur.value) * 100 : 0
-  return <div class="mini-prog"><i style={{ width: pct + '%' }} /></div>
+  const part = !pendingTrack.value && dur.value ? Math.min(1, miniPos.value / dur.value) : 0
+  return <div class="mini-prog"><i style={{ transform: `scaleX(${part.toFixed(4)})` }} /></div>
 }
 
 export function MiniPlayer() {
   const swipe = useTrackSwipe()
   const t = displayedTrack.value
-  if (!t || (energySaver.value && nowOpen.value)) return null
+  if (!t || asleep.value || (energySaver.value && nowOpen.value)) return null
   return (
     <div class="mini" {...swipe} onClick={() => (nowOpen.value = true)}>
       <Artwork src={t.artwork} />
@@ -381,7 +384,7 @@ function Lyrics({ compact }) {
     } else seek(videoTime(g, l.t + off))
   }
   return (
-    <div class={`lyrics ${compact ? 'compact' : ''} ${fix ? 'fixing' : ''}`} ref={box} onWheel={() => (userScroll.current = Date.now())} onTouchMove={() => (userScroll.current = Date.now())}>
+    <div class="lyrics-wrap">
       <div class="lyrics-tools">
         {fix ? (
           <>
@@ -396,6 +399,7 @@ function Lyrics({ compact }) {
           </>
         )}
       </div>
+      <div class={`lyrics ${compact ? 'compact' : ''} ${fix ? 'fixing' : ''}`} ref={box} onWheel={() => (userScroll.current = Date.now())} onTouchMove={() => (userScroll.current = Date.now())}>
       <div class="lyrics-pad" />
       {lines.map((l, i) => (
         <p data-i={i} class={i === idx ? 'on' : i < idx ? 'past' : ''} onClick={() => tap(l)}>
@@ -404,6 +408,7 @@ function Lyrics({ compact }) {
       ))}
       <div class="lyrics-pad" />
       <div class="lyrics-credit">Paroles : LRCLIB{g.length ? ' · Passages sans musique du clip : SponsorBlock' : ''}</div>
+      </div>
     </div>
   )
 }
@@ -544,7 +549,8 @@ function Queue() {
 }
 
 // ---------- Lecteur plein écran ----------
-function NowBackground({ art }) {
+function NowBackground({ art: full }) {
+  const art = artSize(full, 60) // très floutée : une petite image suffit
   return (
     <div class="np-bg">
       {art && <><img src={art} class="np-blob a" alt="" /><img src={art} class="np-blob b" alt="" /><img src={art} class="np-blob c" alt="" /></>}
@@ -585,9 +591,12 @@ function EcoPlayer({ track, swipe }) {
       <PlayBtn size={38} cls="eco-play" />
       <IconBtn icon="skip-forward-fill" size={32} label="Suivant" onClick={() => next()} class="np-skip" />
     </div>
+    <div class="eco-foot">
     <button class="eco-queue" aria-expanded={queueOpen} onClick={() => setQueueOpen(!queueOpen)}>
       <Icon name={queueOpen ? 'caret-down-bold' : 'queue'} size={19} />{queueOpen ? 'Retour au titre' : 'À suivre'}
     </button>
+    <button class="eco-night" onClick={sleepScreen}><Icon name="moon" size={19} />Écran noir</button>
+    </div>
   </section>
 }
 
@@ -615,7 +624,7 @@ export function NowPlaying() {
   }, [open])
   useEffect(() => { if (!open) setDragY(0) }, [open])
   if (!t) return null
-  if (eco) return open ? <EcoPlayer track={t} swipe={swipe} /> : null
+  if (eco) return open && !asleep.value ? <EcoPlayer track={t} swipe={swipe} /> : null
   const liked = !!likes.value[t.id]
   const pnl = panel.value
   const desktopPanel = open && !mobile ? (pnl || 'lyrics') : null

@@ -32,6 +32,8 @@ import { playlistList, playlistTracks, likedTracks, ready } from './lib/store.js
 import { scMessage, publicLink } from './lib/sources/soundcloud.js'
 import { nowOpen, displayedTrack, current, mode } from './lib/player.js'
 import { energySaver } from './lib/youtube.js'
+import { asleep } from './lib/night.js'
+import { NightScreen } from './components/night-screen.jsx'
 import { isStandalone } from './lib/util.js'
 import { APP_NAME } from './config.js'
 import { Home } from './views/Home.jsx'
@@ -176,7 +178,7 @@ export function App() {
   const r = route.value
   const View = VIEWS[r.name] || Home
   return (
-    <div class={`app ${displayedTrack.value ? 'has-player' : ''} ${isStandalone() ? 'installed' : ''} ${energySaver.value ? 'eco' : ''} ${r.name === 'swipe' ? 'swipe-on' : ''}`}>
+    <div class={`app ${displayedTrack.value ? 'has-player' : ''} ${isStandalone() ? 'installed' : ''} ${energySaver.value ? 'eco' : ''} ${asleep.value ? 'asleep' : ''} ${r.name === 'swipe' ? 'swipe-on' : ''}`}>
       <Sidebar />
       <div class="main">
         <ResponsiveTopBar />
@@ -194,6 +196,7 @@ export function App() {
       <SoundPrompt />
       <Karaoke />
       <Overlays />
+      <NightScreen />
     </div>
   )
 }
