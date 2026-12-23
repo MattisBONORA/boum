@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { render } from 'preact'
 import { computed, signal } from '@preact/signals'
-import { Icon, IconBtn, Artwork, Bars, hoverProps, quietHover, artSize } from './ui.jsx'
+import { Icon, IconBtn, Artwork, Bars, hoverProps, artSize } from './ui.jsx'
 import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
-  current, displayedTrack, pendingTrack, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, nextReady,
+  current, displayedTrack, pendingTrack, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, prepQuiet, nextReady,
   heardNow,
   toggle, prepCurrent, playNow, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
@@ -15,7 +15,7 @@ import { energySaver, setEnergySaver, ytSlot, ytManual, ytUnlock, ytRetryTap, yt
 import { asleep, sleepScreen } from '../lib/night.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile, isHandheld } from '../lib/util.js'
-import { go } from '../lib/router.js'
+import { go, route } from '../lib/router.js'
 import { toast } from './toast.js'
 
 export const panel = signal(null) // 'lyrics' | 'queue' | null (dans le lecteur plein écran)
@@ -75,7 +75,25 @@ function Volume() {
 }
 
 // Sur ordinateur, pas de bouton « Activer le son » : le son revient au premier clic ou à la première touche.
-if (!isHandheld()) for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (audioNeedsTap.value || ytNeedsTap.value) resumeSound() }, true)
+let resumed = null
+if (!isHandheld()) for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, (e) => { if (audioNeedsTap.value || ytNeedsTap.value) { resumed = e; resumeSound() } }, true)
+
+// Espace : pause ou lecture, partout. Swipe, Blind test et Récap gardent leur propre touche Espace.
+// Après un clic à la souris, le bouton cliqué garde le focus : sans ce tri, Espace le recliquerait.
+// Atteint avec Tab, un bouton garde son Espace habituel.
+let tabbed = false
+addEventListener('pointerdown', () => { tabbed = false }, true)
+const writing = (el) => el?.isContentEditable || el?.matches?.('textarea, select, input:not([type=range], [type=checkbox], [type=radio], [type=button])')
+const ownSpace = (e) => e.key !== ' ' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented || !current.value ||
+  ['swipe', 'blindtest', 'recap', 'famille'].includes(route.value.name) || writing(e.target) ||
+  (tabbed && e.target.closest?.('button, a, input, summary, [role=button], [role=switch]'))
+addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') tabbed = true
+  if (ownSpace(e)) return
+  e.preventDefault() // sinon la page défile, ou le bouton est recliqué
+  if (!e.repeat && resumed !== e) toggle()
+})
+addEventListener('keyup', (e) => { if (!ownSpace(e)) e.preventDefault() })
 
 // Sur mobile, une demande de geste ne doit jamais afficher le clip toute seule.
 export function SoundPrompt() {
@@ -515,7 +533,7 @@ function QueuePrep({ track }) {
   if (state === 'ready') return <span class="prep-pill ok" title="Ce titre est prêt à démarrer">Prêt</span>
   if (state === 'direct') return <span class="prep-pill ok" title="Audio complet disponible">Prêt · direct</span>
   // Survol : la pub passe déjà, mais la pastille arrive avec l'anneau, au bout d'une seconde.
-  if (state === 'loading' && quietHover.value.includes(track.id)) return null
+  if (state === 'loading' && prepQuiet(track)) return null
   if (state === 'loading') return <span class="prep-pill wait" title="Préparation en sourdine">Pub en cours</span>
   return null
 }

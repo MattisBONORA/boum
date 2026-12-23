@@ -50,7 +50,7 @@ export const ytFailure = signal('')
 // Titre suivant préparé : { id, state: 'loading' | 'ready' | 'failed' }. « ready » = sa pub est passée, il démarrera sans pub.
 // État des lecteurs cachés : [{ id, state, role }] (role : 'next' = titre suivant, 'hover' = titre survolé ou choisi).
 export const warmSig = signal([])
-const setWarmSig = () => { warmSig.value = slots.filter((s) => s !== A() && s.warm).map((s) => ({ id: s.warm.id, state: s.warm.state, role: s.warm.role })) }
+const setWarmSig = () => { warmSig.value = slots.filter((s) => s !== A() && s.warm).map((s) => ({ id: s.warm.id, state: s.warm.state, role: s.warm.role, seen: s.warm.seen })) }
 let probeTimer
 let probeSlot
 function clearProbe() {
@@ -266,7 +266,7 @@ export function setEnergySaver(on) {
 // Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, trois relais :
 // le titre suivant et les titres survolés ou déjà joués, qui restent prêts.
 // Deux relais si l'ordinateur a peu de mémoire, quatre s'il en a 8 Go ou plus. Sur téléphone, un seul (batterie).
-const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : navigator.deviceMemory < 8 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
+const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : navigator.deviceMemory < 8 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4, 5, 6]).map((i) => ({ i, spare: i > 4, player: null, readyP: null, frame: null, warm: null }))
 let cur = 0
 const A = () => slots[cur]
 const relays = () => slots.filter((s) => s !== A())
@@ -274,9 +274,15 @@ const relays = () => slots.filter((s) => s !== A())
 const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm.state !== 'failed') || relays().find((s) => s.warm && s.warm.id === id)
 // Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon le moins utile.
 let wanted = null // vidéo que l'utilisateur vient de demander : personne ne prend son lecteur
-function relayFor(role) {
+// `spare` : deux lecteurs de secours (8 Go et plus), ouverts seulement si tous les autres sont dans une pub.
+function relayFor(role, asked = false) {
   if (relays().length === 1) return relays()[0]
-  const rs = relays().filter(s => !wanted || s.warm?.id !== wanted)
+  let rs = relays().filter(s => !wanted || s.warm?.id !== wanted)
+  // Boum caché : un lecteur qui n'a jamais joué reste figé à 0 (voir silence). Prendre ceux qui ont déjà joué.
+  if (document.hidden && role === 'next') {
+    const used = rs.filter(s => s.played && (!s.warm || s.warm.role === 'next' || s.warm.state !== 'loading'))
+    if (used.length) rs = used
+  }
   // Il ne réutilise jamais le lecteur réservé au prochain morceau.
   const hovered = rs.filter(s => s.warm?.role === 'hover').sort((a, b) => a.warm.since - b.warm.since)
   if (role === 'hover') {
@@ -284,10 +290,20 @@ function relayFor(role) {
     // laissait ensuite le titre bloqué plus de 20 s (journal réel du 23/12/2026).
     const failed = hovered.find(s => s.warm.state === 'failed')
     const loading = hovered.filter(s => s.warm.state === 'loading')
-    const free = failed || rs.find(s => !s.warm && !s.previous) || (loading.length && rs.find(s => !s.warm))
-    return free || (loading.length > 1 ? loading[0] : hovered.find(s => s.warm.state === 'ready')) || loading[0] || rs.find(s => !s.warm) || null
+    const free = failed || rs.find(s => !s.warm && !s.previous && !s.spare) || (loading.length && rs.find(s => !s.warm && !s.spare))
+    // Seul un titre à peine frôlé par la souris peut être jeté. Les autres ont leur « Pub en cours » affiché :
+    // sans lecteur libre, le nouveau survol attend son tour (hoverWait dans player.js).
+    return free || loading.find(s => !s.warm.seen) || hovered.find(s => s.warm.state === 'ready') || rs.find(s => !s.warm) || (asked && loading[0]) || null
   }
-  return rs.find(s => s.warm?.role === role) || rs.find(s => !s.warm && !s.previous) || hovered[0] || rs.find(s => !s.warm) || null
+  return rs.find(s => s.warm?.role === role) || rs.find(s => !s.warm && !s.previous) ||
+    hovered.find(s => s.warm.state !== 'loading' || !s.warm.seen) || rs.find(s => !s.warm) || hovered[0] || null
+}
+// Y a-t-il un lecteur pour préparer cette vidéo sans jeter une pub en cours ?
+export const canWarm = (id) => (warmOf(id)?.warm?.state || 'failed') !== 'failed' || !!relayFor('hover')
+// La souris est restée une seconde, ou le titre a été demandé : sa préparation est affichée, donc gardée.
+export function markSeen(id) {
+  const w = warmOf(id)?.warm
+  if (w && !w.seen) { w.seen = true; setWarmSig() }
 }
 // La file a changé : l'ancien suivant garde son lecteur, comme un titre survolé.
 export function setWarmRoles(next) {
@@ -362,6 +378,7 @@ function ensureHost() {
 function resetPlayer(sl) {
   const old = sl.player
   sl.readyP = sl.player = null
+  sl.played = false
   disconnectScript(sl)
   try { old?.destroy?.() } catch {}
   sl.frame.innerHTML = `<div id="yt-player-${sl.i}"></div>`
@@ -415,6 +432,7 @@ function ensurePlayer(sl, videoId) {
         },
         onStateChange: (e) => {
           if (sl.readyP !== request) return
+          if (e.data === 1) sl.played = true
           if (sl !== A()) {
             if (e.data === 1) sl.warm?.burst?.()
             return
@@ -423,7 +441,9 @@ function ensurePlayer(sl, videoId) {
           if (e.data === 1 && expected) {
             ensureMonitor()
             if (confirmed && !ytAd.value) checkSound()
-            else if (!quickConfirm(sl) && !ytAd.value) sampleStartup(sl, loadId)
+            // Après une pub coupée, les données de YouTube arrivent un peu après « lecture » : quelques mesures
+            // rapprochées. Sans elles, le contrôle toutes les 0,4 s perdait 0,4 s (journal réel du 23/12/2026).
+            else if (!quickConfirm(sl) && (!ytAd.value || !mobile)) sampleStartup(sl, loadId)
           }
           handlers.state?.(e.data)
         },
@@ -463,14 +483,21 @@ function ensurePlayer(sl, videoId) {
 export async function openPlayers() {
   if (mobile || document.hidden || !navigator.onLine || !fullPlayback() || navigator.connection?.saveData) return
   for (const sl of [A(), ...relays()]) {
-    if (!sl.readyP) try { await ensurePlayer(sl) } catch { return } // le clic réessaiera
+    if (!sl.readyP && !sl.spare) try { await ensurePlayer(sl) } catch { return } // le clic réessaiera
   }
+}
+
+// Boum caché derrière une autre fenêtre (ordinateur) : Chrome ne démarre pas une vidéo en sourdine tant qu'on
+// ne la voit pas. Vérifié le 23/12/2026 : figée à 0 en sourdine, lecture normale à volume 0 dans un lecteur
+// qui a déjà joué. Dans le journal réel, le suivant échouait en boucle toutes les 57 s.
+function silence(p) {
+  if (document.hidden && !mobile) { p.setVolume(0); p.unMute() } else p.mute()
 }
 
 // L’iframe peut avoir déjà chargé la bonne vidéo à sa création. Dans ce
 // cas, lancer la lecture sans recommencer le chargement ni sa coupure.
 function startMutedVideo(p, videoId, startSeconds) {
-  p.mute()
+  silence(p)
   if (!startSeconds && p.getPlayerState?.() === 5 && p.getVideoData?.()?.video_id === videoId) {
     p.playVideo()
   } else {
@@ -570,7 +597,7 @@ function setAd(on) {
   }
   ytManual.value = false
   ytAd.value = on
-  try { if (on) P()?.mute?.() } catch {}
+  try { if (on && P()) silence(P()) } catch {}
   adSince = on ? Date.now() : 0
   handlers.ad?.(on)
 }
@@ -777,7 +804,7 @@ function monitor() {
       if (rerolls < MAX_REROLLS) {
         rerolls++
         rerollAt = Date.now()
-        try { player.mute(); player.loadVideoById({ videoId: expected, startSeconds: startAt }) } catch {}
+        try { silence(player); player.loadVideoById({ videoId: expected, startSeconds: startAt }) } catch {}
       }
     }
     // Garde-fou : jamais muet indéfiniment si plus rien ne ressemble à une pub.
@@ -895,7 +922,7 @@ export function prioritizeVideo(id, share = false) {
       w.prev = null
       w.ok = 0
       if (w.started) {
-        try { sl.player.mute(); sl.player.playVideo() } catch { failWarm(sl, w); continue }
+        try { silence(sl.player); sl.player.playVideo() } catch { failWarm(sl, w); continue }
         w.burst()
       } else w.begin?.()
     }
@@ -907,6 +934,7 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
   const has = warmOf(id)
   if (!requested && has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < (role === 'hover' ? 2000 : 30000)) return
   if (has && has.warm.state !== 'failed') {
+    if (requested) markSeen(id)
     // Survoler le suivant (ou une autre ligne de la même vidéo) le laisse
     // prioritaire. Si la file change, réutiliser le titre déjà chargé.
     if (role === 'next' && has.warm.role !== 'next') {
@@ -917,14 +945,14 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
     }
     return
   }
-  const sl = has || relays().find(s => !s.warm && s.previous === id) || relayFor(role)
+  const sl = has || relays().find(s => !s.warm && s.previous === id) || relayFor(role, requested)
   if (!sl) return
   if (fading && sl.player === fading.oldP) finishFade()
   const reuse = sl.previous === id && !sl.extAd
   sl.previous = null
   stopWarm(sl)
   if (has && sl.frame) resetPlayer(sl)
-  const w = sl.warm = { id, start, dur, role, state: 'loading', ok: 0, prev: null, since: Date.now(), lastMove: Date.now(), hadAd: false }
+  const w = sl.warm = { id, start, dur, role, state: 'loading', seen: requested || role === 'next', ok: 0, prev: null, since: Date.now(), lastMove: Date.now(), hadAd: false }
   logEvent('prépare ' + id + (role === 'hover' ? ' (survol)' : ''))
   setWarmSig()
   let p
@@ -941,6 +969,9 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
   const read = () => {
     if (!alive()) return
     const now = Date.now()
+    // Figé par Chrome tant que Boum est caché : attendre, il repart tout seul. Le relancer ne sert à rien.
+    if (document.hidden && !mobile && !sl.played) { w.frozen = true; schedule(1500); return }
+    if (w.frozen) { w.frozen = false; w.since = w.lastMove = now; w.began = now }
     if (now - w.since > WARM_MAX || (!held(sl) && now - w.lastMove > STALL_MAX)) { w.slow = true; failWarm(sl, w); return }
     let x
     try { x = sample(p, id, dur, w.prev) } catch { schedule(400); return }
@@ -988,7 +1019,7 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
       // Un retour au morceau précédent ne nécessite pas une nouvelle
       // vidéo si le lecteur contient toujours le bon titre en pause.
       if (reuse && !sl.extAd && p.getPlayerState() === 2 && p.getVideoData?.()?.video_id === id) {
-        p.mute()
+        silence(p)
         p.seekTo(start, true)
         p.playVideo()
       } else startMutedVideo(p, id, start)
@@ -1143,7 +1174,7 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     sendSession(A())
     askForAudio(A())
     startMonitor()
-    try { A().player.mute(); A().player.playVideo() } catch {}
+    try { silence(A().player); A().player.playVideo() } catch {}
     checkTap(A().player, videoId)
     return
   }
