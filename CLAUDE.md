@@ -56,16 +56,19 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - `player.js` : file d'attente, lecture, historique, préparation du suivant, intros sautées. C'est le cœur de l'app.
   - `youtube.js` : le lecteur YouTube IFrame officiel, la détection des pubs, la préparation et la recherche de vidéo (`findVideo`, `knownVideo`, `sharedFind`).
   - `smart.js` : aléatoire (artistes espacés, titres récents plus loin), lecture automatique (`moreLike`) et notes des titres (`rank`). `mix.js` : Mix du jour.
-  - `equalizer.js` : mixage des sources audio. Pour YouTube, `extension/passe-pubs.js` refait les mêmes filtres : **changer les deux ensemble**.
+  - `equalizer.js` : mixage des sources audio. Pour YouTube, `extension/passe-pubs.js` refait les mêmes filtres et la même résonance (`makeRoom`) : **changer les deux ensemble** (un test compare les deux textes).
+    - Huit mix : Original, Équilibré, Techno, Voix, Rap, Basses, Night (demandé par le propriétaire : basse profonde, aigus feutrés, son qui résonne, façon deuxième partie de « Mosaïque solitaire » de Damso) et Perso. Perso est ce que donnent les curseurs (`tuneMix`, clé `boum-eq-custom`).
+    - La résonance sur YouTube demande le passe-pubs 1.16. Avant, les quatre corrections marchent, sans résonance. Les graves n'entrent jamais dans la résonance (coupe à 210 Hz).
   - `sources/` : Deezer (catalogue et extraits de 30 s), Audius, Jamendo et Internet Archive (titres complets libres), fichiers locaux, paroles (LRCLIB), segments (intros).
   - `profiles.js` (avatars), `downloads.js` (hors connexion), `taste.js`, `recent.js`, `famstats.js`, `ambient.js`.
 - `src/components/`
-  - `mix.jsx` : le mixage, affiché dans les Réglages et dans « Réglages du morceau » (feuille `trackSettings`).
+  - `mix.jsx` : la console de mixage façon DJ (platine, courbe à curseurs, pads), affichée dans les Réglages et dans « Réglages du morceau » (feuille `trackSettings`).
   - `player-ui.jsx` : mini-lecteur, grand lecteur, file « À suivre » et historique.
   - `ui.jsx` : lignes de titre, cartes.
   - `menus.jsx` : menus « … », feuilles et notifications.
   - `toast.js` : `toast(msg, { icon, ms, action: { label, run } })`.
 - `src/views/` : les pages (Accueil, Explorer, Recherche, Bibliothèque, Swipe, Blind test, Récap, Réglages…).
+  - Swipe : pochette plein écran qui se fond dans ses couleurs, actions à droite. Un appui = pause (après 0,32 s, le temps d'un second appui), deux appuis = J'aime, jamais l'inverse. Relancer le son reste immédiat : l'iPhone l'exige pendant le toucher.
 - `src/styles/` : CSS par zone (`components.css`, `player.css`…).
 - `extension/` : extension Chrome « passe-pubs », à usage personnel. Elle est servie en zip depuis l'app.
 
@@ -78,7 +81,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - `openPlayers` ouvre ces lecteurs vides 1,2 s après l'ouverture de l'app, sur ordinateur seulement : un titre y démarre en 0,6 s au lieu de 1,5 s (hors pub).
   - Survol : la préparation démarre au bout de 0,35 s (0,25 s dans la file et l'historique) si la vidéo est déjà connue, sinon à 1 s (pas de recherche avant, à cause du quota). L'anneau apparaît toujours à 1 s. Les boutons « Lire » (`prep` de `Btn`) et « Lecture » préparent aussi leur titre au survol.
   - **Ne jamais jeter une préparation en cours** pour un autre survol tant qu'un relais est libre (`relayFor`). Vu dans le journal réel du propriétaire le 23/12/2026 : un titre jeté puis relancé repart avec sa pub, puis reste bloqué plus de 20 s.
-  - Survol pendant un chargement : le titre est retenu (`hoverWait`) et se prépare dès que possible si la souris est toujours dessus. Après un échec, un survol réessaie au bout de 2 s (31 s pour le suivant automatique).
+  - Survol pendant un chargement : le titre demandé passe toujours en premier (demandé par le propriétaire). Le titre survolé est retenu (`hoverWait`, 2 au plus), l'anneau s'affiche, et il se prépare dès que l'autre joue. Après 1 s de survol, on s'en souvient même si la souris est partie. Recherches épuisées : un message le dit une fois. Après un échec, un survol réessaie au bout de 2 s (31 s pour le suivant automatique).
   - Quota de recherche épuisé : un titre dont la vidéo n'est pas connue ne peut pas se préparer. Le quota est commun à toutes les versions.
   - Vérification rapide (`quickConfirm`, ordinateur seulement) : à l'événement « lecture », bonne vidéo et bonne durée suffisent. Mesuré dans Brave le 23/12/2026 sur 8 titres : son à 0,9 s au lieu de 1,8 s. Le téléphone garde les deux mesures (`sampleStartup`).
   - À l'ouverture sur ordinateur, le titre laissé en attente se prépare tout seul (`prepCurrent`).

@@ -162,8 +162,7 @@
   .app.installed > .mini .art { width: 40px; height: 40px; }
   .app.installed > .mini .icon-btn { width: 44px; height: 44px; }
   .app.installed::after { height: calc(var(--tabbar-h) + var(--mini-h) + 10px); }
-  .app.installed.swipe-on::after { height: calc(var(--tabbar-h) + 6px); }
-  .app.installed.swipe-on .sw-main { padding-top: 10px; padding-bottom: calc(var(--tabbar-h) + 10px); }
+  .app.installed.swipe-on .main { padding-top: 0; }
   .app.installed .artist-hero { margin-top: -6px; }
   .app.eco :is(.mini, .backbar.stuck, .tabbar) { backdrop-filter: none; -webkit-backdrop-filter: none; background: #17171a; }
   .app.eco .view { animation: none; }
