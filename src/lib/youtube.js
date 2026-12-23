@@ -266,7 +266,7 @@ export function setEnergySaver(on) {
 // Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, trois relais :
 // le titre suivant et les titres survolés ou déjà joués, qui restent prêts.
 // Deux relais si l'ordinateur a peu de mémoire, quatre s'il en a 8 Go ou plus. Sur téléphone, un seul (batterie).
-const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : navigator.deviceMemory < 8 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
+const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : navigator.deviceMemory < 8 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4, 5, 6]).map((i) => ({ i, spare: i > 4, player: null, readyP: null, frame: null, warm: null }))
 let cur = 0
 const A = () => slots[cur]
 const relays = () => slots.filter((s) => s !== A())
@@ -274,6 +274,7 @@ const relays = () => slots.filter((s) => s !== A())
 const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm.state !== 'failed') || relays().find((s) => s.warm && s.warm.id === id)
 // Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon le moins utile.
 let wanted = null // vidéo que l'utilisateur vient de demander : personne ne prend son lecteur
+// `spare` : deux lecteurs de secours (8 Go et plus), ouverts seulement si tous les autres sont dans une pub.
 function relayFor(role, asked = false) {
   if (relays().length === 1) return relays()[0]
   let rs = relays().filter(s => !wanted || s.warm?.id !== wanted)
@@ -289,7 +290,7 @@ function relayFor(role, asked = false) {
     // laissait ensuite le titre bloqué plus de 20 s (journal réel du 23/12/2026).
     const failed = hovered.find(s => s.warm.state === 'failed')
     const loading = hovered.filter(s => s.warm.state === 'loading')
-    const free = failed || rs.find(s => !s.warm && !s.previous) || (loading.length && rs.find(s => !s.warm))
+    const free = failed || rs.find(s => !s.warm && !s.previous && !s.spare) || (loading.length && rs.find(s => !s.warm && !s.spare))
     // Seul un titre à peine frôlé par la souris peut être jeté. Les autres ont leur « Pub en cours » affiché :
     // sans lecteur libre, le nouveau survol attend son tour (hoverWait dans player.js).
     return free || loading.find(s => !s.warm.seen) || hovered.find(s => s.warm.state === 'ready') || rs.find(s => !s.warm) || (asked && loading[0]) || null
@@ -440,7 +441,9 @@ function ensurePlayer(sl, videoId) {
           if (e.data === 1 && expected) {
             ensureMonitor()
             if (confirmed && !ytAd.value) checkSound()
-            else if (!quickConfirm(sl) && !ytAd.value) sampleStartup(sl, loadId)
+            // Après une pub coupée, les données de YouTube arrivent un peu après « lecture » : quelques mesures
+            // rapprochées. Sans elles, le contrôle toutes les 0,4 s perdait 0,4 s (journal réel du 23/12/2026).
+            else if (!quickConfirm(sl) && (!ytAd.value || !mobile)) sampleStartup(sl, loadId)
           }
           handlers.state?.(e.data)
         },
@@ -480,7 +483,7 @@ function ensurePlayer(sl, videoId) {
 export async function openPlayers() {
   if (mobile || document.hidden || !navigator.onLine || !fullPlayback() || navigator.connection?.saveData) return
   for (const sl of [A(), ...relays()]) {
-    if (!sl.readyP) try { await ensurePlayer(sl) } catch { return } // le clic réessaiera
+    if (!sl.readyP && !sl.spare) try { await ensurePlayer(sl) } catch { return } // le clic réessaiera
   }
 }
 

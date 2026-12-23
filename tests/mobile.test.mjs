@@ -815,8 +815,8 @@ test('Sur ordinateur, le fondu ne coupe pas le lecteur réutilisé pour le suiva
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.qi.value === 2 && p.playing.value && yt.ytContent.value)
   await page.waitForTimeout(500)
-  // Quatre lecteurs, cinq à partir de 8 Go de mémoire.
-  const players = await page.evaluate(() => navigator.deviceMemory < 8 ? 4 : 5)
+  // Quatre lecteurs, cinq à partir de 8 Go de mémoire, plus deux de secours.
+  const players = await page.evaluate(() => navigator.deviceMemory < 8 ? 4 : 7)
   assert.deepEqual(await page.evaluate(() => [active().id, active().st, __boumYt.slots.length, events]), ['video2', 1, players, ['video0', 'video1', 'video2']])
 })
 
@@ -3065,20 +3065,62 @@ test('Survols à la suite : aucun « Pub en cours » ne disparaît, le dernier a
   await page.evaluate(() => {
     const get = YT.Player.prototype.getVideoData
     window.pub = true
-    window.extra = [4, 5, 6, 7, 8].map(i => ({ ...list[4], id: 'dz:90' + i, title: 'Survol ' + i, yt: 'survol' + i }))
+    window.extra = [1, 2, 3, 4, 5, 6, 7, 8].map(i => ({ ...list[4], id: 'dz:90' + i, title: 'Survol ' + i, yt: 'survol' + i }))
     YT.Player.prototype.getVideoData = function () { return pub && this.id?.startsWith('survol') ? { video_id: 'coupure' } : get.call(this) }
     p.playList(list.slice(0, 3))
   })
   await page.waitForFunction(() => p.playing.value && yt.warmState('video1') === 'ready')
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 8; i++) {
     await page.evaluate(i => p.hoverPrep(extra[i], true), i)
     await page.waitForTimeout(150)
     // Tous ceux déjà survolés restent affichés, et aucun n'est relancé.
     assert.deepEqual(await page.evaluate(i => extra.slice(0, i + 1).map(x => p.prepState(x) + ' ' + p.prepQuiet(x)), i), Array(i + 1).fill('loading false'))
+    // Cinq survols rapides se préparent tous en même temps (deux lecteurs de secours à partir de 8 Go).
+    if (i === 4 && await page.evaluate(() => navigator.deviceMemory >= 8)) assert.deepEqual(await page.evaluate(() => extra.slice(0, 5).map(x => yt.warmState(x.yt))), Array(5).fill('loading'))
   }
   await page.evaluate(() => { window.pub = false })
   await page.waitForFunction(() => yt.warmState('survol8') === 'ready')
-  assert.deepEqual(await page.evaluate(() => [...extra.map(x => events.filter(e => e === x.yt).length), yt.warmState('video1')]), [1, 1, 1, 1, 1, 'ready'])
+  assert.deepEqual(await page.evaluate(() => [...extra.map(x => events.filter(e => e === x.yt).length), yt.warmState('video1')]), [1, 1, 1, 1, 1, 1, 1, 1, 'ready'])
+})
+
+test('Espace : pause et lecture partout, sans recliquer le bouton, sans gêner l’écriture ni la touche Tab', async (t) => {
+  const page = await setup(t, true)
+  await page.evaluate(async () => {
+    const f = await import('/tests/ui-fixture.jsx')
+    f.mountPlayer(); f.mountOverlays()
+    document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;top:0;left:0;z-index:99999"><button id="essai">Essai</button><input id="texte"></div>')
+    window.clics = 0
+    document.getElementById('essai').onclick = () => clics++
+    p.playList(list.slice(0, 2))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  const press = async (playing) => { await page.keyboard.press(' '); await page.waitForFunction(x => p.playing.value === x, playing) }
+  await press(false)
+  await press(true)
+  // Bouton cliqué à la souris, qui garde le focus.
+  await page.click('#essai')
+  await press(false)
+  assert.equal(await page.evaluate(() => clics), 1)
+  // Dans une case de texte, Espace écrit.
+  await page.click('#texte')
+  await page.keyboard.type('a b')
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('texte').value, p.playing.value]), ['a b', false])
+  // Touche gardée enfoncée : une seule bascule.
+  await page.evaluate(() => document.activeElement.blur())
+  await page.keyboard.down(' '); await page.keyboard.down(' '); await page.keyboard.down(' '); await page.keyboard.up(' ')
+  await page.waitForTimeout(150)
+  assert.equal(await page.evaluate(() => p.playing.value), true)
+  // Bouton atteint au clavier : son Espace habituel.
+  await page.keyboard.press('Tab')
+  await page.evaluate(() => document.getElementById('essai').focus())
+  await page.keyboard.press(' ')
+  assert.deepEqual(await page.evaluate(() => [clics, p.playing.value]), [2, true])
+  // Swipe a sa propre touche.
+  await page.evaluate(() => { document.activeElement.blur(); location.hash = '#/swipe' })
+  await page.waitForTimeout(100)
+  await page.keyboard.press(' ')
+  await page.waitForTimeout(100)
+  assert.equal(await page.evaluate(() => p.playing.value), true)
 })
 
 test('Boum caché : le suivant se charge à volume 0 (jamais en sourdine) dans un lecteur qui a déjà joué', async (t) => {
