@@ -2,7 +2,7 @@ name: Mise en ligne (GitHub Pages)
 
 on:
   push:
-    branches: [main, codex/mobile-audio, test-2]
+    branches: [main, codex/mobile-audio, test-2, test-3]
   workflow_dispatch:
 
 permissions:
@@ -43,6 +43,15 @@ jobs:
       - run: npm ci && npm run build && cp -r dist ../dist/test2
         continue-on-error: true
         working-directory: test2-src
+      # Version test 3 (branche test-3), publiée sur /boum/test3/. Même principe.
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: test-3
+          path: test3-src
+      - run: npm ci && npm run build && cp -r dist ../dist/test3
+        continue-on-error: true
+        working-directory: test3-src
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
