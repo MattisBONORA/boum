@@ -2555,3 +2555,34 @@ test('Titre lent sans pub : la musique en cours continue jusqu’au démarrage d
   for (let i = 0; i < 60; i++) await page.clock.runFor(500)
   assert.deepEqual(await page.evaluate(() => [active().id, p.playing.value, p.pendingTrack.value]), ['video4', true, null])
 })
+
+test('Vérification rapide sur ordinateur : son immédiat pour le morceau, jamais pour une pub', async (t) => {
+  for (const desktop of [true, false]) {
+    const page = await setup(t, desktop)
+    const run = (bar) => page.evaluate(async (bar) => {
+      p.playList(list.slice(0, 1))
+      while (!active()?.id) await new Promise(r => setTimeout(r, 20))
+      const x = active()
+      x.pauseVideo()
+      x.playerInfo = { duration: 200, progressState: { duration: bar, current: 0 } }
+      x.muted = true
+      x.t = 0
+      x.getCurrentTime = () => 0
+      x.playVideo()
+      return x.muted
+    }, bar)
+    // Barre de 6 s pour un titre de 200 s : c'est une pub, le son reste coupé.
+    assert.equal(await run(6), true)
+    await page.reload().catch(() => {})
+    const again = await setup(t, desktop)
+    const muted = await again.evaluate(async () => {
+      const load = YT.Player.prototype.loadVideoById
+      YT.Player.prototype.loadVideoById = function (o) { this.playerInfo = { duration: 200, progressState: { duration: 200, current: 0 } }; this.getCurrentTime = () => 0; return load.call(this, o) }
+      p.playList(list.slice(0, 1))
+      while (!active()?.id) await new Promise(r => setTimeout(r, 20))
+      return active().muted
+    })
+    // Le téléphone attend encore que la position avance.
+    assert.equal(muted, !desktop)
+  }
+})

@@ -1262,7 +1262,8 @@ addEventListener('pagehide', checkpoint)
 
 export async function initPlayer() {
   // Une fois la page affichée, sans gêner son chargement.
-  if (!isHandheld()) setTimeout(() => yt.openPlayers(), 1200)
+  // Puis le titre laissé en attente se prépare, sans son : « Lecture » démarre tout de suite.
+  if (!isHandheld()) setTimeout(() => yt.openPlayers().then(prepCurrent), 1200)
   const s = await db.kvGet('player').catch(() => null)
   // Un choix effectué pendant la lecture IndexedDB reste prioritaire.
   if (!current.value && !loadToken && Array.isArray(s?.queue) && s.queue.length) {

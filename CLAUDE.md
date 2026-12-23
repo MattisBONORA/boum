@@ -76,6 +76,8 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - Sur ordinateur, il y a 3 relais (2 si la mémoire est faible) : le suivant (`next`) et les titres survolés ou choisis, qui restent prêts. Pas de deuxième titre d'avance : essayé puis retiré à la demande du propriétaire. `setWarmRoles` remet les rôles quand la file change, sans rien recharger.
   - `openPlayers` ouvre ces lecteurs vides 1,2 s après l'ouverture de l'app, sur ordinateur seulement : un titre y démarre en 0,6 s au lieu de 1,5 s (hors pub).
   - Survol : la préparation démarre au bout de 0,35 s (0,25 s dans la file et l'historique) si la vidéo est déjà connue, sinon à 1 s (pas de recherche avant, à cause du quota). L'anneau apparaît toujours à 1 s. Les boutons « Lire » (`prep` de `Btn`) et « Lecture » préparent aussi leur titre au survol.
+  - Vérification rapide (`quickConfirm`, ordinateur seulement) : à l'événement « lecture », bonne vidéo et bonne durée suffisent. Mesuré dans Brave le 23/12/2026 sur 8 titres : son à 0,9 s au lieu de 1,8 s. Le téléphone garde les deux mesures (`sampleStartup`).
+  - À l'ouverture sur ordinateur, le titre laissé en attente se prépare tout seul (`prepCurrent`).
   - Un titre sans nouvelles pendant 12 s (`STALL_MAX`, pub ou non) est réessayé une fois sur un lecteur neuf, sans couper la musique en cours. Ne pas redescendre à 4,5 s : YouTube met parfois 6 à 9 s sans pub.
   - Un suivant en échec est réessayé au bout de 31 s.
   - Sur téléphone, il y a 1 seul relais, pour la batterie.

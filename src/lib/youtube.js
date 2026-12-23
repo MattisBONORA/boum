@@ -410,7 +410,7 @@ function ensurePlayer(sl, videoId) {
           if (e.data === 1 && expected) {
             ensureMonitor()
             if (confirmed && !ytAd.value) checkSound()
-            else if (!prevA && !ytAd.value) sampleStartup(sl, loadId)
+            else if (!quickConfirm(sl) && !ytAd.value) sampleStartup(sl, loadId)
           }
           handlers.state?.(e.data)
         },
@@ -520,7 +520,9 @@ function sample(player, want, wantDur, prev) {
   if (pdur > 0 && idur > 0 && Math.abs(pdur - idur) > 1.5) sig.push('pdur')
   // Durée de la pub en cours (barre de YouTube), si on la connaît.
   const adLen = sig.includes('pdur') ? pdur : 0
-  return { st, t, d, vid, raw, ref, adLen, moved: moved || rawMoved, sig, opts: (pi.options || []).join(',') }
+  // Barre de lecture connue et de la même durée que le morceau : ce n'est pas celle d'une pub.
+  const sameBar = pdur > 0 && idur > 0 && !sig.length
+  return { st, t, d, vid, raw, ref, adLen, sameBar, moved: moved || rawMoved, sig, opts: (pi.options || []).join(',') }
 }
 
 // Journal de diagnostic (les 2 dernières minutes environ), lisible avec boumDiag() dans la console.
@@ -629,6 +631,22 @@ function confirmContent(x) {
   ytAd.value = false
   adSince = 0
   checkSound()
+}
+
+// Sur ordinateur, YouTube n'annonce « lecture » que pour le morceau : pendant une pub, l'état reste à -1
+// (18 démarrages mesurés le 23/12/2026, dont 4 avec pub). Avec la bonne vidéo et la bonne durée, une seule
+// lecture suffit : le son part tout de suite, sans revenir à zéro ni recharger. Le moniteur coupe
+// toujours le son si une pub arrive ensuite. Pas vérifié sur téléphone : il garde les deux mesures.
+function quickConfirm(sl) {
+  if (mobile || sl.extAd || userPaused || (import.meta.env.DEV && window.__boumAdHold)) return false
+  try {
+    const x = sample(sl.player, expected, expectedDur, prevA)
+    if (x.st !== 1 || x.vid !== expected || !x.d || !x.sameBar) return false
+    prevA = x
+    logDiag(x, 'A')
+    confirmContent(x)
+    return true
+  } catch { return false }
 }
 
 // Deux mesures rapprochées au démarrage seulement. Garder le moniteur
