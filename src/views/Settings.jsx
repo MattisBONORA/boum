@@ -1,3 +1,4 @@
+import { isBrave } from '../lib/brave.js'
 import { Guide } from './Guide.jsx'
 import { version as scriptVersion } from '../../extension/manifest.json'
 import { useEffect, useState } from 'preact/hooks'
@@ -144,6 +145,14 @@ function copyDiag() {
   else prompt('Copie ce texte :', text)
 }
 
+// Dans Brave, aucun script à installer.
+function BraveRow() {
+  return <Row icon="check-circle-fill" color="#30d158" title="Pubs bloquées par Brave"
+    hint="Aucune extension à installer. Si une pub passe quand même, ouvre Boum dans un onglet de Brave et vérifie que ses protections (l’icône du lion) sont activées pour cette page.">
+    <span class="dim2" style={{ fontSize: 13 }}>Brave</span>
+  </Row>
+}
+
 export function ExtRow() {
   useEffect(() => {
     if (!isHandheld()) return
@@ -158,6 +167,7 @@ export function ExtRow() {
   }, [energySaver.value])
   const [open, setOpen] = useState(false)
   const on = !!ytExtVer.value
+  const brave = isBrave.value && !on
   // La 1.15 n'ajoute que l'économie d'énergie sur téléphone : sur ordinateur, la 1.14 suffit.
   const old = on && ytExtVer.value.localeCompare('1.14', 'en', { numeric: true }) < 0
   const delay = lastStart.value
@@ -186,16 +196,16 @@ export function ExtRow() {
           hint="Après 30 secondes sans toucher l’écran, il ne reste que l’heure et le titre, presque éteints. Un toucher rallume. Les titres YouTube continuent, car Boum reste ouvert.">
           <Switch checked={autoNight.value} onChange={setAutoNight} label="Écran noir pendant l’écoute" />
         </Row>}
-        <Row icon="puzzle-piece" color={outdated ? '#ff9f0a' : '#30d158'} title="Passe-pubs mobile"
+        {brave ? <BraveRow /> : <Row icon="puzzle-piece" color={outdated ? '#ff9f0a' : '#30d158'} title="Passe-pubs mobile"
           hint={on ? `Script ${ytExtVer.value} connecté au lecteur YouTube. ${outdated ? 'Version ' + scriptVersion + ' disponible.' : ''}` : needsSafari() ? 'Boum est ouvert depuis son icône en plein écran. L’iPhone n’y lance pas les scripts, donc les pubs durent en entier. Ouvre Boum dans Safari.' : !ios && !/Firefox/i.test(navigator.userAgent) ? 'Ce navigateur ne lance pas les scripts, donc les pubs durent en entier. Ouvre Boum dans ' + browser + '.' : 'Pas détecté : sans lui, les pubs durent en entier. Lance un titre YouTube dans ' + browser + ' pour vérifier la connexion.'}>
           <button class={`btn btn-sm ${on && !outdated ? 'ext-active' : 'btn-tinted'}`} aria-expanded={open}
             aria-label={outdated ? 'Mettre à jour le passe-pubs mobile' : on ? 'Actif · Passe-pubs mobile' : 'Guide du passe-pubs mobile'}
             onClick={() => { checkExtension(); setOpen(!open) }}>
             {outdated ? 'Mettre à jour' : on ? <><Icon name="check-bold" size={15} />Actif</> : ytChecking.value ? 'Vérification…' : open ? 'Fermer' : 'Guide'}
           </button>
-        </Row>
+        </Row>}
         {needsSafari() && <div class="set-text ext-steps"><SafariButton /><p>Pour garder une icône qui marche avec le passe-pubs :</p><SafariSteps /></div>}
-        {(open || outdated || !on) && !needsSafari() && <div class="set-text">
+        {(open || outdated || !on) && !needsSafari() && !brave && <div class="set-text">
           <a class="btn btn-tinted btn-sm" href={scriptUrl}>Installer la version {scriptVersion}</a>
           {outdated && <p>Remplace la version {ytExtVer.value} dans {manager}. Si les deux copies existent, désactive l’ancienne. Ferme ensuite les onglets Boum et rouvre le site dans {browser}.</p>}
         </div>}
@@ -222,6 +232,7 @@ export function ExtRow() {
       </>
     )
   }
+  if (brave) return <BraveRow />
   return (
     <>
       <Row icon="puzzle-piece" color={old ? '#ff9f0a' : '#30d158'} title="Extension passe-pubs" hint={old ? `Chrome utilise encore la version ${ytExtVer.value}. La ${scriptVersion} est disponible.` : on ? 'Détectée pendant cette session. Elle tente d’avancer les pubs YouTube.' : 'Sur ordinateur (Chrome ou Edge), elle passe les pubs YouTube toute seule. Les titres démarrent beaucoup plus vite.'}>

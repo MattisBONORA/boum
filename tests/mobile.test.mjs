@@ -2450,3 +2450,30 @@ test('Téléphone : aucun lecteur ouvert avant un choix', async (t) => {
   await page.evaluate(() => yt.openPlayers())
   assert.equal(await page.evaluate(() => document.querySelectorAll('#yt-host iframe').length), 0)
 })
+
+test('Test 3 dans Brave : installation proposée, réglage sans script et rien sur iPhone', { skip: engine !== 'chromium' }, async (t) => {
+  const page = await setup(t, true)
+  const card = page.locator('.safari-card')
+  await page.evaluate(async () => { await (await import('/tests/ui-fixture.jsx')).mountBrave() })
+  await card.getByText('Ouvre cette version dans Brave').waitFor()
+  await page.getByText('Extension passe-pubs').waitFor()
+  await page.evaluate(async () => {
+    const b = await import('/src/lib/brave.js')
+    b.isBrave.value = true
+    const e = new Event('beforeinstallprompt', { cancelable: true })
+    e.prompt = () => { window.asked = true }
+    e.userChoice = Promise.resolve({ outcome: 'accepted' })
+    dispatchEvent(e)
+  })
+  await page.getByText('Pubs bloquées par Brave').waitFor()
+  assert.equal(await page.getByText('Extension passe-pubs').count(), 0)
+  await card.getByRole('button', { name: 'Installer Boum' }).click()
+  assert.equal(await page.evaluate(() => asked), true)
+  await page.evaluate(() => dispatchEvent(new Event('appinstalled')))
+  await card.waitFor({ state: 'detached' })
+  // Les données de test 3 restent à part, avec leur propre titre.
+  const html = readFileSync('index.html', 'utf8').replace(/<script type="module".*<\/script>/, '')
+  await page.route(/\/boum\/test3\/$/, route => route.fulfill({ contentType: 'text/html', body: html }))
+  await page.goto(origin + '/boum/test3/')
+  assert.deepEqual(await page.evaluate(() => { localStorage.setItem('boum-x', '1'); return [document.title, Object.keys(localStorage).includes('test3:boum-x')] }), ['Boum test 3', true])
+})

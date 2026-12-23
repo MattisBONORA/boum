@@ -38,6 +38,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 | Principale | `main` | /boum/ |
 | Test | `codex/mobile-audio` | /boum/test/ |
 | Test 2 | `test-2` (partie de la version test le 22/12/2026) | /boum/test2/ |
+| Test 3 | `test-3` (partie de test 2 le 23/12/2026) : Boum installé comme application depuis **Brave** | /boum/test3/ |
 
 - `.github/workflows/deploy.yml` construit **les trois** à chaque push sur l'une des branches, mais le workflow tourne depuis `main`. Pousser sur `main` republie donc tout. Un commit vide sur `main` republie les versions test. Si test 2 ne se construit pas, les deux autres sont publiées quand même.
 - La version test est isolée : ses clés localStorage sont préfixées `test:` et ses bases IndexedDB s'appellent `test-boum…` (`test2:` et `test2-boum…` pour test 2). Les données du compte (bibliothèque, playlists, écoutes) restent synchronisées par Firestore.
@@ -80,6 +81,11 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - Un titre choisi pendant l'écoute attend que sa pub soit passée avant de couper le titre en cours.
 - Diagnostic : `boumDiag()` dans la console. En mode dev, `window.__boum` et `window.__boumYt` sont disponibles.
   - **Ne pas réimporter `/src/lib/player.js` depuis la console** : cela crée un 2ᵉ lecteur qui écrase le premier.
+
+## Test 3 : application installée depuis Brave
+- `src/lib/brave.js` (détection, installation) et `src/components/brave.jsx` (carte de l'accueil).
+- Mesuré le 23/12/2026 sur Windows, en fenêtre d'application : Brave retire `adPlacements` et `adSlots` du lecteur intégré (0 pub prévue sur 4 titres, contre 1 par titre dans Chrome).
+- iPhone : une icône d'écran d'accueil tourne avec le moteur de Safari, jamais avec Brave. Android : pas encore essayé.
 
 ## iPhone : icône et passe-pubs
 - iOS ne lance pas les extensions de Safari dans une app web ouverte en plein écran depuis l'écran d'accueil. Aucun code de la page ne peut le contourner.

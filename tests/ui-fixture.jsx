@@ -33,6 +33,12 @@ export async function mountButtons(track) {
   render(<><Btn prep={track}>Lire</Btn><PlayBtn /></>, document.body.appendChild(document.createElement('div')))
 }
 
+export async function mountBrave() {
+  const { BraveCard } = await import('../src/components/brave.jsx')
+  const { ExtRow } = await import('../src/views/Settings.jsx')
+  render(<><BraveCard /><ExtRow /></>, document.body.appendChild(document.createElement('div')))
+}
+
 export function mountPlayer() {
   render(<NowPlaying />, document.body.appendChild(document.createElement('div')))
 }

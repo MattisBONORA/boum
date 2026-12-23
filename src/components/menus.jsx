@@ -1,3 +1,4 @@
+import { isBrave } from '../lib/brave.js'
 import { MobileHandoff } from './mobile-handoff.jsx'
 import { QueueHandoff } from './queue-handoff.jsx'
 import { MixSettings } from './mix.jsx'
@@ -222,7 +223,7 @@ function TrackSettings({ tab = 'mix' }) {
     </div>
     {on === 'mix' ? <MixSettings compact /> : <Background embedded />}
     {mode.value === 'yt' && <button class="ts-ads" onClick={() => { closeSheet(); nowOpen.value = false; go('settings') }}>
-      <i class={ytExtVer.value ? 'on' : ''} /><span>{ytExtVer.value ? 'Passe-pubs actif · ' + ytExtVer.value : 'Passe-pubs non détecté · les pubs durent en entier'}</span><Icon name="caret-right" size={14} class="dim2" />
+      <i class={ytExtVer.value || isBrave.value ? 'on' : ''} /><span>{ytExtVer.value ? 'Passe-pubs actif · ' + ytExtVer.value : isBrave.value ? 'Pubs bloquées par Brave' : 'Passe-pubs non détecté · les pubs durent en entier'}</span><Icon name="caret-right" size={14} class="dim2" />
     </button>}
   </>
 }

@@ -15,8 +15,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png', 'icons/*.svg'],
       manifest: {
-        name: 'Boum',
-        short_name: 'Boum',
+        // Nom propre à test 3, pour la reconnaître une fois installée.
+        name: 'Boum 3',
+        short_name: 'Boum 3',
         description: 'Ta musique, toute ta musique. Gratuit.',
         lang: 'fr',
         start_url: './',
