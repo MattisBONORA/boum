@@ -10,7 +10,7 @@ import {
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
-import { onAudius, useAudius } from '../lib/audius-find.js'
+import { isCopy, onAudius, useAudius } from '../lib/audius-find.js'
 import { energySaver, setEnergySaver, ytSlot, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
 import { asleep, sleepScreen } from '../lib/night.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
@@ -91,7 +91,7 @@ export function SoundPrompt() {
 // Reste affiché tant que le titre joue par YouTube : le message, lui, disparaît au bout de 9 s.
 function AudiusPill({ t }) {
   if (pendingTrack.value || !onAudius(t)) return null
-  return <button class="mode-pill audius-pill" onClick={() => useAudius(t)} title="Passer à la version publiée par l’artiste sur Audius">Sur Audius, sans pub</button>
+  return <button class="mode-pill audius-pill" onClick={() => useAudius(t)} title={isCopy(t) ? 'Passer à une copie mise en ligne par un auditeur sur Audius' : 'Passer à la version publiée par l’artiste sur Audius'}>Sur Audius, sans pub</button>
 }
 
 // L'attente vient de YouTube : le dire évite de croire à une panne.

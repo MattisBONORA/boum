@@ -958,12 +958,15 @@ test('Écouter écran verrouillé, fichiers et musique libre sans jamais de titr
     const lock = await import('/src/lib/lockscreen.js')
     const free = (i) => ({ id: 'au:libre' + i, src: 'audius', artist: 'Libre ' + i, title: 'Son ' + i, duration: 200 })
     store.addToLibrary([list[0], list[1], free(1)])
-    lock.freeTracks.value = [free(1), free(2), free(3)]
+    lock.freeTracks.value = { Pop: [free(2), free(3)], Electronic: [free(4)] }
     const mine = lock.lockedTracks().map(x => x.id)
     const ok = lock.playLocked()
-    return { mine, ok, file: p.queue.value.map(x => x.id).sort(), seul: p.audioOnly.value, videos: events.length }
+    const file = p.queue.value.map(x => x.id), seul = p.audioOnly.value
+    lock.playLocked('Pop')
+    return { mine, ok, file, seul, pop: p.queue.value.map(x => x.id).sort(), videos: events.length }
   })
-  assert.deepEqual(got, { mine: ['au:libre1'], ok: true, file: ['au:libre1', 'au:libre2', 'au:libre3'], seul: true, videos: 0 })
+  // Rien n'est ajouté aux titres de la personne ; un style choisi ne donne que ce style.
+  assert.deepEqual(got, { mine: ['au:libre1'], ok: true, file: ['au:libre1'], seul: true, pop: ['au:libre2', 'au:libre3'], videos: 0 })
 })
 
 test('Mix du jour compact sur l’accueil, liste complète au clic sur son nom', async (t) => {
@@ -2497,6 +2500,15 @@ test('Audius : même titre proposé une fois, jamais choisi sans un geste, remix
     return [[r('Loyal', 'ODESZA', 208)], [r('Loyal (Live)', 'ODESZA', 207)], [r('Loyal', 'Autre', 207)], [r('Loyal', 'ODESZA', 240)]].map(l => !!sameTrack(t, l))
   })
   assert.deepEqual(same, [true, false, false, false])
+  const copies = await page.evaluate(async () => {
+    const { sameCopy } = await import('/src/lib/sources/audius.js')
+    const t = { title: 'Skyfall', artist: 'Adele', duration: 286 }
+    return [['Adele_Skyfall_Ost_Skyfall', 286], ['Adele - Skyfall (Official Lyric Video) [DeumyOzKqgI]', 289], ['Skyfall', 286], ['Adele - Skyfall (Piano)', 286],
+      ['Adele - Skyfall (Cover)', 286], ['Adele - Skyfall [Slowed + Reverb]', 286], ['Adele - Skyfall', 320], ['Adele - Hello', 286], ['DJ Truc - Adele Skyfall', 286]]
+      .map(([title, duration]) => !!sameCopy(t, [{ title, duration, artist: 'Quelqu’un' }]))
+      .concat(!!sameCopy({ title: 'Adele', artist: 'Adele', duration: 200 }, [{ title: 'Adele', duration: 200, artist: 'X' }]))
+  })
+  assert.deepEqual(copies, [true, true, false, false, false, false, false, false, false, false])
   await page.evaluate(async () => {
     window.song = { id: 'dz:777', src: 'deezer', title: 'Essai Audius', artist: 'Artiste A, Zoé', yt: 'aaaaaaaaaaa', ytPick: true, duration: 200 }
     await import('/src/lib/audius-find.js')
@@ -2736,13 +2748,19 @@ test('Arrière-plan : un état clair, deux choix, le reste replié', async (t) =
   const page = await setup(t)
   await page.evaluate(async () => {
     const lock = await import('/src/lib/lockscreen.js')
-    lock.freeTracks.value = [{ id: 'au:libre1', src: 'audius', artist: 'Libre', title: 'Son', duration: 200 }]
+    const one = (i) => [{ id: 'au:libre' + i, src: 'audius', artist: 'Libre', title: 'Son', duration: 200 }]
+    lock.freeTracks.value = Object.fromEntries(lock.STYLES.map(([, g], i) => [g, one(i)]))
     list.forEach((x, i) => { x.yt = 'Exemple000' + i })
     p.playList(list.slice(0, 3))
   })
   await page.waitForFunction(() => p.playing.value)
   await page.evaluate(async () => { (await import('/tests/ui-fixture.jsx')).openBackground(true) })
   await page.getByText('Ce titre s’arrête quand tu éteins l’écran.').waitFor()
+  assert.equal(await page.locator('.sheet .openin-btn:visible').count(), 1)
+  assert.equal(await page.locator('.sheet .style-pick:visible .chip').count(), 7)
+  if (process.env.BOUM_CAPTURES) { await page.waitForTimeout(500); await page.screenshot({ path: process.env.BOUM_CAPTURES + '/fond-style.png' }) }
+  await page.evaluate(() => store.addToLibrary([{ id: 'au:amoi', src: 'audius', artist: 'Moi', title: 'Gardé', duration: 200 }]))
+  await page.getByText('Écouter mes titres sans YouTube').waitFor()
   assert.equal(await page.locator('.sheet .openin-btn:visible').count(), 2)
   const box = await page.locator('.sheet').evaluate(el => [el.scrollWidth - el.clientWidth, el.innerText.split(/\s+/).length])
   assert.ok(box[0] <= 0 && box[1] < 75, JSON.stringify(box))
@@ -2773,7 +2791,7 @@ test('Ordinateur : le suivant se prépare aussi quand Boum est caché, jamais su
 test('Audius : le message revient à la visite suivante, et la pastille reste affichée', async (t) => {
   const page = await setup(t)
   await page.evaluate(async () => {
-    localStorage.setItem('boum-audius-vus2', JSON.stringify({ 'dz:0': ['au:BON', Date.now()] }))
+    localStorage.setItem('boum-audius-vus3', JSON.stringify({ 'dz:0': ['au:BON', Date.now()] }))
     yt.setEnergySaver(false)
     await import('/src/lib/audius-find.js')
     const f = await import('/tests/ui-fixture.jsx')

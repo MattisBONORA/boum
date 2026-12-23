@@ -20,7 +20,7 @@ import { canDownload, download, removeDownload } from '../lib/downloads.js'
 import { family, isFamilyMember, people, sendTrack, myUid } from '../lib/sync.js'
 import { search as searchAudio } from '../lib/sources/audius.js'
 import { directAudio } from '../lib/mobile-audio.js'
-import { lockedTracks, freeTracks, loadFree, playLocked } from '../lib/lockscreen.js'
+import { lockedTracks, freeTracks, loadFree, playLocked, STYLES } from '../lib/lockscreen.js'
 import { backgroundAudio, setBackgroundAudio, videoOf, usePhoneAudio, audioOnly, toggleAudioOnly, hasDirectAudio, handoff, audioMatch, selectAudioMatch, localId, pos, mode, curVideo } from '../lib/player.js'
 import { slim, getBlob } from '../lib/store.js'
 import { platformLinks, parseLink } from '../lib/sources/links.js'
@@ -232,13 +232,24 @@ function TrackSettings({ tab = 'mix' }) {
 }
 
 // Une file qui continue écran verrouillé : fichiers et musique libre, jamais de vidéo.
+const lockedGo = (genre) => { if (playLocked(genre)) { closeSheet(); toast('Tu peux éteindre ton écran', { icon: 'lock' }) } }
+
 function LockedListening() {
-  useEffect(() => { loadFree() }, [])
-  const mine = lockedTracks().length
-  const free = freeTracks.value.length
-  return <button class="openin-btn bg-choice" disabled={!mine && !free} onClick={() => { if (playLocked()) { closeSheet(); toast('Tu peux verrouiller ton écran', { icon: 'lock' }) } }}>
-    <Icon name="lock" size={22} /><span><b>Écouter sans YouTube</b><small>{mine ? `Tes ${mine} titre${mine > 1 ? 's' : ''} en fichier ou libre${mine > 1 ? 's' : ''}${mine < 25 ? ', puis Audius' : ''}` : 'Des titres libres d’Audius'}. Rien à installer.</small></span>
+  const n = lockedTracks().length
+  if (!n) return <StylePick />
+  return <button class="openin-btn bg-choice" onClick={() => lockedGo()}>
+    <Icon name="lock" size={22} /><span><b>Écouter mes titres sans YouTube</b><small>{n} titre{n > 1 ? 's' : ''} : tes fichiers, tes téléchargements et tes titres libres.</small></span>
   </button>
+}
+
+// Musique libre d'Audius, dans un style choisi : jamais un mélange au hasard.
+function StylePick() {
+  useEffect(() => { loadFree() }, [])
+  return <div class="style-pick">
+    <b>Écouter sans YouTube</b>
+    <small>Choisis un style. Ce sont des artistes libres, souvent peu connus.</small>
+    <div class="chips">{STYLES.map(([name, genre]) => <button class="chip" key={genre} disabled={!freeTracks.value[genre]?.length} onClick={() => lockedGo(genre)}>{name}</button>)}</div>
+  </div>
 }
 
 function BackgroundState({ ok, children }) {
@@ -248,6 +259,7 @@ function BackgroundState({ ok, children }) {
 // Trois idées seulement : est-ce que ça continue, sinon que toucher, et le reste replié.
 function Background({ embedded }) {
   const t = current.value
+  const [more, setMore] = useState(false)
   const [results, setResults] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -284,7 +296,8 @@ function Background({ embedded }) {
       <QueueHandoff />
       <LockedListening />
     </div>}
-    <details class="bg-more"><summary>Autres options</summary><div class="openin">
+    <details class="bg-more" onToggle={(e) => setMore(e.currentTarget.open)}><summary>Autres options</summary><div class="openin">
+      {phone && more && !!lockedTracks().length && <StylePick />}
       {phone && <button class="openin-btn" aria-pressed={backgroundAudio.value} onClick={() => setBackgroundAudio(!backgroundAudio.value)}>
         <Icon name={backgroundAudio.value ? 'check-circle-fill' : 'speaker-high'} size={20} />
         <span>Priorité à l’arrière-plan · {backgroundAudio.value ? 'activée' : 'désactivée'}</span>

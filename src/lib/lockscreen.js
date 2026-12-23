@@ -5,11 +5,13 @@ import { smartShuffle } from './smart.js'
 import { trending } from './sources/audius.js'
 
 // Écoute écran verrouillé : uniquement ce que le lecteur audio du téléphone lit lui-même.
-// D'abord les fichiers et les titres libres de la personne, puis de la musique libre d'Audius.
+// Seulement les titres de la personne : ses fichiers, ses téléchargements, ses titres libres. Rien n'est ajouté :
+// les tendances d'Audius, tous styles mélangés, sont surtout du dubstep et de l'électro.
+// Sans titre à soi, la personne choisit elle-même un style.
 // Les titres YouTube n'y sont jamais : le téléphone suspend leur vidéo.
 const FREE = ['audius', 'jamendo', 'archive']
-const ENOUGH = 25
-export const freeTracks = signal([])
+export const STYLES = [['Pop', 'Pop'], ['Rap', 'Hip-Hop/Rap'], ['R&B', 'R&B/Soul'], ['Calme', 'Lo-Fi'], ['Acoustique', 'Acoustic'], ['Jazz', 'Jazz'], ['Électro', 'Electronic']]
+export const freeTracks = signal({}) // style Audius → titres
 
 export const lockedTracks = () => {
   const online = navigator.onLine
@@ -23,17 +25,18 @@ export const lockedTracks = () => {
   })
 }
 
-// Chargé à l'ouverture du panneau : sur iPhone, la lecture doit partir dans le toucher, sans attendre le réseau.
+// Chargé dès que les styles s'affichent : sur iPhone, la lecture doit partir dans le toucher, sans attendre le réseau.
 export async function loadFree() {
-  if (freeTracks.value.length || !navigator.onLine) return
-  try { freeTracks.value = await trending() } catch {}
+  if (!navigator.onLine) return
+  await Promise.all(STYLES.map(async ([, genre]) => {
+    if (freeTracks.value[genre]) return
+    try { const list = await trending(genre, 'month', 20); freeTracks.value = { ...freeTracks.value, [genre]: list } } catch {}
+  }))
 }
 
-export function playLocked() {
-  const own = smartShuffle(lockedTracks())
-  const ids = new Set(own.map((t) => t.id))
-  const free = own.length < ENOUGH && navigator.onLine ? smartShuffle(freeTracks.value.filter((t) => !ids.has(t.id))) : []
-  const list = [...own, ...free]
+// Sans style : les titres de la personne. Avec un style : les titres libres de ce style.
+export function playLocked(genre) {
+  const list = smartShuffle(genre ? freeTracks.value[genre] || [] : lockedTracks())
   if (!list.length) return false
   playList(list, 0, { audioOnly: true })
   return true

@@ -43,13 +43,14 @@ export const mapUser = (u) => ({
 
 export const search = (q, limit = 24) => au('/tracks/search', { query: q, limit }).then((d) => d.filter(ok).map(mapTrack))
 export const searchUsers = (q) => au('/users/search', { query: q, limit: 10 }).then((d) => d.map(mapUser))
-export const trending = (genre, time = 'week') => au('/tracks/trending', { genre, time, limit: 40 }).then((d) => d.filter(ok).map(mapTrack))
+export const trending = (genre, time = 'week', limit = 40) => au('/tracks/trending', { genre, time, limit }).then((d) => d.filter(ok).map(mapTrack))
 export const user = (id) => au('/users/' + id.replace(/^au:/, '')).then(mapUser)
 export const userTracks = (id) => au(`/users/${id.replace(/^au:/, '')}/tracks`, { limit: 50, sort: 'plays' }).then((d) => d.filter(ok).map(mapTrack))
 export const streamUrl = (id) => `${API}/tracks/${id.replace(/^au:/, '')}/stream?app_name=${APP}`
 
-// Le même enregistrement, publié par l'artiste lui-même. Tri volontairement strict : Audius est plein
-// de reprises et de remix qui portent le même nom. Mieux vaut ne rien proposer que proposer un faux.
+// Le même enregistrement : d'abord la version publiée par l'artiste, sinon une copie identique mise en ligne
+// par quelqu'un d'autre. Tri volontairement strict : Audius est plein de reprises et de remix qui portent
+// le même nom. Mieux vaut ne rien proposer que proposer un faux.
 const VARIANT = /\b(cover|remix|rmx|mix|live|karaoke|instrumental|acoustic|acoustique|sped|speed|slowed|reverb|nightcore|edit|mashup|bootleg|tribute|flip|rework|remake|vip|demo|8d|type beat|snippet|preview|extended|acapella|a cappella)\b/g
 const variants = (s) => [...new Set(String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(VARIANT) || [])].sort().join()
 export function sameTrack(t, list) {
@@ -61,6 +62,27 @@ export function sameTrack(t, list) {
     // « Artiste - Titre » : on retire le nom de l'artiste avant de comparer.
     const names = [norm(r.title), ...String(r.title).split(/\s[-–—]\s/).slice(1).map(norm)]
     return artists.includes(by) && names.includes(title) && variants(r.title) === kind && Math.abs(r.duration - t.duration) <= 4
+  }) || null
+}
+
+// Copie : le nom de l'artiste et le titre exact, la même durée, et rien d'autre que des mots sans importance
+// (« official video », « OST »…). Un seul mot inconnu suffit à l'écarter : piano, reprise, nom d'un DJ…
+const words = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+const NOISE = new Set('official officiel officielle video audio music musique clip lyric lyrics paroles visualizer hd hq 4k ost original soundtrack from the feat ft featuring with and et explicit clean mp3 m4a wav flac 128k 320 320kbps kbps full song'.split(' '))
+export function sameCopy(t, list) {
+  const title = words(t.title.replace(/\s*[([](feat|ft|with|avec|from)\b[^)\]]*[)\]]/gi, ''))
+  const artist = words(String(t.artist || '').split(/,|&|\/|\bfeat\.?\b|\bft\.?\b| x | et /i)[0])
+  if (!title.length || !artist.length || !(t.duration > 0)) return null
+  const known = new Set([...title, ...artist, ...words(t.title), ...words(t.artist), ...words(t.album)])
+  const holds = (all, part) => all.some((_, i) => part.every((w, k) => all[i + k] === w))
+  return list.find((r) => {
+    if (variants(r.title) !== variants(t.title) || Math.abs(r.duration - t.duration) > 4) return false
+    // Sans l'identifiant YouTube que ces fichiers gardent souvent dans leur nom.
+    const all = words(String(r.title).replace(/[[(][\w-]{11}[\])]\s*$/, ''))
+    // Le nom de l'artiste retiré, il doit rester le titre : « Adele » seul ne suffit pas pour un titre du même nom.
+    const at = all.findIndex((_, i) => artist.every((w, k) => all[i + k] === w))
+    if (at < 0) return false
+    return holds([...all.slice(0, at), ...all.slice(at + artist.length)], title) && all.every((w) => known.has(w) || NOISE.has(w))
   }) || null
 }
 
