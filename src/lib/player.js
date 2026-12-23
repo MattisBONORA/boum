@@ -51,6 +51,12 @@ const nextSearch = signal(null)
 // Titres survolés pendant qu'un autre charge : [{ t, keep }]. Le titre demandé passe toujours en premier,
 // ceux-ci partent dès qu'il joue. keep : la souris est restée assez longtemps, on s'en souvient.
 const hoverWait = signal([])
+// Le titre qui suivra celui qu'on vient de demander.
+function nextAfter() {
+  const i = pendingTrack.value ? queue.value.indexOf(pendingTrack.value) : -1
+  const [ni] = following(1, i > -1 ? i : qi.value)
+  return ni != null ? queue.value[ni] : null
+}
 export function prepState(t) {
   if (t && hasDirectAudio(t)) return 'direct'
   if (!t || t.src === 'soundcloud') return null
@@ -58,6 +64,8 @@ export function prepState(t) {
   const w = id && yt.warmSig.value.find((x) => x.id === id && x.state !== 'failed')
   if (w) return w.state
   if (hoverSearch.value === t.id || nextSearch.value === t.id || pendingTrack.value?.id === t.id || hoverWait.value.some(x => x.t.id === t.id)) return 'loading'
+  // Changement de titre : le prochain est annoncé tout de suite, il part dès que la place est libre.
+  if (!isHandheld() && id && id !== '-' && (pendingTrack.value || (loading.value && playing.value)) && nextAfter()?.id === t.id && goesToYt(t)) return 'loading'
   return null
 }
 export const nextReady = computed(() => {
@@ -786,6 +794,7 @@ function deferUntilReady(t, run) {
     const prepare = () => yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, 'hover', true)
     let retried = false
     prepare()
+    if (yt.adWaiting(id)) shareWait()
     const transfer = () => {
       if (deferId !== token || yt.warmState(id) === 'loading') return
       if (yt.warmAdFailed(id) && playing.value) {
@@ -1324,9 +1333,29 @@ effect(() => {
     for (const x of list) if (!x.keep || yt.knownVideo(x.t)) hoverPrep(x.t)
   })
 })
+// Ordinateur : la pub du titre demandé est coupée, YouTube le retient encore 4 à 5 s. Rien ne l'accélère :
+// le prochain et les titres survolés se préparent pendant ce temps, au lieu d'attendre qu'il joue.
+const spareTime = () => {
+  const t = pendingTrack.peek() || (loading.peek() ? current.peek() : null)
+  return !isHandheld() && !!t && yt.adWaiting(t.src === 'youtube' ? t.yt : yt.knownVideo(t))
+}
+function shareWait() {
+  if (!spareTime()) return
+  const t = pendingTrack.peek() || current.peek()
+  yt.prioritizeVideo(t.src === 'youtube' ? t.yt : yt.knownVideo(t), true)
+  const n = nextAfter()
+  if (n && !audioOnly.value && !yt.energySaver.value && !navigator.connection?.saveData) warmTrack(n, 'hover')
+  const list = hoverWait.peek()
+  const known = list.filter(x => yt.knownVideo(x.t))
+  if (!known.length) return
+  hoverWait.value = list.filter(x => !known.includes(x))
+  for (const x of known) warmTrack(x.t, 'hover')
+}
+yt.adCut.subscribe(x => { if (x?.id) queueMicrotask(shareWait) })
 let quotaTold = false
 export async function hoverPrep(t) {
   cancelHoverRequest()
+  if (t?.src && t.id !== current.value?.id && t.id !== pendingTrack.value?.id && yt.fullPlayback() && yt.knownVideo(t) && spareTime()) return warmTrack(t, 'hover')
   if ((loading.value || deferId) && !isHandheld() && t?.src && t.id !== current.value?.id && t.id !== pendingTrack.value?.id &&
       goesToYt(t) && yt.fullPlayback() && yt.warmState(yt.knownVideo(t)) !== 'ready') {
     hoverWait.value = [...hoverWait.peek().filter(x => x.keep && x.t.id !== t.id), { t, keep: false }].slice(-2)

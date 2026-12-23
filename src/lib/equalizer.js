@@ -9,17 +9,17 @@ export const customMix = signal({ db: [0, 0, 0, 0], room: 0 })
 // room : part de résonance, de 0 à 0,6.
 export const profiles = {
   original: { name: 'Original', hint: 'Sans correction ni gain.', db: [0, 0, 0, 0], trim: 0 },
-  balanced: { name: 'Équilibré', hint: 'Grave rond, voix légèrement en avant et aigus doux.', db: [1, -0.6, 0.8, 0.3], trim: -0.6 },
-  techno: { name: 'Techno', hint: 'Kick et sous-grave renforcés, bas médiums allégés.', db: [3.4, -1.4, 0.6, 0.3], trim: -1.4 },
-  vocal: { name: 'Voix', hint: 'Rap et chant plus présents, sans pousser les sifflantes.', db: [0.3, -1.1, 2, -0.5], trim: -0.7 },
-  rap: { name: 'Rap', hint: 'Basse ronde qui tape, voix bien devant.', db: [2.8, -1.2, 1.5, 0.3], trim: -1.2 },
-  bass: { name: 'Basses', hint: 'Le grave à fond, sans noyer le reste.', db: [5.4, -1.8, 0, 0.5], trim: -2.4 },
-  night: { name: 'Night', hint: 'Basse profonde, aigus feutrés, et le son qui résonne autour de toi.', db: [4.6, -1.3, -0.2, -2.4], trim: -1.3, room: 0.34 },
+  balanced: { name: 'Équilibré', hint: 'Grave rond, voix légèrement en avant et aigus doux.', db: [2.6, -1.4, 1.5, 1.8], trim: 0 },
+  techno: { name: 'Techno', hint: 'Kick et sous-grave renforcés, bas médiums allégés.', db: [6, -3, 1, 3], trim: 0 },
+  vocal: { name: 'Voix', hint: 'Rap et chant plus présents, sans pousser les sifflantes.', db: [0.5, -2, 5, 1.6], trim: 0 },
+  rap: { name: 'Rap', hint: 'Basse ronde qui tape, voix bien devant.', db: [5.4, -2.6, 2.8, 1.8], trim: 0 },
+  bass: { name: 'Basses', hint: 'Le grave à fond, sans noyer le reste.', db: [6, 1, -1, 0], trim: 0 },
+  night: { name: 'Night', hint: 'Basse profonde, aigus feutrés, et le son qui résonne autour de toi.', db: [6, -1.4, 0.4, -2.6], trim: 0, room: 0.42 },
   custom: {
     name: 'Perso', hint: 'Ton mix à toi : bouge les curseurs.',
     get db() { return customMix.value.db },
     get room() { return customMix.value.room },
-    get trim() { return Math.max(-4, -0.42 * Math.max(0, ...customMix.value.db)) }
+    get trim() { return Math.max(-1, -0.15 * Math.max(0, ...customMix.value.db)) }
   }
 }
 export const bands = [['lowshelf', 96], ['peaking', 290, 0.85], ['peaking', 2350, 0.8], ['highshelf', 7800]]
