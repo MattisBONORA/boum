@@ -3060,6 +3060,57 @@ test('Survol : passer sur un autre titre ne jette pas la préparation en cours',
   assert.deepEqual(await page.evaluate(() => [events.filter(x => x === 'video4').length, events.filter(x => x === 'video5').length, yt.warmState('video1')]), [1, 1, 'ready'])
 })
 
+test('Survols à la suite : aucun « Pub en cours » ne disparaît, le dernier attend un lecteur libre', async (t) => {
+  const page = await setup(t, true)
+  await page.evaluate(() => {
+    const get = YT.Player.prototype.getVideoData
+    window.pub = true
+    window.extra = [4, 5, 6, 7, 8].map(i => ({ ...list[4], id: 'dz:90' + i, title: 'Survol ' + i, yt: 'survol' + i }))
+    YT.Player.prototype.getVideoData = function () { return pub && this.id?.startsWith('survol') ? { video_id: 'coupure' } : get.call(this) }
+    p.playList(list.slice(0, 3))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.warmState('video1') === 'ready')
+  for (let i = 0; i < 5; i++) {
+    await page.evaluate(i => p.hoverPrep(extra[i], true), i)
+    await page.waitForTimeout(150)
+    // Tous ceux déjà survolés restent affichés, et aucun n'est relancé.
+    assert.deepEqual(await page.evaluate(i => extra.slice(0, i + 1).map(x => p.prepState(x) + ' ' + p.prepQuiet(x)), i), Array(i + 1).fill('loading false'))
+  }
+  await page.evaluate(() => { window.pub = false })
+  await page.waitForFunction(() => yt.warmState('survol8') === 'ready')
+  assert.deepEqual(await page.evaluate(() => [...extra.map(x => events.filter(e => e === x.yt).length), yt.warmState('video1')]), [1, 1, 1, 1, 1, 'ready'])
+})
+
+test('Boum caché : le suivant se charge à volume 0 (jamais en sourdine) dans un lecteur qui a déjà joué', async (t) => {
+  const page = await setup(t, true)
+  await page.evaluate(() => {
+    const P = YT.Player.prototype, load = P.loadVideoById, mute = P.mute, un = P.unMute, vol = P.setVolume
+    window.log = []
+    P.mute = function () { this.m = true; return mute.call(this) }
+    P.unMute = function () { this.m = false; return un.call(this) }
+    P.setVolume = function (v) { this.v = v; return vol?.call(this, v) }
+    P.loadVideoById = function (o) { (window.all ||= new Set()).add(this); log.push([o.videoId, document.hidden, !!this.m, this.v]); return load.call(this, o) }
+    p.setVolume(.5)
+    p.playList(list.slice(0, 4))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.warmState('video1') === 'ready')
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    p.next()
+  })
+  await page.waitForFunction(() => p.current.value.yt === 'video1' && yt.warmState('video2') === 'ready')
+  assert.deepEqual(await page.evaluate(() => log.filter(x => x[0] === 'video2')), [['video2', true, false, 0]])
+  // Le titre qui joue a retrouvé son vrai volume, il n'est pas resté à 0.
+  const heard = () => page.evaluate(() => { const x = [...all].find(x => x.id === 'video1'); return !x.m && x.v > 0 && x.v })
+  await page.waitForTimeout(700)
+  const v = await heard()
+  assert.ok(v > 0)
+  // Et le suivant, préparé à volume 0, s'entend aussi quand il prend la main.
+  await page.evaluate(() => p.next())
+  await page.waitForFunction(v => { const x = [...all].find(x => x.id === 'video2'); return p.current.value.yt === 'video2' && !x.m && x.v === v }, v)
+})
+
 test('Survol pendant un chargement : préparé dès que possible, sauf si la souris n’a fait que passer', async (t) => {
   for (const [stays, seen] of [[true], [false, false], [false, true]]) {
     const page = await setup(t, true)

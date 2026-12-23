@@ -68,6 +68,17 @@ export function prepState(t) {
   if (!isHandheld() && id && id !== '-' && (pendingTrack.value || (loading.value && playing.value)) && nextAfter()?.id === t.id && goesToYt(t)) return 'loading'
   return null
 }
+// Titre à peine survolé : sa pub passe déjà, mais on ne l'affiche qu'au bout d'une seconde, avec l'anneau.
+export function prepQuiet(t) {
+  if (nextAfter()?.id === t.id) return false
+  const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+  const w = id && yt.warmSig.value.find((x) => x.id === id)
+  return w ? !w.seen : hoverWait.value.some(x => x.t.id === t.id && !x.keep && !x.seen)
+}
+export function hoverSeen(t) {
+  yt.markSeen(t.src === 'youtube' ? t.yt : yt.knownVideo(t))
+  if (hoverWait.peek().some(x => x.t.id === t.id && !x.seen)) hoverWait.value = hoverWait.peek().map(x => x.t.id === t.id ? { ...x, seen: true } : x)
+}
 export const nextReady = computed(() => {
   const [ni] = following(1)
   const st = ni != null && prepState(queue.value[ni])
@@ -1323,14 +1334,19 @@ export function hoverEnd(seen) {
   const list = hoverWait.peek()
   if (list.some(x => !x.keep)) hoverWait.value = list.flatMap(x => x.keep ? [x] : seen ? [{ ...x, keep: true }] : [])
 }
+const waitFor = (t, seen) => {
+  hoverWait.value = [...hoverWait.peek().filter(x => (x.keep || x.seen) && x.t.id !== t.id), { t, keep: false, seen }].slice(-4)
+}
 effect(() => {
+  yt.warmSig.value // un lecteur se libère : le survolé en attente prend sa place
   if (loading.value || pendingTrack.value || !hoverWait.value.length) return
   queueMicrotask(() => {
     if (loading.value || deferId) return
-    const list = hoverWait.peek()
-    hoverWait.value = []
-    // D'abord les vidéos connues. Une recherche YouTube (quota) seulement si la souris est encore dessus.
-    for (const x of list) if (!x.keep || yt.knownVideo(x.t)) hoverPrep(x.t)
+    // Une recherche YouTube (quota) seulement si la souris est encore dessus.
+    const go = hoverWait.peek().find(x => { const id = yt.knownVideo(x.t); return id ? yt.canWarm(id) : !x.keep })
+    if (!go) return
+    hoverWait.value = hoverWait.peek().filter(x => x !== go)
+    hoverPrep(go.t, go.keep || go.seen)
   })
 })
 // Ordinateur : la pub du titre demandé est coupée, YouTube le retient encore 4 à 5 s. Rien ne l'accélère :
@@ -1344,21 +1360,29 @@ function shareWait() {
   const t = pendingTrack.peek() || current.peek()
   yt.prioritizeVideo(t.src === 'youtube' ? t.yt : yt.knownVideo(t), true)
   const n = nextAfter()
-  if (n && !audioOnly.value && !yt.energySaver.value && !navigator.connection?.saveData) warmTrack(n, 'hover')
+  if (n && !audioOnly.value && !yt.energySaver.value && !navigator.connection?.saveData) { warmTrack(n, 'hover'); hoverSeen(n) }
   const list = hoverWait.peek()
-  const known = list.filter(x => yt.knownVideo(x.t))
-  if (!known.length) return
-  hoverWait.value = list.filter(x => !known.includes(x))
-  for (const x of known) warmTrack(x.t, 'hover')
+  for (const x of list) {
+    const id = yt.knownVideo(x.t)
+    if (!id || !yt.canWarm(id)) continue
+    hoverWait.value = hoverWait.peek().filter(y => y !== x)
+    warmTrack(x.t, 'hover')
+    if (x.keep || x.seen) yt.markSeen(id)
+  }
 }
 yt.adCut.subscribe(x => { if (x?.id) queueMicrotask(shareWait) })
 let quotaTold = false
-export async function hoverPrep(t) {
+export async function hoverPrep(t, seen = false) {
   cancelHoverRequest()
-  if (t?.src && t.id !== current.value?.id && t.id !== pendingTrack.value?.id && yt.fullPlayback() && yt.knownVideo(t) && spareTime()) return warmTrack(t, 'hover')
+  if (t?.src && t.id !== current.value?.id && t.id !== pendingTrack.value?.id && yt.fullPlayback() && yt.knownVideo(t) && spareTime()) {
+    if (!yt.canWarm(yt.knownVideo(t))) return waitFor(t, seen)
+    warmTrack(t, 'hover')
+    if (seen) hoverSeen(t)
+    return
+  }
   if ((loading.value || deferId) && !isHandheld() && t?.src && t.id !== current.value?.id && t.id !== pendingTrack.value?.id &&
       goesToYt(t) && yt.fullPlayback() && yt.warmState(yt.knownVideo(t)) !== 'ready') {
-    hoverWait.value = [...hoverWait.peek().filter(x => x.keep && x.t.id !== t.id), { t, keep: false }].slice(-2)
+    waitFor(t, seen)
   }
   if (loading.value || isHandheld() || document.hidden || !t?.src || t.id === current.value?.id ||
       !goesToYt(t) || !yt.fullPlayback() || deferId) return
@@ -1383,8 +1407,10 @@ export async function hoverPrep(t) {
   const [ni] = following(1)
   const next = ni != null && queue.value[ni]
   const role = next && yt.knownVideo(next) === id ? 'next' : 'hover'
+  if (role === 'hover' && !yt.canWarm(id)) return waitFor(t, seen)
   const g = knownGaps(id)
   yt.ytWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration, role)
+  if (seen) yt.markSeen(id)
 }
 
 // Un seul changement à l’entrée ou à la sortie de la fenêtre, sans minuterie de plus.

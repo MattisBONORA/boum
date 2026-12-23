@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from 'preact/hooks'
-import { effect, signal } from '@preact/signals'
+import { effect } from '@preact/signals'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime, isHandheld } from '../lib/util.js'
-import { current, playing, playNow, excerptOnly, hoverEnd, hoverPrep, pagePrep, prepState } from '../lib/player.js'
+import { current, playing, playNow, excerptOnly, hoverEnd, hoverPrep, hoverSeen, pagePrep, prepState } from '../lib/player.js'
 import { knownVideo, energySaver } from '../lib/youtube.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
@@ -187,13 +187,6 @@ export function useLongPress(cb, ms = 480) {
 
 // Une seconde sur la même ligne, y compris dans la file. Le curseur et
 // la pastille orange partagent le même état, sans minuterie de surveillance.
-// Titres survolés depuis moins d'une seconde : leur préparation est partie, mais la file ne l'affiche pas encore.
-export const quietHover = signal([])
-function hush(t) {
-  if (prepState(t) || quietHover.peek().includes(t.id)) return
-  quietHover.value = [...quietHover.peek(), t.id]
-  setTimeout(() => { quietHover.value = quietHover.peek().filter(id => id !== t.id) }, 1000)
-}
 let ring, target, delay, early, hide, stopWatching, seen = false
 function stopHover() {
   clearTimeout(delay)
@@ -226,13 +219,13 @@ function startHover(e, t, prepMs) {
   if (prepMs < 1000 && (t.src === 'youtube' || knownVideo(t))) early = setTimeout(() => {
     if (!here()) return stopHover()
     started = true
-    hush(t)
     hoverPrep(t)
   }, prepMs)
   delay = setTimeout(() => {
     if (!here()) return stopHover()
     seen = true
-    if (!started) hoverPrep(t)
+    if (started) hoverSeen(t)
+    else hoverPrep(t, true)
     stopWatching = effect(() => {
       const state = prepState(t)
       const pending = state === 'loading'

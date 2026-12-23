@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { render } from 'preact'
 import { computed, signal } from '@preact/signals'
-import { Icon, IconBtn, Artwork, Bars, hoverProps, quietHover, artSize } from './ui.jsx'
+import { Icon, IconBtn, Artwork, Bars, hoverProps, artSize } from './ui.jsx'
 import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
-  current, displayedTrack, pendingTrack, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, nextReady,
+  current, displayedTrack, pendingTrack, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, prepQuiet, nextReady,
   heardNow,
   toggle, prepCurrent, playNow, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
@@ -515,7 +515,7 @@ function QueuePrep({ track }) {
   if (state === 'ready') return <span class="prep-pill ok" title="Ce titre est prêt à démarrer">Prêt</span>
   if (state === 'direct') return <span class="prep-pill ok" title="Audio complet disponible">Prêt · direct</span>
   // Survol : la pub passe déjà, mais la pastille arrive avec l'anneau, au bout d'une seconde.
-  if (state === 'loading' && quietHover.value.includes(track.id)) return null
+  if (state === 'loading' && prepQuiet(track)) return null
   if (state === 'loading') return <span class="prep-pill wait" title="Préparation en sourdine">Pub en cours</span>
   return null
 }
