@@ -7,7 +7,7 @@ import { likes, toggleLike } from '../lib/store.js'
 import { pickSeeds, feedback, nudge, disliked } from '../lib/taste.js'
 import * as deezer from '../lib/sources/deezer.js'
 import { go as openPage } from '../lib/router.js'
-import { shuffleArr, debounce } from '../lib/util.js'
+import { shuffleArr, debounce, norm } from '../lib/util.js'
 
 /*
   Onglet Swipe : un extrait de 30 s par écran, qu'on fait défiler comme sur TikTok.
@@ -131,6 +131,55 @@ function seenBefore() {
 const saveSeen = debounce(() => { try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenBefore()].slice(-4000))) } catch {} }, 1500)
 function remember(id) { seenBefore().add(id); saveSeen() }
 
+// Ordinateur : les côtés servent. À gauche l'artiste et ses titres les plus écoutés, à droite la suite du fil.
+// Ni le titre affiché, ni deux fois le même : une compilation suffit à faire un doublon.
+const others = (list, t) => {
+  const seen = new Set([norm(t.title)])
+  return list.filter((x) => { const k = norm(x.title); return !seen.has(k) && seen.add(k) }).slice(0, 5)
+}
+function ArtistSide({ t, onPlay }) {
+  const [info, setInfo] = useState(null)
+  useEffect(() => {
+    setInfo(null)
+    let live = true
+    // On laisse passer un défilement rapide avant d'interroger le catalogue.
+    const timer = setTimeout(async () => {
+      const [a, top] = await Promise.all([deezer.artistCard(t.artistId).catch(() => null), deezer.artistTop(t.artistId, 12).catch(() => [])])
+      if (live) setInfo({ a, top: others(top, t) })
+    }, 350)
+    return () => { live = false; clearTimeout(timer) }
+  }, [t.id])
+  return (
+    <aside class="sw-side left" aria-label="L’artiste">
+      <button class="sw-who" onClick={() => openPage('artist/' + t.artistId)}>
+        <Artwork src={info?.a?.picture || t.artistPicture || t.artwork} size={132} round icon="user" eager />
+        <b>{t.artist.split(',')[0]}</b>
+        <span>{info?.a?.fans ? info.a.fans.toLocaleString('fr-FR') + ' fans' : '\u00a0'}</span>
+      </button>
+      <h3>Ses titres les plus écoutés</h3>
+      <div class="sw-list">
+        {info ? info.top.map((x) => (
+          <button key={x.id} class="sw-item" {...hoverProps(x)} onClick={() => onPlay(x)} aria-label={'Écouter ' + x.title}>
+            <Artwork src={x.artwork} size={48} /><span><b>{x.title}</b><small>{x.album}</small></span><Icon name="play-fill" size={16} />
+          </button>
+        )) : [0, 1, 2, 3, 4].map((k) => <div key={k} class="sw-item ghost"><i /><span /></div>)}
+      </div>
+    </aside>
+  )
+}
+const NextSide = ({ items, cur, onGo }) => (
+  <aside class="sw-side right" aria-label="La suite">
+    <h3>La suite</h3>
+    <div class="sw-list big">
+      {items.slice(cur + 1, cur + 6).map((x, k) => (
+        <button key={x.id} class="sw-item" onClick={() => onGo(cur + 1 + k)} aria-label={'Aller à ' + x.title}>
+          <Artwork src={x.artwork} size={64} /><span><b>{x.title}</b><small>{x.artist}</small>{x._k !== 'proche' && KIND[x._k] && <em>{KIND[x._k]}</em>}</span>
+        </button>
+      ))}
+    </div>
+  </aside>
+)
+
 export function Swipe() {
   const [items, setItems] = useState([])
   const [cur, setCur] = useState(0)
@@ -159,7 +208,12 @@ export function Swipe() {
   const go = (dir) => {
     const el = box.current
     if (!el || !el.clientHeight) return
-    const i = Math.max(0, Math.min(lenRef.current - 1, curRef.current + dir))
+    jump(curRef.current + dir)
+  }
+  const jump = (to) => {
+    const el = box.current
+    if (!el || !el.clientHeight) return
+    const i = Math.max(0, Math.min(lenRef.current - 1, to))
     el.scrollTo({ top: i * el.clientHeight, behavior: 'smooth' })
   }
 
@@ -209,7 +263,7 @@ export function Swipe() {
     }
     addEventListener('keydown', key)
     // Molette / pavé tactile : un geste = un titre (l'inertie d'un même geste ne compte pas).
-    const el = box.current
+    const el = box.current?.parentElement // les côtés font défiler aussi
     let acc = 0, last = 0, armed = true
     const wheel = (e) => {
       if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
@@ -379,6 +433,10 @@ export function Swipe() {
         </div>
       )}
     </div>
+      {FINE && items[cur] && <>
+        {items[cur].artistId && <ArtistSide key={items[cur].id} t={items[cur]} onPlay={full} />}
+        <NextSide items={items} cur={cur} onGo={jump} />
+      </>}
       {FINE && items.length > 0 && (
         <div class="sw-nav">
           <button aria-label="Titre précédent" title="Titre précédent (↑)" disabled={cur <= 0} onClick={() => go(-1)}><Icon name="caret-up" size={22} /></button>

@@ -1380,6 +1380,9 @@ async function api(path, params, timeout = 10000) {
     if (controller.signal.aborted) throw new Error('YouTube ne répond pas à la recherche')
     throw e
   } finally { clearTimeout(timer) }
+  // Limite « par minute » : elle passe toute seule. La prendre pour celle du jour coupait les recherches jusqu'au lendemain.
+  const text = JSON.stringify(err?.error || '')
+  if (/per ?minute/i.test(text) && !/per ?day/i.test(text)) throw new Error('YouTube demande une petite pause : réessaie dans une minute')
   const quota = err?.error?.errors?.[0]?.reason === 'quotaExceeded' || /quota exceeded/i.test(err?.error?.message || '')
   if (quota) { if (key === ytKey()) markOut(); throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)') }
   // Clé refusée : on dit pourquoi, pour pouvoir la réparer.
@@ -1421,8 +1424,12 @@ function rate(c, t, i = 0) {
   const gap = exp && c.dur ? Math.abs(c.dur - exp) : null
   let s = -i * 2
   // Le titre doit s'y retrouver (tous ses mots, ou presque) : sinon c'est un autre morceau.
-  const words = want.split(' ').filter(Boolean), have = new Set(vt.split(' '))
-  const titleOk = !!want && (vt.includes(want) || words.filter((w) => have.has(w)).length >= Math.max(1, Math.ceil(words.length * 0.8)))
+  // norm() coupe tout après « feat » : « Artiste ft. X - Titre » perdait son titre, on le relit en entier.
+  // « TopBoy » vaut « Top Boy » : le clip officiel était refusé, et le titre restait en extrait.
+  const whole = norm(String(c.title).replace(/\b(feat|ft|featuring)\b\.?/gi, ' '))
+  const words = want.split(' ').filter(Boolean), have = new Set((vt + ' ' + whole).split(' '))
+  const joined = want.replace(/ /g, '')
+  const titleOk = !!want && (vt.includes(want) || whole.includes(want) || (joined.length >= 5 && whole.replace(/ /g, '').includes(joined)) || words.filter((w) => have.has(w)).length >= Math.max(1, Math.ceil(words.length * 0.8)))
   if (titleOk) s += 30
   if (artist && vt.includes(artist)) s += 8
   if (official) s += topic ? 45 : 30 // « Artiste - Topic » : la version studio, sans intro de clip
