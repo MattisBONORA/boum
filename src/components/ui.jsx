@@ -3,7 +3,7 @@ import { effect } from '@preact/signals'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime, isHandheld } from '../lib/util.js'
-import { current, playing, playNow, excerptOnly, hoverPrep, prepState } from '../lib/player.js'
+import { current, playing, playNow, excerptOnly, hoverPrep, pagePrep, prepState } from '../lib/player.js'
 import { knownVideo, energySaver } from '../lib/youtube.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
@@ -29,7 +29,17 @@ export function IconBtn({ icon, size = 22, label, tip, onClick, class: cls = '',
 }
 
 // prep : titre lancé par ce bouton. Le survoler prépare ce titre, comme pour une ligne.
+// Téléphone : une page restée ouverte 0,8 s prépare le titre de son bouton « Lire ».
+export function usePagePrep(t) {
+  useEffect(() => {
+    if (!t?.id || !isHandheld()) return
+    const wait = setTimeout(() => pagePrep(t), 800)
+    return () => clearTimeout(wait)
+  }, [t?.id])
+}
+
 export function Btn({ icon, children, onClick, kind = 'fill', class: cls = '', disabled, href: h, prep }) {
+  usePagePrep(prep)
   const inner = (<>{icon && <Icon name={icon} size={18} />}{children && <span>{children}</span>}</>)
   if (h) return <a class={`btn btn-${kind} ${cls}`} href={h} target="_blank" rel="noopener">{inner}</a>
   return <button type="button" class={`btn btn-${kind} ${cls}`} {...hoverProps(prep)} onClick={onClick} disabled={disabled}>{inner}</button>

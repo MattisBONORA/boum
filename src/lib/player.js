@@ -1384,6 +1384,16 @@ export function prepCurrent(auto) {
   warmTrack(current.value, 'hover', pos.value)
 }
 
+// Téléphone : pas de survol possible. Ouvrir un album, une playlist ou un artiste prépare donc le titre
+// de son bouton « Lire » : la pub passe pendant que l'on regarde la page. Jamais pendant l'écoute (le seul
+// relais sert au suivant), jamais en mode éco, et jamais de recherche YouTube (quota).
+export function pagePrep(t) {
+  if (!isHandheld() || !t?.src || t.id === current.value?.id || playing.value || loading.value || deferId || document.hidden || audioOnly.value ||
+      yt.energySaver.value || !navigator.onLine || !yt.fullPlayback() || navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType) ||
+      (nativeFor(t) && preferPhoneAudio())) return
+  warmTrack(t, 'hover')
+}
+
 function prepareNext() {
   if (document.hidden || deferId || !playing.value || loading.value) return
   // Le suivant se prépare aussi quand le titre en cours n'est pas YouTube (Audius, fichier, Jamendo…).
@@ -1426,7 +1436,12 @@ effect(() => {
   queueMicrotask(() => prepareFile(local))
   if (!isPlaying) {
     clearTimeout(nextTimer)
-    if (!loading.value && !stale) { cancelDefer(); yt.releaseWarm() }
+    // Toucher « Lire » change la file un instant avant le chargement : attendre la fin du geste, sinon
+    // la préparation en cours était jetée et la pub repartait de zéro.
+    if (!loading.value && !stale) {
+      cancelDefer()
+      queueMicrotask(() => { if (!playing.value && !loading.value && !stale) yt.releaseWarm() })
+    }
     return
   }
   if (t && !localId(t)) yt.knownVideo(t)

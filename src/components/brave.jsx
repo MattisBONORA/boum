@@ -19,7 +19,7 @@ export const copyPage = () => navigator.clipboard?.writeText(page()).then(() => 
 
 export function InstallSteps() {
   return android
-    ? <p>Dans le menu de Brave, touche <b>Ajouter à l’écran d’accueil</b>, puis <b>Installer</b>.</p>
+    ? <p>Ouvre le menu <b>⋮</b> de Brave, puis touche <b>Ajouter à l’écran d’accueil</b>. Si Boum s’ouvre quand même avec la barre d’adresse, mets Brave à jour et refais l’icône.</p>
     : <p>Clique sur l’icône d’installation à droite de la barre d’adresse. Une fois Boum ouvert, clic droit sur son icône dans la barre des tâches, puis <b>Épingler</b>.</p>
 }
 

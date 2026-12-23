@@ -501,6 +501,10 @@ const LONG_AD = 31
 const MAX_REROLLS = 3
 let rerolls = 0
 let rerollAt = 0
+// Téléphone sans passe-pubs, pub de plus de 10 s : rouvrir le titre dans un lecteur neuf, 3 fois au plus.
+// Recharger le même lecteur ne sert à rien : YouTube y remet d'autres pubs.
+let reopened = { id: null, n: 0 }
+let scriptless = false // déjà vérifié pendant cette visite : le passe-pubs n'est pas là
 
 const num = (x) => (typeof x === 'number' && isFinite(x) ? x : null)
 
@@ -744,6 +748,17 @@ function monitor() {
     if (!userPaused && Date.now() - lastMove > wait && Date.now() - lastNudge > wait) {
       lastNudge = Date.now()
       try { player.playVideo() } catch {}
+    }
+    if (mobile && privateHost && !A().extOrigin && x.adLen > 10 && (x.raw ?? x.t) < x.adLen - 6 && Date.now() - adSince > (scriptless ? 400 : 2000) && !document.hidden) {
+      scriptless = true
+      if (reopened.id !== expected) reopened = { id: expected, n: 0 }
+      if (reopened.n < 3) {
+        reopened.n++
+        logEvent('pub de ' + Math.round(x.adLen) + ' s : lecteur neuf pour ' + expected)
+        resetPlayer(A())
+        ytLoad(expected, startAt, expectedDur, { track: mediaTrack })
+        return
+      }
     }
     if (!mobile && !A().extOrigin && x.adLen > LONG_AD && (x.raw ?? x.t) < x.adLen - 4 && Date.now() - rerollAt > 4000) {
       if (rerolls < MAX_REROLLS) {

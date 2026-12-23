@@ -91,13 +91,16 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - Un lecteur YouTube ouvert avant l'arrivée des listes de Brave (juste après son installation) garde ses pubs jusqu'au rechargement de la page. `src/lib/brave-ads.js` propose alors de recharger.
 - L'extension reste utile dans Brave pour le gain et le mixage des vidéos YouTube. Elle n'entre pas dans les lecteurs déjà ouverts : il faut recharger Boum après l'installation.
 - `src/lib/audius-find.js` : « Ce son est sur Audius ». Une recherche par titre après 8 s d'écoute (jamais en mode éco), réponse gardée 30 jours. `sameTrack` est strict : compte de l'artiste, même titre, durée à 4 s près. Jamais de changement de version sans un geste.
-- iPhone : une icône d'écran d'accueil tourne avec le moteur de Safari, jamais avec Brave. Android : pas encore essayé.
+- iPhone : une icône d'écran d'accueil tourne avec le moteur de Safari, jamais avec Brave. Depuis iOS 26, « Ouvrir comme app web » laisse choisir : éteint = Safari avec le passe-pubs, allumé = plein écran sans passe-pubs.
+- Android : l'icône créée **depuis Brave** tourne dans Brave. Depuis Brave 1.101 (fin 2026), elle ouvre le site en plein écran (ticket brave-browser 59791) ; avant, la barre d'adresse pouvait rester (56133). Une icône créée depuis Chrome reste dans Chrome, avec les pubs. Pas encore essayé sur un vrai téléphone.
 
 ## Téléphone (test 3) : moins de pubs et aide simple
 - Sur téléphone, `ensurePlayer` ouvre le lecteur officiel `youtube-nocookie.com` (`privateHost`). Mesuré le 23/12/2026 dans Chrome en mode téléphone, démarrages avec pub : iPhone 8 sur 30 au lieu de 27 sur 30, Android 13 sur 20 au lieu de 18 sur 20. Jamais essayé sur un vrai iPhone. S'il ne répond pas en 6 s, retour à `youtube.com`. L'ordinateur garde `youtube.com`.
 - Avec le passe-pubs, son au bout de 6,7 s en moyenne au lieu de 8,6 s (10 titres), mais encore 12,8 et 15,8 s au pire. Sans passe-pubs, une pub longue peut dépasser 35 s : **aucune limite à 10 s n'est garantie**.
 - Dans Userscripts et Tampermonkey, `youtube-nocookie.com` doit être autorisé aussi, sinon le script ne démarre pas.
-- Recharger la vidéo pour obtenir une pub plus courte : essayé sur téléphone puis retiré, YouTube remet d'autres pubs.
+- `pagePrep` (bouton « Lire », page d'artiste) : une page ouverte 0,8 s prépare son premier titre, seulement si rien ne joue, hors mode éco et sans recherche YouTube. Mesuré avec de vraies pubs : 0,8 s d'attente si la page est ouverte depuis 8 s, 5,9 s après 3 s, 7,1 s sans préparation.
+- Toucher « Lire » pendant la préparation la reprend (`reprise` dans `ytLoad`). Avant, un nettoyage la jetait dès que la file changeait.
+- Sans passe-pubs, une pub de plus de 10 s fait rouvrir le titre dans un **lecteur neuf**, 3 fois au plus (`reopened`). Recharger le même lecteur ne sert à rien : YouTube y remet d'autres pubs. Mesuré sur 10 titres : 5 s en moyenne, 16,4 s au pire.
 - À l'ouverture, le titre laissé en attente se prépare aussi sur téléphone (`prepCurrent(true)`), sauf en mode éco ou en économie de données.
 - `src/components/help.jsx` : « Aide simple » (feuille `help`, ouverte depuis l'accueil et en haut des Réglages). Seulement les étapes de l'appareil utilisé, des mots de tous les jours, texte de 17 px et boutons de 52 px. Ne jamais y dire qu'un navigateur est obligatoire.
 

@@ -2605,12 +2605,22 @@ test('Aide simple : les bonnes étapes sur iPhone, Android et ordinateur, sans r
     await help.getByText('Boum marche ici, comme il est.').waitFor()
     assert.equal(await help.getByText(wanted, { exact: true }).count(), 1, name)
     assert.equal(await help.getByText(absent, { exact: true }).count(), 0, name)
+    // Depuis Chrome sur Android, jamais d'icône qui garderait les pubs.
+    if (name === 'android') {
+      await page.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => {}; dispatchEvent(e) })
+      await help.getByText('Ajoute l’icône depuis Brave').waitFor()
+      assert.equal(await help.getByRole('button', { name: 'Installer Boum' }).count(), 0)
+    }
+    if (name === 'iphone') await help.getByText('le passe-pubs ne marche pas').waitFor()
     // Gros boutons, texte lisible, rien qui dépasse.
     const size = await help.evaluate(el => ({ font: parseFloat(getComputedStyle(el).fontSize), small: Math.min(...[...el.querySelectorAll('.help-btn')].map(b => b.offsetHeight)), over: el.scrollWidth - el.clientWidth }))
     assert.ok(size.font >= 17 && size.small >= 48 && size.over <= 0, name + ' ' + JSON.stringify(size))
-    if (process.env.BOUM_CAPTURES) await page.waitForTimeout(600).then(() => page.screenshot({ path: process.env.BOUM_CAPTURES + '/aide-' + name + '.png' }))
+    if (process.env.BOUM_CAPTURES) await page.waitForTimeout(600).then(() => help.screenshot({ path: process.env.BOUM_CAPTURES + '/aide-' + name + '.png' }))
     await page.evaluate(async () => { (await import('/src/lib/brave.js')).isBrave.value = true })
-    if (!name.startsWith('iphone')) await help.getByText('Brave enlève les pubs. Rien à faire.').waitFor()
+    if (!name.startsWith('iphone')) {
+      await help.getByText('Brave enlève les pubs. Rien à faire.').waitFor()
+      if (name === 'android') await help.getByRole('button', { name: 'Installer Boum' }).waitFor()
+    }
     await page.close()
   }
 })
@@ -2639,4 +2649,56 @@ test('Téléphone : lecteur avec moins de pubs, titre en attente préparé à l�
   await page.evaluate(() => p.toggle())
   await page.waitForFunction(() => p.playing.value && active().id === 'video0')
   assert.equal(await page.evaluate(() => events.filter(v => v === 'video0').length), 1)
+})
+
+test('Téléphone : une page ouverte prépare son premier titre, et le toucher trop tôt reprend sans recommencer', async (t) => {
+  const page = await setup(t)
+  const prep = await page.evaluate(async () => {
+    yt.energySaver.value = true
+    p.pagePrep(list[0])
+    const eco = yt.warmState('video0')
+    yt.energySaver.value = false
+    // Une pub joue : le lecteur annonce une autre vidéo.
+    const data = YT.Player.prototype.getVideoData
+    window.ad = true
+    YT.Player.prototype.getVideoData = function () { return ad ? { video_id: 'ad' } : data.call(this) }
+    p.pagePrep(list[0])
+    await new Promise(r => setTimeout(r, 300))
+    return [eco || null, yt.warmState('video0'), p.playing.value]
+  })
+  assert.deepEqual(prep, [null, 'loading', false])
+  // Touché pendant la préparation : la vidéo n'est chargée qu'une seule fois.
+  await page.evaluate(async () => { p.playList(list.slice(0, 2)); await new Promise(r => setTimeout(r, 200)); window.ad = false })
+  await page.waitForFunction(() => p.playing.value && active().id === 'video0' && yt.ytContent.value)
+  assert.equal(await page.evaluate(() => events.filter(v => v === 'video0').length), 1)
+  // Pendant l'écoute, le seul relais reste au titre suivant.
+  await page.waitForFunction(() => yt.warmState('video1') === 'ready')
+  assert.equal(await page.evaluate(async () => { p.pagePrep(list[3]); await new Promise(r => setTimeout(r, 100)); return yt.warmState('video1') }), 'ready')
+})
+
+test('Téléphone sans passe-pubs : une longue pub rouvre le titre dans un lecteur neuf, 3 fois au plus', async (t) => {
+  for (const [ads, opened, script] of [[1, 2], [9, 4], [9, 1, true]]) {
+    const page = await setup(t)
+    // La fausse page YouTube des tests contient le passe-pubs : la remplacer par une page vide.
+    if (!script) await page.route('https://www.youtube.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
+    await page.evaluate((ads) => {
+      const Old = YT.Player
+      window.made = 0
+      YT.Player = class extends Old {
+        constructor(id, o) { super(id, o); this.n = ++made }
+        get playerInfo() {
+          const ad = this.n <= ads
+          return { duration: 200, currentTime: this.t, progressState: { duration: ad ? 30 : 200, current: this.t } }
+        }
+      }
+      p.playList(list.slice(0, 1))
+    }, ads)
+    if (ads === 1) await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+    else {
+      await page.waitForFunction(n => made === n, opened)
+      await page.waitForTimeout(3500)
+      assert.equal(await page.evaluate(() => yt.ytContent.value), false)
+    }
+    assert.equal(await page.evaluate(() => made), opened)
+  }
 })

@@ -23,6 +23,7 @@ function Android() {
     <li>Installe l’application <b>Brave</b>. Elle est gratuite.<Out to="https://play.google.com/store/apps/details?id=com.brave.browser">Installer Brave</Out></li>
     <li>Reviens ici, puis touche ce bouton.<a class="btn btn-fill help-btn" href={inBraveAndroid()}>Ouvrir Boum dans Brave</a></li>
     <li>Connecte-toi avec <b>le même compte</b>. Tu retrouves ta musique.</li>
+    <li>Dans Brave, ouvre le menu <b>⋮</b> et touche <b>Ajouter à l’écran d’accueil</b>. Boum s’ouvre ensuite en plein écran, comme une application.</li>
   </ol>
 }
 
@@ -61,12 +62,22 @@ function Fewer() {
 }
 
 function HomeIcon() {
+  // Une icône garde pour toujours le navigateur qui l'a créée : depuis Chrome, elle garderait les pubs.
+  if (android && !isBrave.value && !ytExtVer.value) return <>
+    <p>Ajoute l’icône <b>depuis Brave</b>, avec l’étape 4 ci-dessus. Ainsi, elle passe par Brave sans que tu le voies.</p>
+    <p>Tu as déjà une icône Boum ? Elle ouvre encore l’ancien navigateur. Utilise la nouvelle.</p>
+  </>
   if (installed.value) return <Ready>L’icône est déjà installée.</Ready>
-  if (isIOS()) return <ol>
-    <li>Dans Safari, touche <b>Partager</b> : le carré avec une flèche vers le haut.</li>
-    <li>Touche <b>Sur l’écran d’accueil</b>.</li>
-    <li>Si tu vois « Ouvrir comme app web », <b>éteins-le</b>. Puis touche <b>Ajouter</b>.</li>
-  </ol>
+  if (isIOS()) return <>
+    <ol>
+      <li>Dans Safari, touche <b>Partager</b> : le carré avec une flèche vers le haut.</li>
+      <li>Touche <b>Sur l’écran d’accueil</b>.</li>
+      <li>Si tu vois « Ouvrir comme app web », choisis :
+        <br /><b>Éteint</b> : le passe-pubs marche, mais la barre de Safari reste visible.
+        <br /><b>Allumé</b> : plein écran, comme une application, mais le passe-pubs ne marche pas.</li>
+      <li>Touche <b>Ajouter</b>.</li>
+    </ol>
+  </>
   if (installer.value) return <button class="btn btn-fill help-btn" onClick={install}>Installer Boum</button>
   return isBrave.value ? <InstallSteps /> : android
     ? <p>Ouvre le menu <b>⋮</b> en haut à droite, puis touche <b>Ajouter à l’écran d’accueil</b>.</p>
