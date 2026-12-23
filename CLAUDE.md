@@ -100,7 +100,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - Dans Userscripts et Tampermonkey, `youtube-nocookie.com` doit être autorisé aussi, sinon le script ne démarre pas.
 - `pagePrep` (bouton « Lire », page d'artiste) : une page ouverte 0,8 s prépare son premier titre, seulement si rien ne joue, hors mode éco et sans recherche YouTube. Mesuré avec de vraies pubs : 0,8 s d'attente si la page est ouverte depuis 8 s, 5,9 s après 3 s, 7,1 s sans préparation.
 - Toucher « Lire » pendant la préparation la reprend (`reprise` dans `ytLoad`). Avant, un nettoyage la jetait dès que la file changeait.
-- Sans passe-pubs, une pub de plus de 10 s fait rouvrir le titre dans un **lecteur neuf**, 3 fois au plus (`reopened`). Recharger le même lecteur ne sert à rien : YouTube y remet d'autres pubs. Mesuré sur 10 titres : 5 s en moyenne, 16,4 s au pire.
+- Sans passe-pubs, une pub de plus de 10 s fait rouvrir le titre dans un **lecteur neuf**, 3 fois au plus (`reopened`). Recharger le même lecteur ne sert à rien : YouTube y remet d'autres pubs. Mesuré sur 10 titres sans préparation : 5 s en moyenne, 16,4 s au pire. Sur 5 autres essais, un titre a encore dépassé 40 s (trois longues pubs de suite).
 - À l'ouverture, le titre laissé en attente se prépare aussi sur téléphone (`prepCurrent(true)`), sauf en mode éco ou en économie de données.
 - `src/components/help.jsx` : « Aide simple » (feuille `help`, ouverte depuis l'accueil et en haut des Réglages). Seulement les étapes de l'appareil utilisé, des mots de tous les jours, texte de 17 px et boutons de 52 px. Ne jamais y dire qu'un navigateur est obligatoire.
 
