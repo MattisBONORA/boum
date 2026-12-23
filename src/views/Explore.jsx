@@ -83,7 +83,7 @@ export function Category() {
       <BackBar title={c.label} />
       <div class="cat-hero" style={c.c ? { background: `linear-gradient(140deg, ${c.c[0]}, ${c.c[1]})` } : null}>
         <h1>{c.label}</h1>
-        {list.length > 0 && <div class="row"><Btn icon="play-fill" kind="white" onClick={() => playList(list, 0)}>Lire</Btn><Btn icon="shuffle" kind="gray" onClick={() => playList(list, 0, { shuffle: true, random: true })}>Aléatoire</Btn></div>}
+        {list.length > 0 && <div class="row"><Btn icon="play-fill" prep={list[0]} kind="white" onClick={() => playList(list, 0)}>Lire</Btn><Btn icon="shuffle" kind="gray" onClick={() => playList(list, 0, { shuffle: true, random: true })}>Aléatoire</Btn></div>}
       </div>
       {tr.error && <ErrorBox error={tr.error} retry={tr.reload} />}
       {tr.loading && !tr.data && <Loading />}
@@ -107,7 +107,7 @@ export function RadioPage() {
       {loading && !data && <Loading />}
       {data?.length > 0 && (
         <>
-          <div class="row" style={{ marginBottom: 18 }}><Btn icon="play-fill" kind="tinted" onClick={() => playList(data, 0)}>Lire</Btn><Btn icon="shuffle" kind="tinted" onClick={() => playList(data, 0, { shuffle: true, random: true })}>Aléatoire</Btn><Btn icon="arrows-clockwise" kind="gray" onClick={reload}>D’autres titres</Btn></div>
+          <div class="row" style={{ marginBottom: 18 }}><Btn icon="play-fill" prep={data[0]} kind="tinted" onClick={() => playList(data, 0)}>Lire</Btn><Btn icon="shuffle" kind="tinted" onClick={() => playList(data, 0, { shuffle: true, random: true })}>Aléatoire</Btn><Btn icon="arrows-clockwise" kind="gray" onClick={reload}>D’autres titres</Btn></div>
           <div class="artist-top"><TrackList tracks={data} /></div>
         </>
       )}

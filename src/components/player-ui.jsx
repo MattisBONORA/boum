@@ -6,7 +6,7 @@ import { openSheet, openTrackMenu, reportBad, menu } from './menus.jsx'
 import {
   current, displayedTrack, pendingTrack, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, nextReady,
   heardNow,
-  toggle, playNow, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
+  toggle, prepCurrent, playNow, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
@@ -126,9 +126,9 @@ function SleepBtn() {
 
 const busy = () => loading.value && !ytNeedsTap.value && !audioNeedsTap.value
 
-function PlayBtn({ size = 28, cls = '' }) {
+export function PlayBtn({ size = 28, cls = '' }) {
   return (
-    <button class={`icon-btn play-btn ${cls}`} onClick={toggle} aria-label={busy() ? 'Interrompre' : playing.value ? 'Pause' : 'Lecture'} disabled={!current.value}>
+    <button class={`icon-btn play-btn ${cls}`} onPointerEnter={prepCurrent} onClick={toggle} aria-label={busy() ? 'Interrompre' : playing.value ? 'Pause' : 'Lecture'} disabled={!current.value}>
       {busy() ? <div class="spinner" style={{ width: size * 0.8, height: size * 0.8 }} /> : <Icon name={playing.value ? 'pause-fill' : 'play-fill'} size={size} />}
     </button>
   )

@@ -185,7 +185,7 @@ function Songs() {
       {!libraryTracks.value.length ? <Empty icon="music-note" title="Aucun titre" text="Ajoute des titres depuis la recherche, ou importe tes fichiers." /> : (
         <>
           <div class="lib-tools">
-            <Btn icon="play-fill" class="btn-sm" onClick={() => playList(list, 0)}>Lire</Btn>
+            <Btn icon="play-fill" prep={list[0]} class="btn-sm" onClick={() => playList(list, 0)}>Lire</Btn>
             <Btn icon="shuffle" kind="tinted" class="btn-sm" onClick={() => playList(list, 0, { shuffle: true, random: true })}>Aléatoire</Btn>
             <input class="input" placeholder="Filtrer…" value={f} onInput={(e) => setF(e.target.value)} />
             <Segmented value={sort} onChange={setSort} options={[{ value: 'added', label: 'Récents' }, { value: 'title', label: 'Titre' }, { value: 'artist', label: 'Artiste' }]} />

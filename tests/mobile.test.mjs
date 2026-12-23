@@ -815,7 +815,7 @@ test('Sur ordinateur, le fondu ne coupe pas le lecteur réutilisé pour le suiva
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.qi.value === 2 && p.playing.value && yt.ytContent.value)
   await page.waitForTimeout(500)
-  assert.deepEqual(await page.evaluate(() => [active().id, active().st, __boumYt.slots.length, events]), ['video2', 1, 3, ['video0', 'video1', 'video2']])
+  assert.deepEqual(await page.evaluate(() => [active().id, active().st, __boumYt.slots.length, events]), ['video2', 1, 5, ['video0', 'video1', 'video2']])
 })
 
 test('Survol dans la file, une seconde synchronise anneau et pastille sans remplacer le suivant', async (t) => {
@@ -841,11 +841,11 @@ test('Survol dans la file, une seconde synchronise anneau et pastille sans rempl
   // Vidéo connue : préparée dès 0,25 s dans la file, l'anneau n'apparaît qu'au bout d'une seconde.
   await page.waitForTimeout(500)
   assert.equal(await page.locator('.prep-cursor.on').count(), 0)
-  assert.deepEqual(await page.evaluate(() => events), ['video0', 'video1', 'video3'])
+  assert.deepEqual(await page.evaluate(() => events), ['video0', 'video1', 'video2', 'video3'])
   await third.locator('.prep-pill.wait').waitFor()
   await page.locator('.prep-cursor.on:not(.ok)').waitFor()
   assert.deepEqual(await page.evaluate(() => yt.warmSig.value.map(x => [x.id, x.role, x.state])),
-    [['video1', 'next', 'ready'], ['video3', 'hover', 'loading']])
+    [['video1', 'next', 'ready'], ['video2', 'next2', 'ready'], ['video3', 'hover', 'loading']])
   await page.mouse.move(900, 600)
   await page.waitForFunction(() => !document.querySelector('.prep-cursor.on'))
   assert.equal(await third.locator('.prep-pill.wait').textContent(), 'Pub en cours')
@@ -853,7 +853,7 @@ test('Survol dans la file, une seconde synchronise anneau et pastille sans rempl
   await third.locator('.prep-pill.ok').waitFor()
   await page.locator('.queue-main .qrow').nth(3).hover()
   await page.waitForFunction(() => yt.warmState('video4') === 'ready')
-  assert.deepEqual(await page.evaluate(() => [yt.warmState('video1'), yt.warmState('video3'), events]), ['ready', null, ['video0', 'video1', 'video3', 'video4']])
+  assert.deepEqual(await page.evaluate(() => [yt.warmState('video1'), yt.warmState('video3'), events]), ['ready', 'ready', ['video0', 'video1', 'video2', 'video3', 'video4']])
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.playing.value && active().id === 'video1')
   assert.equal(await page.evaluate(() => events.filter(x => x === 'video1').length), 1)
@@ -938,8 +938,8 @@ test('Après une pub coupée, le morceau retenu par YouTube est gardé au lieu d
     sl.warm.hadAd = true
     sl.warm.lastMove = Date.now() - 9000
     const attente = yt.canPromote('video1')
-    sl.extEndAt = Date.now() - 25000
-    sl.warm.since = Date.now() - 30000
+    sl.extEndAt = Date.now() - 36000
+    sl.warm.since = Date.now() - 40000
     const vieux = yt.canPromote('video1')
     sl.extEndAt = Date.now()
     return [attente, vieux]
@@ -2381,4 +2381,64 @@ test('Vignettes à la bonne taille et vidéo réduite seulement en éco', async 
     return { normal, eco, other: artSize('https://i.ytimg.com/vi/x/hqdefault.jpg', 46) }
   })
   assert.deepEqual(sizes, { normal: ['250', '500', '1000'], eco: ['250', '250', '500'], other: 'https://i.ytimg.com/vi/x/hqdefault.jpg' })
+})
+
+test('Ordinateur : les deux titres suivants sont prêts et une file modifiée ne perd rien', async (t) => {
+  const page = await setup(t, true)
+  const roles = () => page.evaluate(() => Object.fromEntries(yt.warmSig.value.map(x => [x.id, x.role + ' ' + x.state])))
+  await page.evaluate(() => p.playList(list.slice(0, 8)))
+  await page.waitForFunction(() => yt.warmState('video1') === 'ready' && yt.warmState('video2') === 'ready')
+  assert.deepEqual(await roles(), { video1: 'next ready', video2: 'next2 ready' })
+  // « Lire ensuite » : les titres déjà prêts gardent leur lecteur et changent seulement de rôle.
+  await page.evaluate(() => { const q = [...p.queue.value]; q.splice(1, 0, list[8]); p.queue.value = q })
+  await page.waitForFunction(() => yt.warmState('video8') === 'ready')
+  assert.deepEqual(await roles(), { video8: 'next ready', video1: 'next2 ready', video2: 'hover ready' })
+  // Deux « Suivant » de suite : aucun nouveau chargement, donc aucune pub à attendre.
+  for (const id of ['video8', 'video1']) {
+    await page.evaluate(() => p.next())
+    await page.waitForFunction((id) => p.playing.value && active().id === id && yt.ytContent.value, id)
+  }
+  assert.deepEqual(await page.evaluate(() => ['video8', 'video1'].map(id => events.filter(x => x === id).length)), [1, 1])
+  // Jamais plus de cinq lecteurs, et le titre en cours n'est jamais repris par un relais.
+  assert.deepEqual(await page.evaluate(() => [document.querySelectorAll('.yt-frame').length, active().id]), [5, 'video1'])
+})
+
+test('Suivant en échec : nouvel essai tout seul, sans attendre le changement de titre', async (t) => {
+  const page = await setup(t, true)
+  await page.clock.install()
+  await page.evaluate(() => {
+    const load = YT.Player.prototype.playVideo
+    window.panne = true
+    YT.Player.prototype.playVideo = function () { if (panne && this.id === 'video1') return; return load.call(this) }
+    p.playList(list.slice(0, 2))
+  })
+  for (let i = 0; i < 40 && await page.evaluate(() => yt.warmState('video1')) !== 'failed'; i++) await page.clock.runFor(500)
+  assert.equal(await page.evaluate(() => yt.warmState('video1')), 'failed')
+  await page.evaluate(() => { panne = false })
+  for (let i = 0; i < 80 && await page.evaluate(() => yt.warmState('video1')) !== 'ready'; i++) await page.clock.runFor(500)
+  assert.equal(await page.evaluate(() => yt.warmState('video1')), 'ready')
+})
+
+test('Survoler « Lire » ou « Lecture » prépare le titre avant le clic, à la bonne position', async (t) => {
+  const page = await setup(t, true)
+  await page.evaluate(async () => {
+    const { mountButtons } = await import('/tests/ui-fixture.jsx')
+    mountButtons(list[4])
+  })
+  await page.getByRole('button', { name: 'Lire', exact: true }).hover()
+  await page.waitForFunction(() => yt.warmState('video4') === 'ready')
+  assert.equal(await page.evaluate(() => p.playing.value), false)
+  // File restaurée à la réouverture : rien ne se charge avant le geste.
+  await page.evaluate(async () => {
+    await (await import('/src/lib/db.js')).db.kvSet('player', { queue: list.slice(5, 7), qi: 0, pos: 42 })
+    await p.initPlayer()
+  })
+  await page.waitForTimeout(300)
+  assert.equal(await page.evaluate(() => events.includes('video5')), false)
+  await page.locator('.play-btn').hover()
+  await page.waitForFunction(() => yt.warmState('video5') === 'ready')
+  await page.locator('.play-btn').click()
+  await page.waitForFunction(() => p.playing.value && active().id === 'video5' && yt.ytContent.value)
+  assert.equal(await page.evaluate(() => events.filter(x => x === 'video5').length), 1)
+  assert.ok(await page.evaluate(() => p.pos.value) >= 41)
 })

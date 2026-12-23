@@ -72,8 +72,9 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - **Titres du catalogue Deezer :** ils sont lus en entier par le **lecteur YouTube officiel** intégré, avec une vidéo trouvée par recherche. YouTube peut y mettre des pubs.
 - La vidéo choisie pour chaque titre est mémorisée (`t.yt`) et partagée avec la famille (`shareVideo`), ce qui évite de dépenser le quota de recherche.
 - **Relais, version test :** des lecteurs YouTube cachés et muets chargent le titre suivant à l'avance. Ils laissent passer sa pub, puis s'arrêtent au début du morceau : c'est l'état « prêt ». Au changement de titre, le relais prend la main en fondu.
-  - Sur ordinateur, il y a 2 relais : un pour le suivant, un pour le titre survolé ou choisi pendant l'écoute.
-  - Survol : la préparation démarre au bout de 1 s, ou de 0,25 s dans la file et l'historique si la vidéo est déjà connue (pas de recherche avant 1 s, à cause du quota). L'anneau apparaît toujours à 1 s.
+  - Sur ordinateur, il y a 4 relais (2 si la mémoire est faible) : le suivant (`next`), celui d'après (`next2`, seulement si sa vidéo est connue et une fois le suivant prêt), et les titres survolés ou choisis, qui restent prêts. `setWarmRoles` remet les rôles quand la file change, sans rien recharger.
+  - Survol : la préparation démarre au bout de 0,35 s (0,25 s dans la file et l'historique) si la vidéo est déjà connue, sinon à 1 s (pas de recherche avant, à cause du quota). L'anneau apparaît toujours à 1 s. Les boutons « Lire » (`prep` de `Btn`) et « Lecture » préparent aussi leur titre au survol.
+  - Un suivant en échec est réessayé au bout de 31 s.
   - Sur téléphone, il y a 1 seul relais, pour la batterie.
   - Un titre choisi pendant l'écoute attend que sa pub soit passée avant de couper le titre en cours.
 - Diagnostic : `boumDiag()` dans la console. En mode dev, `window.__boum` et `window.__boumYt` sont disponibles.
@@ -84,7 +85,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - Test 2 retire donc le mode plein écran sur iPhone (`index.html`) pour que l'icône ouvre Safari. Depuis iOS 26, il faut aussi désactiver « Ouvrir comme app web » à l'ajout. `src/components/safari.jsx` guide l'utilisateur.
 
 ## Après une pub coupée
-- Le script coupe la pub en 0,3 à 1,2 s, mais YouTube retient ensuite le morceau, le plus souvent 3 à 5 s et parfois plus de 10 s (mesuré le 23/12/2026). **Ne jamais recharger la vidéo pendant cette attente** : une nouvelle série de pubs repart (`held` dans `youtube.js`). Le seul moyen de ne pas attendre est de préparer le titre à l'avance.
+- Le script coupe la pub en 0,3 à 1,2 s, mais YouTube retient ensuite le morceau pendant la durée minimale de la pub : 4 à 5 s pour une pub que l'on peut ignorer, toute sa durée sinon (16,5 s mesurées, sans doute deux pubs). Mesuré le 23/12/2026 dans un vrai journal : couper la pub plus vite ne fait rien gagner. **Ne jamais recharger la vidéo pendant cette attente** : une nouvelle série de pubs repart (`held` dans `youtube.js`). Le seul moyen de ne pas attendre est de préparer le titre à l'avance.
 - Une recherche « artiste titre » sans aucun résultat est refaite une fois avec « titre - artiste audio ».
 - `src/lib/queue-link.js` et `queue-handoff.jsx` : « Toute la file dans Brave » envoie jusqu’à 50 vidéos en un seul lien `watch_videos`. YouTube en fait une playlist, et le navigateur choisi enchaîne.
 - `src/lib/lockscreen.js` : « Écouter écran verrouillé », uniquement des fichiers et de la musique libre.

@@ -262,22 +262,37 @@ export function setEnergySaver(on) {
 }
 // Deux lecteurs : celui qu'on entend (A) et un relais caché qui prépare le titre suivant
 // (sa pub passe en coulisses, sans le son). Au changement, ils échangent leurs rôles.
-// Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, deux relais :
-// un pour le titre suivant, toujours préparé, et un pour le titre survolé ou choisi. Sur téléphone, un seul (batterie).
-const slots = (isHandheld() ? [0, 1] : [0, 1, 2]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
+// Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, quatre relais :
+// le titre suivant, celui d'après, et les titres survolés ou déjà joués, qui restent prêts.
+// Deux relais si l'ordinateur a peu de mémoire. Sur téléphone, un seul (batterie).
+const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : [0, 1, 2, 3, 4]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
 let cur = 0
 const A = () => slots[cur]
 const relays = () => slots.filter((s) => s !== A())
 // Le relais qui prépare (ou a préparé) cette vidéo.
 const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm.state !== 'failed') || relays().find((s) => s.warm && s.warm.id === id)
-// Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon (pour le suivant) le moins utile.
+// Peut-on préparer aussi le titre d'après ? (ordinateur, assez de lecteurs)
+export const canWarmTwo = () => slots.length > 3
+// Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon le moins utile.
 function relayFor(role) {
   const rs = relays()
   if (rs.length === 1) return rs[0]
-  // Sur ordinateur, même si les deux lecteurs sont occupés, le survol
-  // ne réutilise jamais le lecteur réservé au prochain morceau.
-  return rs.find(s => s.warm?.role === role) || rs.find(s => !s.warm && !s.previous) || rs.find(s => !s.warm) ||
-    rs.find(s => s.warm.role !== 'next') || null
+  // Un survol remplace d'abord le survol pas encore prêt, puis le plus ancien titre survolé.
+  // Il ne réutilise jamais le lecteur réservé au prochain morceau.
+  const hovered = rs.filter(s => s.warm?.role === 'hover').sort((a, b) => a.warm.since - b.warm.since)
+  const mine = role === 'hover' ? hovered.find(s => s.warm.state !== 'ready') : rs.find(s => s.warm?.role === role)
+  return mine || rs.find(s => !s.warm && !s.previous) || hovered[0] || rs.find(s => !s.warm) ||
+    rs.find(s => s.warm.role === 'next2') || null
+}
+// La file a changé : remettre les bons rôles sur les titres déjà préparés, pour n'en perdre aucun.
+export function setWarmRoles(next, next2) {
+  let changed = false
+  for (const { warm: w } of relays()) {
+    if (!w) continue
+    const role = w.id === next ? 'next' : w.id === next2 ? 'next2' : 'hover'
+    if (w.role !== role) { w.role = role; changed = true }
+  }
+  if (changed) setWarmSig()
 }
 function markFrames() { slots.forEach((s) => s.frame?.classList.toggle('relay', s !== A())) }
 const P = () => A().player
@@ -695,7 +710,7 @@ function monitor() {
       logEvent('reprise après coupure')
       try { player.playVideo() } catch {}
     }
-    const wait = Date.now() - (end || 0) < 20000 ? 16000 : 5000
+    const wait = Date.now() - (end || 0) < HOLD_MAX ? 32000 : 5000
     if (!userPaused && Date.now() - lastMove > wait && Date.now() - lastNudge > wait) {
       lastNudge = Date.now()
       try { player.playVideo() } catch {}
@@ -720,15 +735,16 @@ if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => cur, st: () => ({
 // ---------- Préparation du titre suivant ----------
 // Le relais charge la vidéo sans le son, laisse passer sa pub (le passe-pubs l'avance s'il est là),
 // puis s'arrête au début du morceau : « prêt ». Au changement de titre, il prend la main en fondu.
-const WARM_MAX = 45000
+const WARM_MAX = 75000
 export function warmAdFailed(id) {
   const w = warmOf(id)?.warm
   return w?.state === 'failed' && w.hadAd
 }
 
-// Une fois la pub coupée par le script, YouTube retient le morceau, souvent 3 à 5 s et parfois plus
-// de 10 s. Le lecteur est immobile mais pas bloqué : le recharger ferait repartir une série de pubs.
-const HOLD_MAX = 20000
+// Une fois la pub coupée par le script, YouTube retient le morceau pendant la durée minimale de la
+// pub : 4 à 5 s en général, 16 s mesurées avec deux pubs, sans doute 30 s au pire. Le lecteur est
+// immobile mais pas bloqué : le recharger ferait repartir une série de pubs.
+const HOLD_MAX = 35000
 const held = (sl) => !!sl?.warm && !sl.extAd && sl.extEndAt >= sl.warm.since && Date.now() - sl.extEndAt < HOLD_MAX
 
 function warmStalled(id) {

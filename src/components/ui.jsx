@@ -28,10 +28,11 @@ export function IconBtn({ icon, size = 22, label, tip, onClick, class: cls = '',
   )
 }
 
-export function Btn({ icon, children, onClick, kind = 'fill', class: cls = '', disabled, href: h }) {
+// prep : titre lancé par ce bouton. Le survoler prépare ce titre, comme pour une ligne.
+export function Btn({ icon, children, onClick, kind = 'fill', class: cls = '', disabled, href: h, prep }) {
   const inner = (<>{icon && <Icon name={icon} size={18} />}{children && <span>{children}</span>}</>)
   if (h) return <a class={`btn btn-${kind} ${cls}`} href={h} target="_blank" rel="noopener">{inner}</a>
-  return <button type="button" class={`btn btn-${kind} ${cls}`} onClick={onClick} disabled={disabled}>{inner}</button>
+  return <button type="button" class={`btn btn-${kind} ${cls}`} {...hoverProps(prep)} onClick={onClick} disabled={disabled}>{inner}</button>
 }
 
 // Pochettes Deezer à la bonne taille : une vignette de 46 px n'a pas besoin d'une image de 1000 px.
@@ -225,7 +226,7 @@ function startHover(e, t, prepMs) {
 }
 for (const event of ['blur', 'hashchange', 'pagehide', 'pointerdown']) addEventListener(event, stopHover)
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopHover() })
-export function hoverProps(t, prepMs = 1000) {
+export function hoverProps(t, prepMs = 350) {
   if (!t?.src) return {}
   return {
     'data-prep-id': t.id,

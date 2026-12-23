@@ -27,6 +27,12 @@ export async function mountSafari() {
   render(<SafariCard />, document.body.appendChild(document.createElement('div')))
 }
 
+export async function mountButtons(track) {
+  const { Btn } = await import('../src/components/ui.jsx')
+  const { PlayBtn } = await import('../src/components/player-ui.jsx')
+  render(<><Btn prep={track}>Lire</Btn><PlayBtn /></>, document.body.appendChild(document.createElement('div')))
+}
+
 export function mountPlayer() {
   render(<NowPlaying />, document.body.appendChild(document.createElement('div')))
 }
