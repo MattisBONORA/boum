@@ -2,6 +2,31 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
+  <script>
+    // Versions test (/boum/test/, /boum/test2/ et /boum/test3/) : leurs données locales restent à part de celles du Boum normal.
+    // La connexion (Firebase) reste partagée : pas besoin de se reconnecter.
+    (function () {
+      var v = /\/(test[23]?)\//.exec(location.pathname)
+      if (!v) return
+      var P = v[1] + ':', S = Storage.prototype, g = S.getItem, st = S.setItem, r = S.removeItem
+      var k = function (x) { x = String(x); return x.indexOf('boum') === 0 ? P + x : x }
+      S.getItem = function (x) { return g.call(this, k(x)) }
+      S.setItem = function (x, v) { return st.call(this, k(x), v) }
+      S.removeItem = function (x) { return r.call(this, k(x)) }
+      var o = IDBFactory.prototype.open
+      IDBFactory.prototype.open = function (n) { var a = [].slice.call(arguments); if (String(n).indexOf('boum') === 0) a[0] = v[1] + '-' + n; return o.apply(this, a) }
+      document.title = v[1] === 'test' ? 'Boum test' : 'Boum test ' + v[1].slice(4)
+      // Tests 2 et 3 sur iPhone : l'icône de l'écran d'accueil ouvre Safari, où le passe-pubs peut tourner.
+      // En plein écran, iOS ne lance pas les extensions. (Depuis iOS 26, le choix se fait aussi à l'ajout.)
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+      if (v[1] !== 'test' && ios) document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('link[rel=manifest], meta[name=apple-mobile-web-app-capable], meta[name=mobile-web-app-capable]').forEach(function (x) { x.remove() })
+        var name = document.querySelector('meta[name=apple-mobile-web-app-title]')
+        if (name) name.content = 'Boum ' + v[1].slice(4)
+      })
+    })()
+  </script>
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#000000">
   <meta name="color-scheme" content="dark">

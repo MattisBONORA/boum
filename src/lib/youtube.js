@@ -1,49 +1,225 @@
 import { signal } from '@preact/signals'
+import { boost, boostDb, profile, profiles } from './equalizer.js'
+import { backgroundAudio, energySaver, canUseCombined, acceptAudio, directAudio } from './mobile-audio.js'
 import { YT_KEY } from '../config.js'
 import { settings, setSetting, upsertTrack, tracks } from './store.js'
-import { norm, isIOS } from './util.js'
+import { norm, isIOS, isHandheld } from './util.js'
 import { family, familyKey, sharedVideo, shareVideo, famVideos } from './sync.js'
 
-/*
-  Lecture intégrale via le lecteur YouTube intégré.
-  - Le lecteur est invisible : on voit la pochette, comme pour n'importe quel titre.
-    (Réglages → « Afficher le clip » le montre à la place de la pochette.)
-  - Plusieurs lecteurs cachés travaillent en relais (9 sur ordinateur, 4 sur iPhone) : un pour
-    le titre qu'on entend, les autres chargent à l'avance les titres suivants sans le son. Leur
-    pub éventuelle passe en coulisses, puis ils attendent, prêts, au début du morceau. Au
-    changement de titre, on bascule sur le bon lecteur : pas de pub.
-  - S'il reste une pub (premier titre lancé) : son coupé, vidéo cachée, et le lecteur Boum
-    joue l'extrait du morceau par-dessus (voir player.js).
-  - iPhone : Safari peut exiger un toucher sur la vidéo pour la première lecture d'un
-    lecteur. Seulement à ce moment-là, la vidéo s'affiche (sans les boutons YouTube).
-*/
-
+// Le lecteur actif et ses relais restent masqués. Seul un clip confirmé ou une
+// demande explicite d'interaction peut remplacer la pochette.
+export const ytContent = signal(false)
+export const ytManual = signal(false)
+export const ytUnlock = signal(false)
+export const pipAvailable = signal(false)
+export const pipActive = signal(false)
+const pipPrompt = signal(false)
+let pipTimer
+function clearPip() {
+  clearTimeout(pipTimer)
+  pipPrompt.value = pipAvailable.value = pipActive.value = false
+}
+// Ordinateur : relit les fichiers de l'extension après une mise à jour de son dossier.
+export function reloadExtension() {
+  for (const sl of slots) if (sl.extOrigin) sl.frame?.querySelector('iframe')?.contentWindow?.postMessage({ source: 'boum', type: 'reload-ext' }, sl.extOrigin)
+}
+export function showMiniPlayerButton() {
+  const sl = A()
+  if (!mobile || !sl.extOrigin || !pipAvailable.value || !ytContent.value || ytAd.value) return
+  sl.frame.querySelector('iframe')?.contentWindow?.postMessage({ source: 'boum', type: 'pip' }, sl.extOrigin)
+}
+export const ytRetryTap = signal(false)
+export const lastWarmMs = signal(null)
 export const ytVisible = signal(false) // un titre YouTube est chargé
 export const ytNeedsTap = signal(false) // iPhone : premier lancement à toucher
 export const ytSlot = signal(null) // emplacement de la pochette dans le grand lecteur
 export const ytAd = signal(false) // une pub est en cours (masquée)
-export const ytWarming = signal(false) // un lecteur de relais prépare un titre (pub en cours ou chargement)
-export const ytSkip = signal(false) // pub longue : on montre le bouton « Ignorer » de YouTube
-// Extension « passe-pubs » (ordinateur) : date de la dernière fois qu'on l'a vue, '' si jamais.
-export const ytExt = signal(localStorage.getItem('boum-ext') || '')
-export const ytExtVer = signal(localStorage.getItem('boum-ext-ver') || '')
-// Titres préparés en coulisses : id de la vidéo → 'loading' | 'ad' | 'ready' | 'failed'.
-export const ytReady = signal({})
-let extActive = false // vue pendant cette session : elle passe les pubs elle-même
+// Détection de la session en cours, jamais déduite d'une visite précédente.
+export const ytExtVer = signal('')
+export const ytGain = signal(0) // gain confirmé par le script dans le lecteur YouTube (0, 3 ou 5 dB)
+export const ytEq = signal(false) // profil sonore confirmé par le script dans le lecteur YouTube
+// Sur téléphone : appliquer aussi le mixage à la vidéo YouTube (coupé au départ).
+export const ytMix = signal(false)
+try { ytMix.value = localStorage.getItem('boum-yt-mix') === '1' } catch {}
+export function setYtMix(on) {
+  ytMix.value = !!on
+  try { localStorage.setItem('boum-yt-mix', on ? '1' : '0') } catch {}
+}
+export const ytChecking = signal(false)
+export const ytFailure = signal('')
+// Titre suivant préparé : { id, state: 'loading' | 'ready' | 'failed' }. « ready » = sa pub est passée, il démarrera sans pub.
+// État des lecteurs cachés : [{ id, state, role }] (role : 'next' = titre suivant, 'hover' = titre survolé ou choisi).
+export const warmSig = signal([])
+const setWarmSig = () => { warmSig.value = slots.filter((s) => s !== A() && s.warm).map((s) => ({ id: s.warm.id, state: s.warm.state, role: s.warm.role })) }
+let probeTimer
+let probeSlot
+function clearProbe() {
+  clearPip()
+  clearTimeout(probeTimer)
+  probeSlot = null
+  ytChecking.value = false
+  ytExtVer.value = ''
+  ytGain.value = 0
+  ytUnlock.value = false
+}
+
+function disconnectScript(sl) {
+  if (sl === A() || sl === probeSlot) clearProbe()
+  sl.extOrigin = sl.version = null
+  sl.extAd = false
+  sl.extEndAt = 0
+}
+
+// Le script 1.7 répond déjà à une lecture de sa configuration. Une requête
+// vide ne modifie aucun réglage et fonctionne sans réinstaller le script.
+export function checkExtension() {
+  const sl = A()
+  const frame = sl.frame?.querySelector('iframe')
+  if (!frame?.isConnected || !frame.contentWindow) { disconnectScript(sl); return }
+  if (ytChecking.value && sl === probeSlot) return
+  if (sl !== probeSlot) clearProbe()
+  probeSlot = sl
+  ytChecking.value = true
+  const origin = new URL(frame.src, location.href).origin
+  if (!isEmbedOrigin(origin)) { disconnectScript(sl); return }
+  probeTimer = setTimeout(() => disconnectScript(sl), 2500)
+  frame.contentWindow.postMessage({ source: 'boum', type: 'cfg', cfg: {} }, origin)
+}
+
+const isEmbedOrigin = (origin) => /^https:\/\/www\.youtube(-nocookie)?\.com$/.test(origin)
+export const lastAdMs = signal(null)
 let extLast = ''
-let extEndAt = 0 // dernière fin de pub annoncée par l'extension
+let mediaTrack = null
+
+export function requestPhoneAudio() {
+  if (mobile) for (const sl of slots) askForAudio(sl)
+}
+function askForAudio(sl) {
+  const id = sl === A() ? expected : sl.warm?.id
+  if (!mobile || !sl.extOrigin || !id || directAudio(id)) return
+  const combined = canUseCombined()
+  sl.frame.querySelector('iframe')?.contentWindow?.postMessage({ source: 'boum', type: 'track', id, combined }, sl.extOrigin)
+}
+
+// Le script 1.14 applique le profil et le gain ; un script plus ancien ne connaît que +5 dB.
+// Sur téléphone, le mixage de la vidéo est un choix : il peut gêner l'écoute écran verrouillé.
+function sendGain(sl) {
+  const active = sl === A()
+  if (active) { ytGain.value = 0; ytEq.value = false }
+  if (!sl.extOrigin) return
+  const db = boost.peek() ? boostDb.peek() : 0
+  const on = active && expected && ytContent.peek() && !ytAd.peek() && !sl.extAd &&
+    !energySaver.peek() && !backgroundAudio.peek() && profile.peek() !== 'original' &&
+    (!mobile || ytMix.peek() || db === 5)
+  const p = profiles[profile.peek()]
+  sl.gainRequest = (sl.gainRequest || 0) + 1
+  sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
+    source: 'boum', type: 'gain', db: on ? db : 0, eq: on ? p.db : null, trim: on ? p.trim : 0, request: sl.gainRequest
+  }, sl.extOrigin)
+}
+function sendSession(sl) {
+  sendGain(sl)
+  if (!sl.extOrigin || !mobile) return
+  const active = sl === A() && !!expected
+  sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
+    source: 'boum', type: 'session', active, clip: active && ytShowVideo(), eco: energySaver.value && !ytManual.value,
+    confirmed, unlock: active && !ytAd.value && ytNeedsTap.value,
+    title: active ? mediaTrack?.title : '', artist: active ? mediaTrack?.artist : ''
+  }, sl.extOrigin)
+}
+
 addEventListener('message', (e) => {
   const d = e.data
   if (!d || typeof d !== 'object' || d.source !== 'boum-pubs') return
-  if (!/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin)) return
-  extActive = true
+  if (!isEmbedOrigin(e.origin)) return
+  const sl = slots.find((s) => e.source && s.frame?.querySelector('iframe')?.contentWindow === e.source)
+  if (!sl) return
   if (d.type === 'hello') {
-    ytExt.value = new Date().toISOString()
-    ytExtVer.value = String(d.ver || '1.0')
-    try { localStorage.setItem('boum-ext', ytExt.value); localStorage.setItem('boum-ext-ver', ytExtVer.value) } catch {}
-  } else if (d.type !== 'diag' && d.type !== 'ev' && d.type !== 'cfg') {
+    sl.extOrigin = e.origin
+    sl.version = String(d.ver || '1.0')
+    sendSession(sl)
+    askForAudio(sl)
+    if (sl === A()) {
+      // La première sonde peut avoir précédé le chargement du script.
+      if (sl === probeSlot && ytChecking.value) { clearTimeout(probeTimer); ytChecking.value = false }
+      checkExtension()
+    }
+    return
+  }
+  if (d.type === 'cfg' && sl === A() && sl === probeSlot && ytChecking.value && d.cfg && typeof d.cfg === 'object') {
+    if (sl.extOrigin && sl.extOrigin !== e.origin) return
+    clearTimeout(probeTimer)
+    sl.extOrigin = e.origin
+    ytChecking.value = false
+    ytExtVer.value = sl.version || 'détecté'
+    sendSession(sl)
+    return
+  }
+  if (sl.extOrigin !== e.origin) return
+  if (d.type === 'gain') {
+    if (sl === A() && d.request === sl.gainRequest && expected && ytContent.value && !ytAd.value) {
+      ytGain.value = d.db === 5 || d.db === 3 ? d.db : 0
+      ytEq.value = d.eq === true
+    }
+    return
+  }
+  if (d.type === 'audio') {
+    const id = sl === A() ? expected : sl.warm?.id
+    if (!mobile || !id || d.id !== id || !acceptAudio(id, d.url, d.mime)) return
+    if (sl !== A()) {
+      if (!ytShowVideo() || backgroundAudio.value || document.hidden) finishWarm(sl, sl.warm, true)
+    } else if (!userPaused) handlers.audio?.(id, startAt)
+    return
+  }
+  if (d.type === 'unlock-ready' && sl === A() && ytNeedsTap.value && !ytAd.value && !userPaused) {
+    ytUnlock.value = true
+    return
+  }
+  if (d.type === 'start') {
+    sl.extAd = true
+    const w = sl.warm
+    if (w && !w.direct) {
+      w.hadAd = true
+      w.ok = 0
+      w.lastMove = Date.now()
+      if (w.state === 'ready') {
+        w.state = 'loading'
+        w.since = w.lastMove
+        setWarmSig()
+        w.burst?.()
+      }
+    }
+  }
+  if (d.type === 'end') {
+    sl.extAd = false
+    sl.extEndAt = Date.now()
+    if (sl.warm) { sl.warm.prev = null; sl.warm.ok = 0; sl.warm.lastMove = Date.now(); sl.warm.burst?.() }
+    else if (sl === A() && expected && !userPaused) {
+      prevA = null
+      okTicks = 0
+      sampleStartup(sl, loadId)
+    }
+  }
+  if (sl !== A() || !expected) return
+  if (mobile && d.type === 'pip-state') {
+    pipAvailable.value = !!d.available
+    pipActive.value = !!d.open
+    clearTimeout(pipTimer)
+    pipPrompt.value = !!d.prompt && ytContent.value && !ytAd.value
+    if (pipPrompt.value) pipTimer = setTimeout(() => { pipPrompt.value = false }, 15000)
+    if (d.error) handlers.pipError?.()
+    return
+  }
+  if (d.type === 'end' && Number.isFinite(d.ms)) lastAdMs.value = d.ms
+  if (d.type === 'sound-on' && !ytAd.value && !userPaused && ytNeedsTap.value) {
+    rememberSoundChoice()
+    if (!confirmed) ytNeedsTap.value = false
+    enableSound()
+  }
+  if (d.type === 'media') handlers.media?.(d.action, d.time)
+  else if (!['diag', 'ev', 'cfg'].includes(d.type)) {
     extLast = d.type + (d.d ? ':' + d.d : '')
-    if (d.type === 'end') extEndAt = Date.now()
+    if (d.type === 'start' && !userPaused) setAd(true)
   }
 })
 
@@ -52,80 +228,246 @@ let host = null
 let handlers = {}
 let vol = 100
 
-// Les lecteurs. « cur » est celui qu'on entend, les autres sont des relais.
-// Ordinateur : 5 titres prêts d'avance. iPhone : 3 (Safari ralentit, voire recharge la page,
-// avec trop de vidéos cachées).
-// Un relais de plus pour le titre survolé ou regardé dans Swipe, sans prendre la place des 5.
-// Ordinateur : le titre en cours + 5 suivants + 2 précédents + 1 survolé. iPhone : en cours + 3 suivants.
-export const NEXT_N = isIOS() ? 3 : 5
-export const PREV_N = isIOS() ? 0 : 2
-export const SLOTS = isIOS() ? 4 : 9
-// Titres d'avant gardés prêts pour « Précédent » (réglé par le nombre de titres préparés).
-export const prep = { back: PREV_N }
-const slots = Array.from({ length: SLOTS }, (_, i) => ({ i, player: null, readyP: null, warm: null, frame: null, busyUntil: 0 }))
+const mobile = isHandheld()
+// Seule l’intention est conservée. Le navigateur décide de l’autorisation
+// pour chaque lecteur, et rien ne démarre à la réouverture de la page.
+const soundKey = 'boum-mobile-sound-until'
+const soundDuration = 2 * 60 * 60 * 1000
+let soundUntil = 0
+let retryFor = -1
+let startRetryFor = -1
+function readSoundChoice() {
+  if (!mobile) return
+  try { soundUntil = Number(localStorage.getItem(soundKey)) || 0 } catch {}
+}
+readSoundChoice()
+export function rememberSoundChoice() {
+  if (!mobile) return
+  soundUntil = Date.now() + soundDuration
+  try { localStorage.setItem(soundKey, String(soundUntil)) } catch {}
+}
+function canRestoreSound() {
+  return mobile && vol > 0 && !ytNeedsTap.value && (!ytContent.value || P()?.getPlayerState?.() === 1) &&
+    Date.now() < soundUntil && !A().extAd && !userPaused && !ytAd.value
+}
+const ecoKey = 'boum-mobile-eco'
+export { energySaver }
+if (mobile) {
+  try { energySaver.value = localStorage.getItem(ecoKey) === '1' } catch {}
+}
+export function setEnergySaver(on) {
+  if (!mobile) return
+  energySaver.value = !!on
+  try { localStorage.setItem(ecoKey, on ? '1' : '0') } catch {}
+}
+// Deux lecteurs : celui qu'on entend (A) et un relais caché qui prépare le titre suivant
+// (sa pub passe en coulisses, sans le son). Au changement, ils échangent leurs rôles.
+// Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, trois relais :
+// le titre suivant et les titres survolés ou déjà joués, qui restent prêts.
+// Deux relais si l'ordinateur a peu de mémoire. Sur téléphone, un seul (batterie).
+const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : [0, 1, 2, 3]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
 let cur = 0
 const A = () => slots[cur]
 const relays = () => slots.filter((s) => s !== A())
+// Le relais qui prépare (ou a préparé) cette vidéo.
+const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm.state !== 'failed') || relays().find((s) => s.warm && s.warm.id === id)
+// Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon le moins utile.
+function relayFor(role) {
+  const rs = relays()
+  if (rs.length === 1) return rs[0]
+  // Un survol remplace d'abord le survol pas encore prêt, puis le plus ancien titre survolé.
+  // Il ne réutilise jamais le lecteur réservé au prochain morceau.
+  const hovered = rs.filter(s => s.warm?.role === 'hover').sort((a, b) => a.warm.since - b.warm.since)
+  const mine = role === 'hover' ? hovered.find(s => s.warm.state !== 'ready') : rs.find(s => s.warm?.role === role)
+  return mine || rs.find(s => !s.warm && !s.previous) || hovered[0] || rs.find(s => !s.warm) || null
+}
+// La file a changé : l'ancien suivant garde son lecteur, comme un titre survolé.
+export function setWarmRoles(next) {
+  let changed = false
+  for (const { warm: w } of relays()) {
+    if (!w) continue
+    const role = w.id === next ? 'next' : 'hover'
+    if (w.role !== role) { w.role = role; changed = true }
+  }
+  if (changed) setWarmSig()
+}
+function markFrames() { slots.forEach((s) => s.frame?.classList.toggle('relay', s !== A())) }
 const P = () => A().player
 
 // Ta propre clé si tu en as mis une (tes 100 recherches à toi), sinon celle de la famille.
 export const ytKey = () => (settings.value.ytKey || familyKey() || YT_KEY || '').trim()
 export const ytEnabled = () => !!ytKey() && settings.value.fullPlayback !== false
-export const ytShowVideo = () => !!settings.value.ytVideo
+// Une clé sert à chercher, jamais à lire une vidéo déjà trouvée.
+export const fullPlayback = () => settings.value.fullPlayback !== false
+export const ytShowVideo = () => !energySaver.value && !!settings.value.ytVideo
 
+let cancelApi
 function loadApi() {
   if (apiP) return apiP
-  apiP = new Promise((resolve) => {
+  apiP = new Promise((resolve, reject) => {
     if (window.YT?.Player) return resolve(window.YT)
     const prev = window.onYouTubeIframeAPIReady
-    window.onYouTubeIframeAPIReady = () => { prev?.(); resolve(window.YT) }
     const s = document.createElement('script')
+    function finish() {
+      cancelApi = null
+      window.onYouTubeIframeAPIReady = prev
+      s.onerror = null
+    }
+    window.onYouTubeIframeAPIReady = () => {
+      if (!window.YT?.Player) return
+      finish()
+      resolve(window.YT)
+      prev?.()
+    }
     s.src = 'https://www.youtube.com/iframe_api'
+    cancelApi = s.onerror = () => {
+      finish()
+      s.remove()
+      apiP = null
+      reject(new Error('api'))
+    }
     document.head.appendChild(s)
   })
   return apiP
+}
+
+// À la réouverture, amorcer uniquement le script commun aux vidéos.
+// Aucune iframe, recherche ni lecture avant le choix de l’utilisateur.
+export function prepareApi(requested = false) {
+  if (apiP || (!requested && energySaver.value) || document.hidden || !navigator.onLine || navigator.connection?.saveData ||
+      /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
+  loadApi().catch(() => {}) // Le clic pourra réessayer si le réseau revient.
 }
 
 function ensureHost() {
   if (host) return host
   host = document.createElement('div')
   host.id = 'yt-host'
-  host.className = 'yt-host'
+  host.className = 'yt-host ghost'
   host.innerHTML = slots.map((s) => `<div class="yt-frame"><div id="yt-player-${s.i}"></div></div>`).join('') + '<div class="yt-cap">Touche pour lancer la lecture intégrale</div>'
   slots.forEach((sl, i) => { sl.frame = host.children[i] })
-  document.body.appendChild(host)
   markFrames()
+  document.body.appendChild(host)
   return host
 }
 
-// Seul le lecteur actif peut apparaître ; le relais reste toujours invisible.
-function markFrames() {
-  slots.forEach((sl) => sl.frame?.classList.toggle('standby', sl !== A()))
+function resetPlayer(sl) {
+  const old = sl.player
+  sl.readyP = sl.player = null
+  disconnectScript(sl)
+  try { old?.destroy?.() } catch {}
+  sl.frame.innerHTML = `<div id="yt-player-${sl.i}"></div>`
 }
 
-function ensurePlayer(sl = A()) {
+// Téléphone : lecteur YouTube officiel « confidentialité renforcée ». YouTube y met bien moins de pubs.
+// Mesuré le 23/12/2026, navigateur en mode téléphone, démarrages avec pub : iPhone 8 sur 30 au lieu de
+// 27 sur 30, Android 13 sur 20 au lieu de 18 sur 20. S'il ne répond pas, retour au lecteur habituel.
+let privateHost = mobile
+function ensurePlayer(sl, videoId) {
   if (sl.readyP) return sl.readyP
   ensureHost()
-  sl.readyP = loadApi().then((YT) => new Promise((resolve) => {
+  // Safari peut différer le chargement d’une iframe sans surface.
+  if (!ytVisible.value) host.classList.add('on', 'ghost')
+  let timeout
+  const loaded = loadApi().then((YT) => new Promise((resolve, reject) => {
+    if (sl.readyP !== request) return reject(new Error('Lecture remplacée'))
     sl.player = new YT.Player('yt-player-' + sl.i, {
+      ...(privateHost ? { host: 'https://www.youtube-nocookie.com' } : {}),
+      ...(videoId ? { videoId } : {}),
       width: '100%',
       height: '100%',
-      playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, iv_load_policy: 3, fs: 0, cc_load_policy: 0, origin: location.origin },
+      playerVars: { playsinline: 1, rel: 0, controls: mobile ? 1 : 0, disablekb: 1, iv_load_policy: 3, fs: 0, cc_load_policy: 0, origin: location.origin },
       events: {
-        onReady: () => resolve(sl.player),
+        onReady: () => {
+          if (sl.readyP !== request) return
+          resolve(sl.player)
+        },
+        onAutoplayBlocked: () => {
+          if (sl !== A()) {
+            if (sl.readyP === request && sl.warm?.state === 'loading') failWarm(sl, sl.warm)
+            return
+          }
+          if (sl.readyP === request && expected && !userPaused && !ytAd.value) {
+            if (confirmed && canRestoreSound()) checkSound()
+            else if (!confirmed && canRestoreSound() && startRetryFor !== loadId) {
+              // Le premier démarrage muet peut être refusé avant même
+              // la confirmation. Ne jamais ouvrir le son à cette étape.
+              const id = startRetryFor = loadId
+              setTimeout(() => {
+                if (id !== loadId || sl !== A() || userPaused || confirmed || sl.extAd || ytAd.value) return
+                try {
+                  if (sl.player.getPlayerState() !== 1) {
+                    sl.player.mute()
+                    sl.player.playVideo()
+                  }
+                } catch { ytNeedsTap.value = true }
+              }, 120)
+            } else ytNeedsTap.value = true
+          }
+        },
         onStateChange: (e) => {
-          if (sl !== A()) return // le relais travaille en silence
-          if (e.data === 1) ytNeedsTap.value = false
+          if (sl.readyP !== request) return
+          if (sl !== A()) {
+            if (e.data === 1) sl.warm?.burst?.()
+            return
+          }
+          if (!expected || userPaused) return
+          if (e.data === 1 && expected) {
+            ensureMonitor()
+            if (confirmed && !ytAd.value) checkSound()
+            else if (!quickConfirm(sl) && !ytAd.value) sampleStartup(sl, loadId)
+          }
           handlers.state?.(e.data)
         },
         onError: (e) => {
-          if (sl !== A()) { if (sl.warm) sl.warm.state = 'failed'; syncWarming(); return }
-          handlers.error?.(e.data)
+          if (sl.readyP !== request) return
+          if (sl !== A()) {
+            if (sl.warm) failWarm(sl, sl.warm)
+            reject(new Error(String(e.data)))
+            return
+          }
+          if (!expected) { reject(new Error(String(e.data))); return }
+          if (userPaused) return
+          const id = loadId
+          // Une erreur de l’ancien titre peut arriver pendant un saut rapide.
+          queueMicrotask(() => {
+            if (id === loadId && sl.readyP === request && !userPaused) handlers.error?.(Number(e.data))
+          })
         }
       }
     })
   }))
-  return sl.readyP
+  const request = Promise.race([loaded, new Promise((_, reject) => {
+    timeout = setTimeout(() => { privateHost = false; reject(new Error('YouTube ne répond pas')) }, mobile ? 6000 : 12000)
+  })]).catch((e) => {
+    if (sl.readyP === request) {
+      cancelApi?.()
+      resetPlayer(sl)
+    }
+    throw e
+  }).finally(() => clearTimeout(timeout))
+  sl.readyP = request
+  return request
+}
+
+// Ordinateur : ouvrir les lecteurs à l'avance, vides (ni vidéo, ni pub, ni son). Un titre y démarre
+// en 0,6 s environ, contre 1,5 s dans un lecteur neuf (mesuré le 23/12/2026).
+export async function openPlayers() {
+  if (mobile || document.hidden || !navigator.onLine || !fullPlayback() || navigator.connection?.saveData) return
+  for (const sl of [A(), ...relays()]) {
+    if (!sl.readyP) try { await ensurePlayer(sl) } catch { return } // le clic réessaiera
+  }
+}
+
+// L’iframe peut avoir déjà chargé la bonne vidéo à sa création. Dans ce
+// cas, lancer la lecture sans recommencer le chargement ni sa coupure.
+function startMutedVideo(p, videoId, startSeconds) {
+  p.mute()
+  if (!startSeconds && p.getPlayerState?.() === 5 && p.getVideoData?.()?.video_id === videoId) {
+    p.playVideo()
+  } else {
+    p.loadVideoById({ videoId, startSeconds })
+  }
 }
 
 export function on(h) { handlers = h }
@@ -153,14 +495,16 @@ let lastMove = 0
 let monitorTimer = null
 let userPaused = false // pause demandée par toi : on ne relance rien
 let lastNudge = 0
-// Pub longue (plus de 31 s) : on relance le clip pour en tirer une plus courte (3 fois au plus),
-// puis on montre le bouton « Ignorer » de YouTube.
+// Pub longue (plus de 31 s) : on relance le clip pour en tirer une plus courte (3 fois au plus).
+// Jamais sur téléphone : essayé le 23/12/2026, YouTube remet d'autres pubs à chaque rechargement.
 const LONG_AD = 31
 const MAX_REROLLS = 3
 let rerolls = 0
 let rerollAt = 0
-let diagExtra = () => ''
-export const setDiagExtra = (fn) => { diagExtra = fn }
+// Téléphone sans passe-pubs, pub de plus de 10 s : rouvrir le titre dans un lecteur neuf, 3 fois au plus.
+// Recharger le même lecteur ne sert à rien : YouTube y remet d'autres pubs.
+let reopened = { id: null, n: 0 }
+let scriptless = false // déjà vérifié pendant cette visite : le passe-pubs n'est pas là
 
 const num = (x) => (typeof x === 'number' && isFinite(x) ? x : null)
 
@@ -186,59 +530,197 @@ function sample(player, want, wantDur, prev) {
   if (pdur > 0 && idur > 0 && Math.abs(pdur - idur) > 1.5) sig.push('pdur')
   // Durée de la pub en cours (barre de YouTube), si on la connaît.
   const adLen = sig.includes('pdur') ? pdur : 0
-  return { st, t, d, vid, raw, ref, adLen, moved: moved || rawMoved, sig, opts: (pi.options || []).join(',') }
+  // Barre de lecture connue et de la même durée que le morceau : ce n'est pas celle d'une pub.
+  const sameBar = pdur > 0 && idur > 0 && !sig.length
+  return { st, t, d, vid, raw, ref, adLen, sameBar, moved: moved || rawMoved, sig, opts: (pi.options || []).join(',') }
 }
 
 // Journal de diagnostic (les 2 dernières minutes environ), lisible avec boumDiag() dans la console.
 const diag = []
 let diagSaved = 0
 function logDiag(x, who) {
-  diag.push([Date.now(), who, x.st, +x.t.toFixed(1), x.raw == null ? null : +x.raw.toFixed(1), x.ref == null ? null : +x.ref.toFixed(1), +x.d.toFixed(0), x.vid === expected ? 1 : x.vid || 0, x.sig.join(','), ytAd.value ? 1 : 0, confirmed ? 1 : 0, x.opts, diagExtra(), extLast])
+  diag.push([Date.now(), who, x.st, +x.t.toFixed(1), x.raw == null ? null : +x.raw.toFixed(1), x.ref == null ? null : +x.ref.toFixed(1), +x.d.toFixed(0), x.vid === expected ? 1 : x.vid || 0, x.sig.join(','), ytAd.value ? 1 : 0, confirmed ? 1 : 0, x.opts, '', extLast])
   extLast = ''
   if (diag.length > 400) diag.splice(0, diag.length - 400)
   // Sauvegardé seulement par l'onglet qui joue (sinon un autre onglet Boum ouvert l'écrase).
-  if (expected && Date.now() - diagSaved > 5000) { diagSaved = Date.now(); try { localStorage.setItem('boum-diag', JSON.stringify(diag.slice(-300))) } catch {} }
+  if (expected && !document.hidden && Date.now() - diagSaved > (mobile ? 25000 : 5000)) { diagSaved = Date.now(); try { localStorage.setItem('boum-diag', JSON.stringify(diag.slice(-300))) } catch {} }
+}
+// Événement (préparation du suivant, bascule…) : ligne « E » du journal.
+export function logEvent(msg) {
+  diag.push([Date.now(), 'E', null, 0, null, null, 0, 0, msg, ytAd.value ? 1 : 0, confirmed ? 1 : 0, '', '', ''])
+  if (diag.length > 400) diag.splice(0, diag.length - 400)
 }
 // Journal de cet onglet ; à défaut, le dernier sauvegardé.
 window.boumDiag = () => { if (diag.length) return diag.slice(); try { return JSON.parse(localStorage.getItem('boum-diag') || '[]') } catch { return [] } }
 
 function setAd(on) {
   if (ytAd.value === on) return
+  if (on) {
+    pipPrompt.value = false
+    ytContent.value = false
+    ytNeedsTap.value = false
+  }
+  ytManual.value = false
   ytAd.value = on
   try { if (on) P()?.mute?.() } catch {}
   adSince = on ? Date.now() : 0
-  if (!on) ytSkip.value = false
   handlers.ad?.(on)
 }
 
-// Le vrai morceau joue : on remet le son (en revenant au début s'il a démarré en silence).
+let soundTimer
+function checkSound() {
+  const request = loadId
+  const p = P()
+  clearTimeout(soundTimer)
+  function check() {
+    if (request !== loadId || !expected || p !== P() || userPaused || !confirmed || ytAd.value) return
+    const blocked = vol > 0 && (p.isMuted?.() || p.getVolume?.() === 0)
+    const state = p.getPlayerState?.()
+    if (state === 3 || state === 0) return
+    // La première commande peut arriver avant que le relais ait pris
+    // la main. Une tentative bornée par titre, sans simuler un toucher.
+    if ((blocked || state === 2) && canRestoreSound() && retryFor !== request) {
+      retryFor = request
+      const sl = A()
+      try {
+        p.setVolume(vol)
+        p.unMute()
+        if (state === 2) p.playVideo()
+        if (sl.extOrigin) sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
+          source: 'boum', type: 'resume-sound', id: expected, volume: vol
+        }, sl.extOrigin)
+      } catch {}
+      soundTimer = setTimeout(check, 320)
+      return
+    }
+    ytNeedsTap.value = !!blocked || state !== 1
+    ytContent.value = !ytNeedsTap.value
+    if (ytContent.value) {
+      ytManual.value = false
+      handlers.started?.(expected)
+      handlers.ad?.(false)
+    }
+  }
+  // Les commandes de l'API traversent une iframe, leur effet est asynchrone.
+  if (p?.isMuted || p?.getVolume) soundTimer = setTimeout(check, 90)
+  else check()
+}
+
+export function enableSound(manual = false) {
+  if (!expected || ytAd.value) return
+  if (manual && ytNeedsTap.value) {
+    rememberSoundChoice()
+    const request = loadId
+    setTimeout(() => {
+      if (request === loadId && ytNeedsTap.value && !ytAd.value && !userPaused) ytRetryTap.value = true
+    }, 350)
+  }
+  const p = P()
+  userPaused = false
+  try {
+    if (confirmed) { p.setVolume(vol); p.unMute() }
+    p.playVideo()
+    ensureMonitor()
+    if (confirmed) checkSound()
+  } catch { ytNeedsTap.value = true }
+}
+
 function confirmContent(x) {
   const p = P()
   confirmed = true
+  if (ytNeedsTap.value) sendSession(A())
   stuck = adTicks = 0
   try {
     if (x.t - startAt < 4 && x.t - startAt > 0.3) p.seekTo(startAt, true)
-    p.unMute()
-    p.setVolume(vol)
   } catch {}
-  ytSkip.value = false
-  if (ytAd.value) setAd(false)
-  else handlers.ad?.(false)
-  releaseHeld()
+  try {
+    p.setVolume(vol)
+    p.unMute()
+  } catch {}
+  ytManual.value = false
+  ytAd.value = false
+  adSince = 0
+  checkSound()
 }
 
+// Sur ordinateur, YouTube n'annonce « lecture » que pour le morceau : pendant une pub, l'état reste à -1
+// (18 démarrages mesurés le 23/12/2026, dont 4 avec pub). Avec la bonne vidéo et la bonne durée, une seule
+// lecture suffit : le son part tout de suite, sans revenir à zéro ni recharger. Le moniteur coupe
+// toujours le son si une pub arrive ensuite. Pas vérifié sur téléphone : il garde les deux mesures.
+function quickConfirm(sl) {
+  if (mobile || sl.extAd || userPaused || (import.meta.env.DEV && window.__boumAdHold)) return false
+  try {
+    const x = sample(sl.player, expected, expectedDur, prevA)
+    if (x.st !== 1 || x.vid !== expected || !x.d || !x.sameBar) return false
+    prevA = x
+    logDiag(x, 'A')
+    confirmContent(x)
+    return true
+  } catch { return false }
+}
+
+// Deux mesures rapprochées au démarrage seulement. Garder le moniteur
+// habituel pour les pubs, les attentes et les vidéos déjà en lecture.
+function sampleStartup(sl, request) {
+  const read = () => {
+    if (request !== loadId || sl !== A() || !expected || (confirmed && !ytAd.value) || userPaused ||
+        sl.extAd || (ytAd.value && !(sl.extEndAt >= adSince)) || (import.meta.env.DEV && window.__boumAdHold)) return
+    try {
+      const x = sample(sl.player, expected, expectedDur, prevA)
+      if (x.st !== 1 || x.vid !== expected || !x.d || x.sig.length) return
+      prevA = x
+      if (x.moved && ++okTicks >= (ytAd.value ? 1 : 2)) confirmContent(x)
+    } catch {}
+  }
+  queueMicrotask(read)
+  setTimeout(read, 75)
+  setTimeout(read, 150)
+  // Si les premières mesures ont précédé les données de l’iframe.
+  setTimeout(read, 270)
+}
+
+// Téléphone, démarrage sans nouvelles. « Je charge » (3) avec la bonne vidéo : YouTube va répondre, le laisser
+// finir. Moins longtemps sur iPhone, où Safari peut rester bloqué sur « je charge » pour toujours.
+// « Pas démarré » (-1) : un peu moins longtemps. Sinon, le lecteur est bloqué.
+const startLimit = (x) => ytContent.value || x.vid !== expected ? 5000 : x.st === 3 ? (isIOS() ? 10000 : STALL_MAX) : x.st === -1 ? 10000 : 5000
+
 function monitor() {
-  warmTick()
+  const paused = confirmed && ytContent.value && !ytAd.value && P()?.getPlayerState?.() === 2
+  if (!expected || userPaused || paused) {
+    clearInterval(monitorTimer)
+    monitorTimer = null
+    return
+  }
+  handlers.tick?.()
   const player = P()
-  if (!player || !ytVisible.value || !expected) return
+  if (!player || !ytVisible.value || !expected || userPaused) return
   if (import.meta.env.DEV && window.__boumAdHold) return
   let x
   try { x = sample(player, expected, expectedDur, prevA) } catch { return }
   prevA = x
-  if (x.moved) { lastMove = Date.now(); if (ytNeedsTap.value) ytNeedsTap.value = false }
-  if (Date.now() - loadedAt < 150000 || ytAd.value) logDiag(x, 'A')
+  if (x.moved) {
+    lastMove = Date.now()
+    if (confirmed && !ytAd.value && !A().extAd && vol > 0) {
+      const silent = player.isMuted?.() === true || player.getVolume?.() === 0
+      if (silent !== ytNeedsTap.value) checkSound()
+    }
+  }
+  if (!document.hidden && (!energySaver.value || !ytContent.value) && (Date.now() - loadedAt < 150000 || ytAd.value)) logDiag(x, 'A')
   stuck = x.st === 1 && !x.moved ? stuck + 1 : 0
-  const adNow = x.sig.length > 0 || stuck >= 4
+  // Juste après une avance dans le titre, seuls les signes sûrs (autre vidéo, barre de pub) comptent.
+  const seeking = confirmed && Date.now() - seekAt < 3000
+  const sig = seeking ? x.sig.filter((s) => s === 'id' || s === 'pdur' || s === 'dur') : x.sig
+  // Safari peut rester en mémoire tampon, même après la promotion
+  // d’un titre prêt. Une horloge immobile au démarrage ne prouve pas une pub.
+  const adNow = A().extAd || sig.length > 0 || (confirmed && ytContent.value && !seeking && stuck >= 4)
+  if (mobile && (!ytContent.value || x.st === 3) && !ytNeedsTap.value && !document.hidden &&
+      !adNow && !ytAd.value && Date.now() - lastMove > startLimit(x)) {
+    logEvent('démarrage bloqué, état ' + x.st)
+    handlers.error?.('timeout')
+    return
+  }
+  if (mobile && !ytContent.value && confirmed && !adNow && !ytAd.value && x.st === 2 &&
+      Date.now() - lastMove > 1500) ytNeedsTap.value = true
   if (adNow) {
     okTicks = 0
     adTicks++
@@ -248,7 +730,8 @@ function monitor() {
   } else if (x.st === 1 && x.moved) {
     adTicks = 0
     okTicks++
-    if (okTicks >= 2 && (!confirmed || ytAd.value)) confirmContent(x)
+    const adEnded = ytAd.value && A().extEndAt >= adSince
+    if ((okTicks >= 2 || adEnded) && (!confirmed || ytAd.value)) confirmContent(x)
   }
   if (ytAd.value && adSince) {
     // Pas de rechargement pendant une pub : YouTube en remet une série à chaque fois.
@@ -256,191 +739,298 @@ function monitor() {
     // après une pub passée par l'extension : YouTube retient alors le morceau environ la durée de
     // la pub (mesuré le 19/12/2026 : ~10 s de lecteur vide après une pub de 13 s), et relancer
     // à ce moment-là peut déclencher une nouvelle série de pubs.
-    const wait = Date.now() - extEndAt < 20000 ? 16000 : 5000
+    // Exception sur mobile : après une fin explicite, le bon morceau
+    // est parfois déjà chargé mais en pause. Le reprendre une seule fois
+    // sans recharger la vidéo ni rétablir le son avant confirmation.
+    const end = A().extEndAt
+    if (mobile && end >= adSince && !adNow && x.st === 2 && x.vid === expected &&
+        x.d > 0 && !ytNeedsTap.value && Date.now() - end >= 700 && lastNudge < end) {
+      lastNudge = Date.now()
+      logEvent('reprise après coupure')
+      try { player.playVideo() } catch {}
+    }
+    const wait = Date.now() - (end || 0) < HOLD_MAX ? 32000 : 5000
     if (!userPaused && Date.now() - lastMove > wait && Date.now() - lastNudge > wait) {
       lastNudge = Date.now()
       try { player.playVideo() } catch {}
     }
-    if (!extActive && x.adLen > LONG_AD && (x.raw ?? x.t) < x.adLen - 4 && Date.now() - rerollAt > 4000) {
+    if (mobile && privateHost && !A().extOrigin && x.adLen > 10 && (x.raw ?? x.t) < x.adLen - 6 && Date.now() - adSince > (scriptless ? 400 : 2000) && !document.hidden) {
+      scriptless = true
+      if (reopened.id !== expected) reopened = { id: expected, n: 0 }
+      if (reopened.n < 3) {
+        reopened.n++
+        logEvent('pub de ' + Math.round(x.adLen) + ' s : lecteur neuf pour ' + expected)
+        resetPlayer(A())
+        ytLoad(expected, startAt, expectedDur, { track: mediaTrack })
+        return
+      }
+    }
+    if (!mobile && !A().extOrigin && x.adLen > LONG_AD && (x.raw ?? x.t) < x.adLen - 4 && Date.now() - rerollAt > 4000) {
       if (rerolls < MAX_REROLLS) {
         rerolls++
         rerollAt = Date.now()
         try { player.mute(); player.loadVideoById({ videoId: expected, startSeconds: startAt }) } catch {}
-      } else if (!ytSkip.value && (x.raw ?? x.t) > 3) ytSkip.value = true
+      }
     }
     // Garde-fou : jamais muet indéfiniment si plus rien ne ressemble à une pub.
     const strong = x.sig.some((s) => s === 'id' || s === 'dur' || s === 'pdur')
-    if (!strong && Date.now() - adSince > 180000) confirmContent(x)
+    if (!A().extAd && !strong && Date.now() - adSince > 180000) confirmContent(x)
   }
 }
 
 // En développement seulement : window.__boumAd(true/false) simule une pub pour tester le masquage.
 if (import.meta.env.DEV) window.__boumAd = setAd
-if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => cur }
+if (import.meta.env.DEV) window.__boumYt = { slots, cur: () => cur, st: () => ({ loadId, expected, confirmed, userPaused, vol }) }
+
+// ---------- Préparation du titre suivant ----------
+// Le relais charge la vidéo sans le son, laisse passer sa pub (le passe-pubs l'avance s'il est là),
+// puis s'arrête au début du morceau : « prêt ». Au changement de titre, il prend la main en fondu.
+const WARM_MAX = 75000
+// Préparation interrompue par une pub ou par un chargement trop lent : la vidéo n'est pas en cause,
+// donc la musique en cours ne doit pas être coupée. Une vidéo illisible (erreur du lecteur) n'en fait pas partie.
+export function warmAdFailed(id) {
+  const w = warmOf(id)?.warm
+  return w?.state === 'failed' && (w.hadAd || !!w.slow)
+}
+// Sans pub aussi, YouTube met parfois 6 à 9 s à envoyer le son (mesuré dans Brave le 23/12/2026).
+// À 4,5 s, le titre était jugé en panne : la musique se coupait et tout repartait de zéro.
+// Et jusqu'à 18,7 s pour « Get Lucky » : relancer à 12 s remettait l'attente à zéro, puis Boum abandonnait.
+// La musique en cours continue pendant ce temps, donc patienter ne coûte rien.
+const STALL_MAX = 25000
+
+// Une fois la pub coupée par le script, YouTube retient le morceau pendant la durée minimale de la
+// pub : 4 à 5 s en général, 16 s mesurées avec deux pubs, sans doute 30 s au pire. Le lecteur est
+// immobile mais pas bloqué : le recharger ferait repartir une série de pubs.
+const HOLD_MAX = 35000
+const held = (sl) => !!sl?.warm && !sl.extAd && sl.extEndAt >= sl.warm.since && Date.now() - sl.extEndAt < HOLD_MAX
+
+function warmStalled(id) {
+  const sl = warmOf(id)
+  const w = sl?.warm
+  return !!w && w.state === 'loading' && !held(sl) && Date.now() - w.lastMove > (w.hadAd ? 5000 : 1600)
+}
+
+export function canPromote(id) {
+  const w = warmOf(id)?.warm
+  return !!w?.started && !w.direct && w.state !== 'failed' && !warmStalled(id)
+}
+
+function failWarm(sl, w) {
+  if (sl.warm !== w || sl === A()) return
+  clearTimeout(w.timer)
+  w.state = 'failed'
+  w.failedAt = Date.now()
+  setWarmSig()
+  try { sl.player?.stopVideo?.() } catch {}
+}
+
+function finishWarm(sl, w, direct = false) {
+  if (sl.warm !== w || w.state !== 'loading' || sl === A()) return
+  clearTimeout(w.timer)
+  try {
+    sl.player.pauseVideo()
+    if (!direct) sl.player.seekTo(w.start, true)
+  } catch { if (!direct) { failWarm(sl, w); return } }
+  w.state = 'ready'
+  w.direct = direct
+  lastWarmMs.value = Date.now() - w.since
+  setWarmSig()
+  logEvent('prêt ' + w.id + ' en ' + lastWarmMs.value + ' ms' + (w.hadAd ? ' (pub passée)' : ''))
+}
+
+export function releaseWarm(all = false) {
+  for (const sl of relays()) {
+    if (all && sl.previous) {
+      sl.previous = null
+      try { sl.player?.stopVideo() } catch {}
+    }
+    if (all || sl.warm?.state === 'loading') stopWarm(sl)
+    // stopVideo laisse vivre le document et les minuteries du relais.
+    if (all && energySaver.value && sl.readyP && sl.player !== fading?.oldP) resetPlayer(sl)
+  }
+}
+
+// Attendre la lecture audio effective pour conserver le lecteur de secours
+// si le téléphone refuse la piste. Ne jamais fermer une vidéo en cours.
+export function releaseIdleVideo() {
+  if (energySaver.value && !expected && !ytVisible.value && A().readyP) resetPlayer(A())
+}
+
+export function warmState(id) {
+  return warmOf(id)?.warm?.state || null
+}
+// Pendant un choix explicite, suspendre uniquement les autres préparations.
+// Conserver le lecteur, la position et les titres déjà prêts.
+export function prioritizeVideo(id) {
+  for (const sl of relays()) {
+    const w = sl.warm
+    if (!w || w.state !== 'loading') continue
+    if (id && w.id !== id) {
+      if (w.held) continue
+      w.held = Date.now()
+      clearTimeout(w.timer)
+      if (w.started) try { sl.player.pauseVideo() } catch {}
+    } else if (w.held) {
+      w.since += Date.now() - w.held
+      w.held = 0
+      w.lastMove = Date.now()
+      w.prev = null
+      w.ok = 0
+      if (w.started) {
+        try { sl.player.mute(); sl.player.playVideo() } catch { failWarm(sl, w); continue }
+        w.burst()
+      } else w.begin?.()
+    }
+  }
+}
+
+export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = false) {
+  if (!id || id === expected || (mobile && document.hidden) || (directAudio(id) && (!ytShowVideo() || backgroundAudio.value))) return
+  const has = warmOf(id)
+  if (!requested && has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < 30000) return
+  if (has && has.warm.state !== 'failed') {
+    // Survoler le suivant (ou une autre ligne de la même vidéo) le laisse
+    // prioritaire. Si la file change, réutiliser le titre déjà chargé.
+    if (role === 'next' && has.warm.role !== 'next') {
+      const other = relays().find(s => s !== has && s.warm?.role === 'next')
+      if (other) other.warm.role = 'hover'
+      has.warm.role = 'next'
+      setWarmSig()
+    }
+    return
+  }
+  const sl = has || relays().find(s => !s.warm && s.previous === id) || relayFor(role)
+  if (!sl) return
+  if (fading && sl.player === fading.oldP) finishFade()
+  const reuse = sl.previous === id && !sl.extAd
+  sl.previous = null
+  stopWarm(sl)
+  if (has && sl.frame) resetPlayer(sl)
+  const w = sl.warm = { id, start, dur, role, state: 'loading', ok: 0, prev: null, since: Date.now(), lastMove: Date.now(), hadAd: false }
+  logEvent('prépare ' + id + (role === 'hover' ? ' (survol)' : ''))
+  setWarmSig()
+  let p
+  try { p = await ensurePlayer(sl, id) } catch { failWarm(sl, w); return }
+  if (sl.warm !== w || sl === A() || w.state !== 'loading') return
+
+  // Les deux premières mesures confirment la progression du bon titre.
+  // Une fois la pub détectée, le script réveille directement ce contrôle.
+  const alive = () => !w.held && sl.warm === w && sl !== A() && w.state === 'loading'
+  const schedule = (ms) => {
+    clearTimeout(w.timer)
+    if (alive()) w.timer = setTimeout(read, ms)
+  }
+  const read = () => {
+    if (!alive()) return
+    const now = Date.now()
+    if (now - w.since > WARM_MAX || (!held(sl) && now - w.lastMove > STALL_MAX)) { w.slow = true; failWarm(sl, w); return }
+    let x
+    try { x = sample(p, id, dur, w.prev) } catch { schedule(400); return }
+    const changed = w.prev?.vid !== x.vid
+    w.prev = x
+    if (x.moved) w.lastMove = now
+    logDiag(x, w.role === 'hover' ? 'H' : 'R')
+    // Téléphone sans passe-pubs : même règle que pour le lecteur principal, une longue pub ouvre un lecteur neuf.
+    if (mobile && privateHost && !sl.extOrigin && !sl.extAd && x.adLen > 10 && (x.raw ?? x.t) < x.adLen - 6 && (w.reopen || 0) < 3) {
+      w.adAt ||= now
+      if (now - w.adAt > (scriptless ? 400 : 2000)) {
+        scriptless = true
+        logEvent('pub de ' + Math.round(x.adLen) + ' s : lecteur neuf pour ' + id)
+        clearTimeout(w.timer)
+        sl.warm = null
+        resetPlayer(sl)
+        ytWarm(id, start, dur, w.role, true)
+        if (sl.warm) sl.warm.reopen = (w.reopen || 0) + 1
+        return
+      }
+    }
+    if (x.sig.length || sl.extAd) { w.ok = 0; w.hadAd = true }
+    else if (x.st === 1 && x.vid === id && x.d && x.moved) {
+      // Après la fin signalée par le script, deux mesures du bon morceau
+      // suffisent. Sans signal, conserver la double vérification.
+      const ended = w.hadAd && sl.extEndAt >= w.since
+      if (++w.ok >= (ended ? 1 : 2)) { finishWarm(sl, w); return }
+    }
+    if ([2, 5, -1].includes(x.st) && now - (w.nudge || w.since) > 900) {
+      w.nudge = now
+      try { p.playVideo() } catch {}
+    }
+    // Après une coupure longue sans signal de fin, confirmer rapidement
+    // le retour du morceau sans accélérer les contrôles pendant la pub.
+    const verifying = !x.sig.length && x.st === 1 && x.vid === id && x.d && (x.moved || changed)
+    schedule(sl.extAd ? 600 : verifying || now - w.began < 300 ? 75 : now - w.began < 900 ? 115 : 360)
+  }
+  w.burst = () => { w.began = Date.now(); schedule(0) }
+  w.begin = () => {
+    if (!alive() || w.started) return
+    w.started = true
+    // Le chargement de l’iframe ne compte pas comme un blocage de la lecture.
+    w.lastMove = Date.now()
+    try {
+      // Un retour au morceau précédent ne nécessite pas une nouvelle
+      // vidéo si le lecteur contient toujours le bon titre en pause.
+      if (reuse && !sl.extAd && p.getPlayerState() === 2 && p.getVideoData?.()?.video_id === id) {
+        p.mute()
+        p.seekTo(start, true)
+        p.playVideo()
+      } else startMutedVideo(p, id, start)
+    } catch { failWarm(sl, w); return }
+    askForAudio(sl)
+    w.burst()
+  }
+  w.begin()
+}
+function stopWarm(sl) {
+  const w = sl.warm
+  if (!w) return
+  clearTimeout(w.timer)
+  sl.warm = null
+  sl.extAd = false
+  sl.extEndAt = 0
+  setWarmSig()
+  try { sl.player?.mute?.(); sl.player?.stopVideo?.() } catch {}
+}
+// Fondu enchaîné : l'ancien baisse pendant que le nouveau monte.
+let fading = null
+// Un saut rapide peut réutiliser l'ancien lecteur avant la fin du fondu.
+function finishFade() {
+  if (!fading) return
+  const { timer, oldP, newP } = fading
+  fading = null
+  clearInterval(timer)
+  try { oldP.mute(); oldP.pauseVideo(); oldP.setVolume(vol) } catch {}
+  try { newP.setVolume(vol) } catch {}
+}
+const FADE_MS = 150
+function crossfade(oldP, newP, ms = FADE_MS) {
+  const steps = 6
+  let i = 0
+  try { newP.setVolume(0); newP.unMute(); newP.playVideo() } catch {}
+  const timer = setInterval(() => {
+    i++
+    const k = i / steps
+    try { oldP?.setVolume(Math.round(vol * (1 - k))) } catch {}
+    try { newP.setVolume(Math.round(vol * k)) } catch {}
+    if (i >= steps) finishFade()
+  }, ms / steps)
+  fading = { timer, oldP, newP }
+}
 
 let loadedAt = 0
 function ensureMonitor() {
-  if (!monitorTimer) monitorTimer = setInterval(monitor, 400)
+  if (!monitorTimer) monitorTimer = setInterval(monitor, energySaver.value && ytContent.value ? (document.hidden ? 1500 : 1000) : 400)
 }
 function startMonitor() {
   stuck = okTicks = adTicks = 0
   prevA = null
-  lastMove = 0
-  loadedAt = Date.now()
+  lastMove = loadedAt = Date.now()
   ensureMonitor()
 }
 
-// ---------- Relais : préparer les titres suivants ----------
-// Chaque relais charge sa vidéo sans le son. Dès qu'on est sûr que le vrai morceau joue
-// (pub finie ou absente), on le met en pause au début du morceau : il attend la bascule.
-function syncWarming() {
-  const m = {}
-  let warming = false
-  for (const s of relays()) {
-    if (!s.warm) continue
-    m[s.warm.id] = s.warm.state
-    if (s.warm.state === 'loading' || s.warm.state === 'ad') warming = true
-  }
-  ytWarming.value = warming
-  const prev = ytReady.value
-  const ks = Object.keys(m)
-  if (ks.length !== Object.keys(prev).length || ks.some((k) => prev[k] !== m[k])) ytReady.value = m
-}
-
-function warmTick() {
-  for (const sl of relays()) warmOne(sl)
-  syncWarming()
-}
-
-function warmOne(sl) {
-  const w = sl.warm
-  if (!w || !sl.player || w.state === 'ready' || w.state === 'failed') return
-  let x
-  try { x = sample(sl.player, w.id, w.dur, w.prev) } catch { return }
-  w.prev = x
-  logDiag(x, 'R' + sl.i)
-  if (x.moved) w.moved = Date.now()
-  if (x.sig.length) {
-    w.state = 'ad'
-    w.hadAd = true
-    w.ok = 0
-    // Pub de plus d'une minute : là, on l'avance quand même.
-    if (watchAds() && !w.forced && x.adLen > 60) { w.forced = true; extCfg(sl, { jump: true, far: 20 }) }
-    if (!extActive && x.adLen > LONG_AD && (x.raw ?? x.t) > 0.5 && (w.rerolls || 0) < MAX_REROLLS && Date.now() - (w.rerollAt || 0) > 4000) {
-      w.rerolls = (w.rerolls || 0) + 1
-      w.rerollAt = Date.now()
-      try { sl.player.mute(); sl.player.loadVideoById({ videoId: w.id, startSeconds: 0 }) } catch {}
-    }
-  }
-  else if (x.st === 1 && x.moved) {
-    w.ok = (w.ok || 0) + 1
-    if (w.ok >= 2) { // morceau confirmé (2 relevés de suite) : prêt
-      try { sl.player.pauseVideo(); sl.player.seekTo(w.start || 0, true) } catch {}
-      w.state = 'ready'
-      noteAd(!!w.hadAd)
-      releaseHeld()
-      extCfg(sl, { jump: true, far: 20 }) // s'il devient le titre en cours, ses pubs seront passées
-    }
-  } else if ((x.st === -1 || x.st === 5 || x.st === 2) && !w.kicked && !w.hadAd && Date.now() - w.since > 5000) {
-    // Lecture automatique pas encore partie (et pas de pub en vue) : on la relance une fois.
-    w.kicked = true
-    try { sl.player.mute(); sl.player.playVideo() } catch {}
-  }
-  // Après une pub, YouTube peut retenir le morceau une dizaine de secondes : on patiente plus
-  // longtemps avant de relancer (relancer trop tôt peut redonner une série de pubs).
-  const nudgeAfter = extActive ? 16000 : 6000
-  if (w.state === 'ad' && Date.now() - (w.moved || w.since) > nudgeAfter && Date.now() - (w.nudged || 0) > nudgeAfter) {
-    w.nudged = Date.now()
-    try { sl.player.mute(); sl.player.playVideo() } catch {}
-  }
-  if (w.state !== 'ready' && Date.now() - w.since > 150000) {
-    w.state = 'failed'
-    try { sl.player.stopVideo() } catch {}
-  }
-}
-
-// ---------- Pubs regardées en entier en coulisses ----------
-// Idée testée à ta demande : une pub regardée jusqu'au bout rendrait les suivantes plus rares.
-// Personne n'attend un titre préparé en coulisses : on laisse donc sa pub jouer en entier (sans
-// le son) au lieu de la faire avancer par l'extension. Seules les pubs très longues (plus d'une
-// minute) sont encore avancées. Le titre qu'on attend, lui, voit toujours sa pub passée tout de suite.
-// Essai abandonné à ta demande : toutes les pubs sont passées tout de suite, même en coulisses.
-const watchAds = () => false
-function extCfg(sl, cfg) {
-  try { sl.player?.getIframe?.()?.contentWindow?.postMessage({ source: 'boum', type: 'cfg', cfg }, '*') } catch {}
-}
-
-// Statistiques : sur les derniers titres préparés, combien ont eu une pub (Réglages).
-export const adStats = signal(readAdStats())
-function readAdStats() { try { return JSON.parse(localStorage.getItem('boum-adstats') || '[]') } catch { return [] } }
-function noteAd(had) {
-  const list = [...readAdStats(), { t: Date.now(), a: had ? 1 : 0, w: watchAds() ? 1 : 0 }].slice(-60)
-  try { localStorage.setItem('boum-adstats', JSON.stringify(list)) } catch {}
-  adStats.value = list
-}
-
-async function warmSlot(sl, x) {
-  sl.warm = { id: x.id, dur: x.dur || 0, start: x.start || 0, state: 'loading', since: Date.now() }
-  syncWarming()
-  const p = await ensurePlayer(sl)
-  if (sl === A() || sl.warm?.id !== x.id) return
-  // Titre urgent (le suivant, celui qu'on reprend ou qu'on attend) : pub passée tout de suite.
-  extCfg(sl, watchAds() && !x.fast ? { jump: false, far: 0 } : { jump: true, far: 20 })
-  try { p.mute(); p.loadVideoById({ videoId: x.id, startSeconds: x.start || 0 }) } catch { sl.warm.state = 'failed' }
-  ensureMonitor()
-  syncWarming()
-}
-
-// Les titres à avoir prêts, du plus urgent au moins urgent : [{ id, dur, start }].
-// Ceux déjà préparés (ou en cours) restent, les autres relais sont libérés puis réutilisés.
-// Le titre que tu lances passe avant tout : tant qu'il charge ou que sa pub passe, aucune
-// autre préparation ne démarre (elles se partageraient le réseau et le processeur avec lui).
-// Celles déjà en cours continuent ; les autres partent dès que ton titre joue.
-let lastWant = []
-let held = false
-let heldSince = 0
-function releaseHeld() {
-  if (!held) return
-  held = false
-  setTimeout(() => ytWant(lastWant), 400)
-}
-export function ytWant(list) {
-  lastWant = list
-  const want = []
-  for (const x of list) if (x?.id && !want.some((y) => y.id === x.id)) want.push(x)
-  want.splice(SLOTS - 1)
-  const ids = new Set(want.map((x) => x.id))
-  const now = Date.now()
-  const free = []
-  for (const s of relays()) {
-    if (s.busyUntil > now) continue // il finit un fondu : on y touchera après
-    if (s.warm && ids.has(s.warm.id)) continue
-    if (s.warm) { s.warm = null; try { s.player?.mute?.(); s.player?.stopVideo?.() } catch {} }
-    free.push(s)
-  }
-  const nowItem = want.find((x) => x.now)
-  const nowReady = nowItem && relays().some((s) => s.warm?.id === nowItem.id && s.warm.state === 'ready')
-  held = !!(expected && (!confirmed || ytAd.value)) || !!(nowItem && !nowReady)
-  if (!held) heldSince = 0
-  else if (!heldSince) { heldSince = now; setTimeout(releaseHeld, 25500) }
-  else if (now - heldSince > 25000) held = false // garde-fou : on n'attend jamais plus de 25 s
-  for (const x of want) {
-    if (relays().some((s) => s.warm?.id === x.id)) continue
-    if (held && !x.now) continue
-    const s = free.shift()
-    if (!s) break
-    warmSlot(s, x)
-  }
-  syncWarming()
-}
-
-// ---------- Commandes ----------
-// Rien ne bouge au bout de quelques secondes (ni morceau ni pub) : sur ordinateur on relance,
-// sur iPhone (ou si ça ne suffit pas) on montre la vidéo à toucher. Jamais pendant une pub.
 function checkTap(p, videoId, delay = 3000, retried = false) {
   setTimeout(() => {
     try {
-      if (expected !== videoId || p !== P() || confirmed || ytAd.value) return
+      if (expected !== videoId || p !== P() || userPaused || confirmed || ytAd.value) return
       if (Date.now() - lastMove < 1500) return // ça avance : une pub ou le morceau, pas un blocage
       const st = p.getPlayerState()
       if (st === 3) { if (!retried) checkTap(p, videoId, 3000, true); return } // ça charge encore
@@ -450,105 +1040,152 @@ function checkTap(p, videoId, delay = 3000, retried = false) {
   }, delay)
 }
 
-// Fondu enchaîné : le titre qu'on quitte baisse pendant que le nouveau monte.
-let fadeTm = null
-function crossfade(oldP, newP, ms = 1000) {
-  clearInterval(fadeTm)
-  const steps = 10
-  const from = ducked ? Math.round(vol * DUCK) : vol
-  let i = 0
-  try { newP.setVolume(0); newP.unMute(); newP.playVideo() } catch {}
-  fadeTm = setInterval(() => {
-    i++
-    const k = i / steps
-    try { oldP?.setVolume(Math.round(from * (1 - k))) } catch {}
-    try { newP.setVolume(Math.round(vol * k)) } catch {}
-    if (i >= steps) {
-      clearInterval(fadeTm)
-      // Il reste prêt (pub déjà passée) pour « Précédent » : en pause, au début, sans le son.
-      try { oldP?.mute(); oldP?.pauseVideo(); oldP?.seekTo(0, true); oldP?.setVolume(vol) } catch {}
-    }
-  }, ms / steps)
-}
-
-// Pendant qu'on attend que le titre demandé soit prêt, celui en cours continue, moins fort.
-const DUCK = 0.4
-let ducked = false
-export function ytDuck(on) {
-  if (ducked === on) return
-  ducked = on
-  if (!ytAd.value && confirmed) try { P()?.setVolume?.(on ? Math.round(vol * DUCK) : vol) } catch {}
-}
-
+let loadId = 0
 export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
-  const relay = relays().find((s) => s.warm && s.warm.id === videoId && s.warm.state !== 'failed' && s.player)
-  const w = relay?.warm
-  if (w) {
-    // Bascule sur le relais : sa pub est déjà passée (ou presque).
+  finishFade()
+  const rl = warmOf(videoId) || relayFor('next')
+  if (rl.warm?.id === videoId && !canPromote(videoId)) stopWarm(rl)
+  ytContent.value = false
+  ytManual.value = false
+  ytUnlock.value = false
+  ytRetryTap.value = false
+  if (rl.warm?.id === videoId && rl.warm.state === 'ready' && rl.player) {
+    // Le relais est prêt (pub passée) : il prend la main tout de suite, en fondu.
+    logEvent('bascule ' + videoId)
+    ++loadId
     const old = A()
-    const fade = opts.fade && w.state === 'ready' && confirmed && !ytAd.value && old.player
-    // Le titre qu'on quitte jouait déjà (pub passée) : on le garde prêt pour « Précédent ».
-    const keepOld = prep.back > 0 && confirmed && !ytAd.value && expected && old.player
-      ? { id: expected, dur: expectedDur, start: 0, state: 'ready', since: Date.now() } : null
-    cur = relay.i
-    relay.warm = null
-    syncWarming()
+    const oldP = old.player
+    old.previous = confirmed && !ytAd.value && !old.extAd ? expected : null
+    const fade = !mobile && !!opts.fade && old.previous && !userPaused
+    clearTimeout(rl.warm.timer)
+    const w = rl.warm
+    rl.warm = null
+    clearProbe()
+    cur = rl.i
     markFrames()
-    if (fade) {
-      old.busyUntil = Date.now() + 1300
-      crossfade(old.player, relay.player)
-    } else if (keepOld) try { old.player.mute(); old.player.pauseVideo(); old.player.seekTo(0, true) } catch {}
-    else try { old.player?.mute?.(); old.player?.stopVideo?.() } catch {}
-    old.warm = keepOld
-    ducked = false
-    extCfg(relay, { jump: true, far: 20 }) // le titre qu'on attend : pubs passées tout de suite
+    checkExtension()
+    setWarmSig()
+    mediaTrack = opts.track
     expected = videoId
     expectedDur = trackDuration || 0
-    startAt = start
+    startAt = w.start || 0
     userPaused = false
     rerolls = 0
-    ytSkip.value = false
+    ytAd.value = false
+    adSince = 0
     ytNeedsTap.value = false
-    if (ytAd.value) { ytAd.value = false; adSince = 0 }
+    ytManual.value = false
     ytVisible.value = true
+    confirmed = true
+    sendSession(old)
+    sendSession(A())
     startMonitor()
-    const p = relay.player
-    if (w.state === 'ready') {
-      // Morceau déjà vérifié par le relais : il démarre tout de suite, avec le son.
-      confirmed = true
-      try { if (Math.abs(start - (w.start || 0)) > 0.5) p.seekTo(start, true) } catch {}
-      if (!fade) try { p.unMute(); p.setVolume(vol); p.playVideo() } catch {}
-    } else {
-      // Pas encore vérifié (pub peut-être en cours) : muet, l'extrait couvre jusqu'à confirmation.
-      confirmed = false
-      setAd(true)
-      try { p.playVideo() } catch {}
+    const p = A().player
+    try { if (Math.abs(start - startAt) > 0.5) p.seekTo(start, true) } catch {}
+    if (fade && oldP) crossfade(oldP, p)
+    else {
+      try { oldP?.mute(); old.previous ? oldP?.pauseVideo() : oldP?.stopVideo() } catch {}
+      try { p.setVolume(vol); p.unMute(); p.playVideo() } catch {}
     }
-    checkTap(p, videoId)
+    // Pendant le fondu le volume part de 0 : on vérifie le son une fois le fondu fini.
+    const request = loadId
+    setTimeout(() => { if (request === loadId) checkSound() }, fade ? FADE_MS + 40 : 0)
     return
   }
-  const p = await ensurePlayer(A())
-  extCfg(A(), { jump: true, far: 20 })
+  if (rl.warm?.id === videoId && rl.warm.state === 'loading' && rl.player) {
+    // Le relais est encore dans la pub de ce titre : on le reprend tel quel, sans recommencer la pub.
+    logEvent('reprise ' + videoId + ' (pas encore prêt)')
+    ++loadId
+    const old = A()
+    const oldP = old.player
+    const w = rl.warm
+    clearTimeout(w.timer)
+    rl.warm = null
+    clearProbe()
+    cur = rl.i
+    markFrames()
+    checkExtension()
+    setWarmSig()
+    try { oldP?.mute(); oldP?.stopVideo() } catch {}
+    mediaTrack = opts.track
+    expected = videoId
+    expectedDur = trackDuration || 0
+    startAt = w.start || 0
+    confirmed = false
+    userPaused = false
+    rerolls = 0
+    ytContent.value = false
+    ytManual.value = false
+    ytNeedsTap.value = false
+    ytVisible.value = true
+    adSince = 0
+    ytAd.value = false
+    if (A().extAd) setAd(true)
+    sendSession(old)
+    sendSession(A())
+    askForAudio(A())
+    startMonitor()
+    try { A().player.mute(); A().player.playVideo() } catch {}
+    checkTap(A().player, videoId)
+    return
+  }
+  logEvent('charge ' + videoId + (rl.warm ? ' (relais : ' + rl.warm.id + ' ' + rl.warm.state + ')' : ' (rien de préparé)'))
+  const request = ++loadId
+  mediaTrack = opts.track
+  ytContent.value = false
+  ytManual.value = false
+  let p
+  try { p = await ensurePlayer(A(), videoId) } catch (e) {
+    if (request === loadId) handlers.error?.(Number(e.message) || (e.message === 'api' ? 'api' : 'timeout'))
+    return
+  }
+  if (request !== loadId) return
   expected = videoId
+  if (mobile) checkExtension()
+  sendSession(A())
   expectedDur = trackDuration || 0
   startAt = start
   confirmed = false
-  ducked = false
   userPaused = false
   rerolls = 0
-  ytSkip.value = false
-  if (ytAd.value) setAd(false)
+  ytAd.value = false
+  adSince = 0
+  ytNeedsTap.value = false
   ytVisible.value = true
   // Muet au départ : si une pub passe avant qu'on la repère, on ne l'entend pas.
-  try { p.mute() } catch {}
-  p.loadVideoById({ videoId, startSeconds: start })
   startMonitor()
+  try { startMutedVideo(p, videoId, start) }
+  catch { if (request === loadId) handlers.error?.(5); return }
+  askForAudio(A())
   checkTap(p, videoId)
 }
 
-export const ytPlay = () => { userPaused = false; P()?.playVideo?.() }
-export const ytPause = () => { userPaused = true; P()?.pauseVideo?.() }
-export const ytSeek = (s) => P()?.seekTo?.(s, true)
+// Après suspension, Safari peut rendre la page sans le cadre du lecteur.
+// Ne jamais relancer un titre mis volontairement en pause.
+export function recoverPlayer(manual = false) {
+  if (!expected || document.hidden || (!manual && userPaused)) return false
+  let lost = false
+  try { lost = P()?.getIframe?.()?.isConnected === false } catch { lost = true }
+  if (lost) {
+    handlers.error?.('timeout')
+    return true
+  }
+  if (!manual && !ytAd.value) {
+    lastMove = Date.now()
+    stuck = 0
+    ensureMonitor()
+  }
+  return false
+}
+export function ytPlay() {
+  if (recoverPlayer(true)) return
+  if (!ytAd.value) enableSound()
+  else { userPaused = false; ensureMonitor(); P()?.playVideo?.() }
+}
+export const ytPause = () => { finishFade(); userPaused = true; ytNeedsTap.value = false; P()?.pauseVideo?.() }
+// Avancer dans le titre : YouTube recharge un instant. Ce n'est pas une pub : on ne coupe pas le son.
+let seekAt = 0
+export const ytSeek = (s) => { seekAt = Date.now(); prevA = null; stuck = 0; adTicks = 0; P()?.seekTo?.(s, true) }
 // Tant que le morceau n'est pas confirmé (ou pendant une pub), la position reste au départ.
 export const ytTime = () => (ytAd.value || !confirmed ? startAt : P()?.getCurrentTime?.() || 0)
 // Pendant une pub, YouTube donne quand même la durée du morceau (sauf pubs courtes repérées par 'dur').
@@ -559,25 +1196,29 @@ export function ytDuration() {
 }
 export function ytVolume(v) {
   vol = Math.round(v * 100)
-  if (!ytAd.value && confirmed) P()?.setVolume?.(ducked ? Math.round(vol * DUCK) : vol)
+  if (!ytAd.value && confirmed) P()?.setVolume?.(vol)
 }
-// all : arrête aussi les relais (plus rien à jouer).
-export function ytStop(all = false) {
+export function ytStop(rebuild = false) {
+  clearPip()
+  finishFade()
+  ++loadId
+  clearTimeout(soundTimer)
+  clearInterval(monitorTimer)
+  monitorTimer = null
   expected = null
   confirmed = false
-  releaseHeld()
-  try { P()?.stopVideo?.() } catch {}
-  if (all) {
-    for (const r of relays()) {
-      r.warm = null
-      try { r.player?.stopVideo?.() } catch {}
-    }
-    syncWarming()
-  }
-  if (ytAd.value) setAd(false)
+  mediaTrack = null
+  userPaused = true
   ytVisible.value = false
+  ytContent.value = false
+  ytManual.value = false
   ytNeedsTap.value = false
-  if (!ytWarming.value && !relays().some((r) => r.warm)) { clearInterval(monitorTimer); monitorTimer = null }
+  ytAd.value = false
+  A().extAd = false
+  A().extEndAt = 0
+  sendSession(A())
+  try { P()?.mute?.(); P()?.stopVideo?.() } catch {}
+  if (rebuild && A().frame) resetPlayer(A())
 }
 
 // ---------- Placement ----------
@@ -590,36 +1231,67 @@ function follow() {
     if (!host) return
     const el = ytSlot.value
     const live = ytVisible.value
-    const on = live || ytWarming.value
-    const show = live && !ytAd.value && (ytNeedsTap.value || ytShowVideo())
-    const docked = show && el && el.isConnected
-    const skip = live && ytAd.value && ytSkip.value
-    const card = skip || (show && !docked && ytNeedsTap.value)
-    host.classList.toggle('on', on)
+    const show = live && !pipPrompt.value && !ytAd.value && (ytManual.value || (ytContent.value && ytShowVideo()))
+    const docked = show && el?.isConnected
+    const unlock = live && ((ytNeedsTap.value && ytUnlock.value) || pipPrompt.value) && !ytAd.value && !ytManual.value
+    const card = show && !docked && ytManual.value
+    host.classList.toggle('unlock', unlock)
+    const needed = live || warmSig.value.some(w => w.state === 'loading')
+    host.classList.toggle('on', needed)
     host.classList.toggle('docked', !!docked)
     host.classList.toggle('tap', !!card)
-    host.classList.toggle('ghost', on && !docked && !card)
-    const cap = host.querySelector('.yt-cap')
-    const txt = skip ? 'Pub longue : clique sur « Ignorer »' : 'Touche pour lancer la lecture intégrale'
-    if (cap && cap.textContent !== txt) cap.textContent = txt
+    host.classList.toggle('ghost', needed && !docked && !card && !unlock)
     if (docked) {
       const r = el.getBoundingClientRect()
       Object.assign(host.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' })
     } else host.style.left = host.style.top = host.style.width = host.style.height = ''
-    if (on) raf = requestAnimationFrame(tick)
+    // Seule la vidéo calée sur la pochette suit les animations de l'interface.
+    if (docked && !document.hidden) raf = requestAnimationFrame(tick)
   }
   tick()
 }
+warmSig.subscribe(() => host && follow())
 ytSlot.subscribe(() => host && follow())
-ytNeedsTap.subscribe(() => host && follow())
+ytUnlock.subscribe(() => host && follow())
+pipPrompt.subscribe(() => host && follow())
+ytNeedsTap.subscribe((v) => {
+  if (!v) { ytUnlock.value = false; ytRetryTap.value = false }
+  if (host) { follow(); sendSession(A()) }
+})
 ytAd.subscribe(() => host && follow())
-ytSkip.subscribe(() => host && follow())
-settings.subscribe(() => host && follow())
+settings.subscribe(() => { if (host) { follow(); sendSession(A()) } })
 ytVisible.subscribe((v) => { if (v) ensureHost(); if (host) follow() })
-ytWarming.subscribe((v) => { if (v) ensureHost(); if (host) follow() })
+function refreshMonitor() {
+  if (!monitorTimer) return
+  clearInterval(monitorTimer)
+  monitorTimer = null
+  ensureMonitor()
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && mobile) {
+    readSoundChoice()
+    if (expected && confirmed && canRestoreSound() && (!ytContent.value || P()?.isMuted?.())) checkSound()
+  }
+  if (host && ytSlot.value) follow()
+  if (energySaver.value && ytContent.value) refreshMonitor()
+})
+energySaver.subscribe(() => {
+  refreshMonitor()
+  if (host) { follow(); sendSession(A()) }
+})
+for (const setting of [boost, boostDb, profile, backgroundAudio, ytMix]) {
+  setting.subscribe(() => { if (host) sendGain(A()) })
+}
+ytContent.subscribe(ready => {
+  if (ready && mobile) sendSession(A())
+  else if (host) sendGain(A())
+  if (energySaver.value) refreshMonitor()
+  if (host) follow()
+})
+ytManual.subscribe(() => host && follow())
 
 // ---- Recherche du clip correspondant à un titre ----
-// Version de la façon de choisir : un titre choisi par une version plus ancienne est revérifié une fois.
+// Version de la façon de choisir un résultat de recherche.
 const MATCH_V = 2
 // Ce qui trahit une autre version que l'originale : live, reprise, remix, accéléré… et les fausses
 // « exclus » ou versions IA que des fans publient au nom de l'artiste.
@@ -645,6 +1317,7 @@ queueMicrotask(() => {
   // Ancien compteur commun (avant le 19/12 au soir) : il concernait la clé de la famille. On le lui
   // rattache dès qu'on la connaît, puis on l'efface.
   family.subscribe((f) => {
+    refresh()
     const old = localStorage.getItem('boum-quota')
     if (!old || !f.ytKey) return
     try {
@@ -663,7 +1336,6 @@ function spend(path) {
   try { localStorage.setItem(quotaKey(), JSON.stringify(q)) } catch {}
   ytQuota.value = q
 }
-// Recherches encore « raisonnables » aujourd'hui pour préparer des titres à l'avance.
 // Heure locale de la remise à zéro du quota (minuit en Californie) : « 9 h » en France.
 export function resetHour() {
   const d = new Date()
@@ -683,35 +1355,49 @@ function markOut() {
   ytQuota.value = q
 }
 
-async function api(path, params) {
+async function api(path, params, timeout = 10000) {
   if (path === 'search' && searchesOut()) throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)')
-  spend(path)
+  const key = ytKey()
   const u = new URL('https://www.googleapis.com/youtube/v3/' + path)
-  Object.entries({ ...params, key: ytKey() }).forEach(([k, v]) => u.searchParams.set(k, v))
-  const r = await fetch(u)
-  if (r.ok) return r.json()
-  const err = await r.json().catch(() => ({}))
+  Object.entries({ ...params, key }).forEach(([k, v]) => u.searchParams.set(k, v))
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  let err
+  try {
+    const r = await fetch(u, { signal: controller.signal })
+    if (r.ok) {
+      if (key === ytKey()) spend(path)
+      return await r.json()
+    }
+    err = await r.json().catch(() => ({}))
+  } catch (e) {
+    if (controller.signal.aborted) throw new Error('YouTube ne répond pas à la recherche')
+    throw e
+  } finally { clearTimeout(timer) }
   const quota = err?.error?.errors?.[0]?.reason === 'quotaExceeded' || /quota exceeded/i.test(err?.error?.message || '')
-  if (quota) { markOut(); throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)') }
+  if (quota) { if (key === ytKey()) markOut(); throw new Error('Plus de recherches YouTube aujourd’hui (retour à 9 h)') }
   // Clé refusée : on dit pourquoi, pour pouvoir la réparer.
   const reason = err?.error?.errors?.[0]?.reason || ''
   const msg = err?.error?.message || ''
-  if (/referer|referrer/i.test(reason + msg)) throw new Error('Clé YouTube refusée : dans Google Cloud, la restriction « Sites Web » doit être https://mattisbonora.github.io/*')
+  if (/referer|referrer/i.test(reason + msg)) throw new Error('Clé YouTube refusée pour ' + location.origin + '/* dans Google Cloud')
   if (/accessNotConfigured|has not been used|disabled/i.test(reason + msg)) throw new Error('Clé YouTube refusée : active « YouTube Data API v3 » dans Google Cloud (Bibliothèque)')
   if (/keyInvalid|API key not valid/i.test(reason + msg)) throw new Error('Clé YouTube invalide : vérifie qu’elle est bien copiée en entier dans Réglages')
+  if (/ACCESS_DENIED/.test(JSON.stringify(err || {}))) throw new Error('Google n’a pas reçu la clé YouTube. Ce navigateur la bloque peut-être : essaie Boum dans Chrome ou Safari')
   throw new Error('Recherche YouTube impossible')
 }
 
 // Durée, contenu sous licence et pays bloqués de quelques vidéos (1 unité de quota).
-async function details(ids) {
-  const r = await api('videos', { part: 'snippet,contentDetails', id: ids.join(',') })
+async function details(ids, timeout) {
+  const params = { part: 'snippet,contentDetails,status', id: ids.join(',') }
+  if (mobile) params.fields = 'items(id,snippet(title,channelTitle),contentDetails(duration,licensedContent,regionRestriction),status(embeddable,privacyStatus))'
+  const r = await api('videos', params, timeout)
   const out = {}
   for (const v of r.items || []) {
     const rr = v.contentDetails?.regionRestriction
     out[v.id] = {
       id: v.id, title: v.snippet?.title || '', channel: v.snippet?.channelTitle || '',
       dur: isoSec(v.contentDetails?.duration), licensed: !!v.contentDetails?.licensedContent,
-      blocked: !!(rr && (rr.blocked?.includes('FR') || (rr.allowed && !rr.allowed.includes('FR'))))
+      blocked: v.status?.embeddable === false || v.status?.privacyStatus === 'private' || !!(rr && (rr.blocked?.includes('FR') || (rr.allowed && !rr.allowed.includes('FR'))))
     }
   }
   return out
@@ -746,13 +1432,31 @@ function rate(c, t, i = 0) {
 const usable = (c) => !c.fake && !c.blocked && c.titleOk
 
 // Les vidéos candidates pour un titre, de la meilleure à la moins bonne (recherche : 100 unités).
-export async function searchVideos(t) {
+export async function searchVideos(t, fast = false) {
   if (!ytKey()) throw new Error('Ajoute ta clé YouTube dans Réglages')
-  const q = `${String(t.artist || '').split(',')[0]} ${t.title}`
-  const r = await api('search', { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' })
+  const artist = String(t.artist || '').split(',')[0]
+  // YouTube répond parfois « aucun résultat » à « artiste titre » alors que la vidéo existe
+  // (vu le 23/12/2026). Une seule autre formulation, uniquement dans ce cas.
+  const list = await searchWith(t, `${artist} ${t.title}`, fast)
+  return list.length || searchesOut() ? list : searchWith(t, `${t.title} - ${artist} audio`, fast)
+}
+async function searchWith(t, q, fast) {
+  const params = { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' }
+  if (mobile) params.fields = 'items(id/videoId,snippet(title,channelTitle,liveBroadcastContent))'
+  const r = await api('search', params)
   const items = (r.items || []).filter((it) => it.id?.videoId)
+  if (!items.length) return []
+  // Une seule version studio au nom exact sur la chaîne Topic de
+  // l’artiste, déjà filtrée par pays et intégrable. En cas d’ambiguïté
+  // garder la comparaison des durées et des licences.
+  if (fast && mobile && !t.version && t.artist && t.title) {
+    const candidates = items.map((it, i) => rate({ id: it.id.videoId, title: unesc(it.snippet.title), channel: unesc(it.snippet.channelTitle) }, t, i))
+    const exact = candidates.filter((c, i) => usable(c) && items[i].snippet.liveBroadcastContent === 'none' &&
+      norm(c.channel) === norm(t.artist + ' - Topic') && norm(c.title) === norm(t.title))
+    if (exact.length === 1 && candidates[0] === exact[0]) return candidates
+  }
   let det = {}
-  try { det = await details(items.map((it) => it.id.videoId)) } catch {}
+  try { det = await details(items.map((it) => it.id.videoId), mobile ? 1500 : undefined) } catch {}
   return items
     .map((it, i) => rate(det[it.id.videoId] || { id: it.id.videoId, title: unesc(it.snippet.title), channel: unesc(it.snippet.channelTitle) }, t, i))
     .filter((c) => !c.blocked)
@@ -774,63 +1478,123 @@ export const pickedVideo = (t) => settings.value.ytPicks?.[t.id] || null
 export function knownVideo(t) {
   if (t.src === 'youtube') return t.yt || null
   if (pickedVideo(t)) return pickedVideo(t)
-  const fam = famVideos.value[t.id]
-  const own = tracks.value[t.id]?.yt
-  if (fam && (!own || own === '-') && !String(tracks.value[t.id]?.ytBad || '').split(',').includes(fam)) return fam // trouvée par la famille
   const s = tracks.value[t.id] || {}
-  const id = s.yt || t.yt
-  if (!id || id === '-') return fam && id !== '-' ? fam : null
-  if (s.ytPick || t.ytPick || (s.ytv || t.ytv || 0) >= MATCH_V) return id
-  // Vidéo d'une ancienne recherche : la famille a mieux, sinon on la garde quand on ne peut plus chercher.
-  if (fam) return fam
-  return quotaOutNow() ? id : null
+  const bad = new Set(String(s.ytBad || t.ytBad || '').split(','))
+  const valid = (id) => id && id !== '-' && !bad.has(id)
+  const own = valid(s.yt) ? s.yt : valid(t.yt) ? t.yt : null
+  if (s.ytPick && valid(s.yt)) return s.yt
+  if (t.ytPick && valid(t.yt)) return t.yt
+  const fam = famVideos.value[t.id]
+  const replacement = replacements.get(t.id)
+  if (replacement && replacement.old === (valid(fam) ? fam : own) && valid(replacement.id)) return replacement.id
+  if (valid(fam)) return fam
+  // Les anciens liens et ceux des playlists partagées sont utilisables
+  // même sans clé. Une entrée négative locale ne doit jamais les masquer.
+  return own
+}
+
+// Un refus d’intégration peut dépendre de l’appareil. Ne pas supprimer
+// un choix manuel ou un lien familial à cause d’une erreur de lecture.
+const replacements = new Map()
+const failedLookups = new Map()
+export async function replacementVideo(t, failedId) {
+  const saved = tracks.value[t.id] || t
+  if (t.src !== 'deezer' || pickedVideo(t) || saved.ytPick || t.ytPick) return null
+  const exclude = new Set([failedId, ...String(saved.ytBad || '').split(',')])
+  const choices = [saved.yt, t.yt, famVideos.value[t.id], ...String(saved.ytAlt || t.ytAlt || '').split(',')]
+  const cached = choices.find((v) => v && v !== '-' && !exclude.has(v))
+  if (cached) return cached
+  const key = missKey(t)
+  if (!ytKey() || searchesOut() || failedLookups.get(key) > Date.now()) return null
+  failedLookups.set(key, Date.now() + 30 * 60e3)
+  const list = await searchVideos(t)
+  return list.find((v) => usable(v) && !exclude.has(v.id))?.id || null
+}
+
+export function rememberReplacement(t, old, id) {
+  replacements.set(t.id, { old, id })
 }
 
 // Choix fait à la main (menu « Changer de version ») : on ne le remet plus jamais en cause.
 export function pickVideo(t, id) {
   remember(t, { yt: id, ytPick: 1, ytv: MATCH_V })
   setSetting('ytPicks', { ...(settings.value.ytPicks || {}), [t.id]: id })
+  shareVideo(t.id, { yt: id, ytAlt: '' })
 }
 
-export async function findVideo(t) {
-  if (t.src === 'youtube') return t.yt || null
-  if (pickedVideo(t)) return pickedVideo(t)
-  const saved = tracks.value[t.id] || {}
-  const cached = saved.yt || t.yt
-  if (cached === '-') return null // aucune bonne vidéo la dernière fois : l'extrait joue à la place
-  if (cached && (saved.ytPick || t.ytPick || (saved.ytv || t.ytv || 0) >= MATCH_V || !ytKey())) return cached
-  if (cached) {
-    // Choisi par l'ancienne méthode : on le revérifie une fois (1 unité) et on le garde s'il est bon.
-    try {
-      const c = (await details([cached]))[cached]
-      const r = c && rate(c, t)
-      if (r && usable(r) && (r.official || r.gap == null || r.gap <= 20)) { remember(t, { yt: cached, ytv: MATCH_V }); return cached }
-    } catch { return cached }
+// Les anciens « - » synchronisés n'ont pas de date et ne prouvent rien
+// sur la disponibilité actuelle. Limiter seulement les échecs récents.
+const misses = new Map()
+const missKey = (t) => quotaKey() + ':' + t.id
+export const recentMiss = (t) => (misses.get(missKey(t)) || 0) > Date.now()
+const searches = new Map()
+export function findVideo(t) {
+  if (pickedVideo(t)) return Promise.resolve(pickedVideo(t))
+  if (!searches.has(t.id)) {
+    searches.set(t.id, lookupVideo(t).finally(() => searches.delete(t.id)))
   }
-  // Déjà trouvée par quelqu'un de la famille : gratuit, aucune recherche dépensée.
-  const sh = await sharedFind(t)
-  if (sh) return sh
-  if (!ytKey()) return null
+  return searches.get(t.id)
+}
+
+async function lookupVideo(t) {
+  const known = knownVideo(t)
+  if (known || t.src === 'youtube') return known
+  const saved = tracks.value[t.id] || {}
+  // Vérifier le document commun même si le premier instantané n'est pas
+  // encore arrivé, si une recherche a échoué hier ou si le quota est épuisé.
+  // Sur téléphone, ne pas bloquer toute la lecture sur une reconnexion
+  // Firestore. Une réponse familiale tardive reste prioritaire.
+  const shared = sharedFind(t)
+  let timer
+  const canSearch = mobile && ytKey() && !searchesOut() && !recentMiss(t)
+  const sh = await (canSearch ? Promise.race([shared, new Promise(resolve => {
+    timer = setTimeout(() => resolve(null), 1500)
+  })]).finally(() => clearTimeout(timer)) : shared)
+  if (sh || knownVideo(t)) return sh || knownVideo(t)
+  if (!ytKey() || searchesOut() || recentMiss(t)) return null
   // On garde aussi les bonnes versions suivantes : « Mauvaise version » passe à la suivante sans
   // nouvelle recherche. Les versions signalées ne sont plus jamais reprises.
   const bad = new Set(String(saved.ytBad || t.ytBad || '').split(',').filter(Boolean))
-  const list = (await searchVideos(t)).filter((c) => usable(c) && !bad.has(c.id))
+  const list = (await searchVideos(t, true)).filter((c) => usable(c) && !bad.has(c.id))
+  const fresh = knownVideo(t)
+  if (fresh) return fresh
   const best = list[0]
   const alt = list.slice(1, 5).map((c) => c.id).join(',') || undefined
-  remember(t, { yt: best ? best.id : '-', ytv: MATCH_V, ytAlt: alt })
-  if (best) shareVideo(t.id, { yt: best.id, ytAlt: alt || '' })
-  return best ? best.id : null
+  if (!best) {
+    misses.set(missKey(t), Date.now() + 30 * 60e3)
+    return null
+  }
+  remember(t, { yt: best.id, ytv: MATCH_V, ytAlt: alt })
+  shareVideo(t.id, { yt: best.id, ytAlt: alt || '' })
+  return best.id
 }
 
 // La vidéo trouvée par un autre membre de la famille (sans rien dépenser), ou null.
 export async function sharedFind(t) {
   if (t.src === 'youtube') return t.yt || null
   const sh = await sharedVideo(t.id)
+  const known = knownVideo(t)
+  if (known) return known
   if (!sh?.yt || sh.yt === '-') return null
   const bad = new Set(String((tracks.value[t.id] || t).ytBad || '').split(',').filter(Boolean))
   if (bad.has(sh.yt)) return null
   remember(t, { yt: sh.yt, ytv: MATCH_V, ytAlt: sh.ytAlt || undefined })
   return sh.yt
+}
+
+// « Mauvaise version » : la vidéo en cours est écartée pour ce titre, on passe à la suivante gardée
+// lors de la recherche. Rend son id, ou null s'il n'y en a plus (il faut alors choisir à la main).
+export function reportBadVersion(t) {
+  const s = tracks.value[t.id] || t
+  const cur = knownVideo(t)
+  const bad = new Set(String(s.ytBad || '').split(',').filter(Boolean))
+  if (cur && cur !== '-') bad.add(cur)
+  if (pickedVideo(t)) { const p = { ...(settings.value.ytPicks || {}) }; delete p[t.id]; setSetting('ytPicks', p) }
+  const alts = String(s.ytAlt || '').split(',').filter((x) => x && !bad.has(x))
+  const next = alts[0] || null
+  remember(t, { yt: next || undefined, ytv: next ? MATCH_V : undefined, ytPick: undefined, ytBad: [...bad].join(','), ytAlt: alts.slice(1).join(',') || undefined })
+  if (next) shareVideo(t.id, { yt: next, ytAlt: alts.slice(1).join(',') }) // la bonne version pour toute la famille
+  return next
 }
 
 // Annule le dernier « Mauvaise version » : la vidéo écartée redevient celle du titre (pour la famille aussi).
@@ -845,39 +1609,41 @@ export function undoBadVersion(t) {
   return back
 }
 
-// « Mauvaise version » : la vidéo en cours est écartée pour ce titre, on passe à la suivante gardée
-// lors de la recherche. Rend son id, ou null s'il n'y en a plus (il faut alors choisir à la main).
-export function reportBadVersion(t) {
-  const s = tracks.value[t.id] || t
-  const cur = pickedVideo(t) || s.yt || t.yt
-  const bad = new Set(String(s.ytBad || '').split(',').filter(Boolean))
-  if (cur && cur !== '-') bad.add(cur)
-  if (pickedVideo(t)) { const p = { ...(settings.value.ytPicks || {}) }; delete p[t.id]; setSetting('ytPicks', p) }
-  const alts = String(s.ytAlt || '').split(',').filter((x) => x && !bad.has(x))
-  const next = alts[0] || null
-  remember(t, { yt: next || undefined, ytv: next ? MATCH_V : undefined, ytPick: undefined, ytBad: [...bad].join(','), ytAlt: alts.slice(1).join(',') || undefined })
-  if (next) shareVideo(t.id, { yt: next, ytAlt: alts.slice(1).join(',') }) // la bonne version pour toute la famille
-  return next
+// Seule une recherche explicitement lancée est partagée. Le document
+// contient des résultats publics, sans auteur, clé API ni texte de saisie.
+async function familyQueryId(q) {
+  if (!globalThis.crypto?.subtle) return null
+  const term = q.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ')
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(term))
+  return 'query-' + Array.from(new Uint8Array(bytes), (v) => v.toString(16).padStart(2, '0')).join('')
 }
-
-// Recherche libre dans toutes les vidéos YouTube (onglet « + YouTube ») : 1 recherche du quota.
-export async function searchAll(q) {
-  if (!ytKey()) throw new Error('Ajoute ta clé YouTube dans Réglages')
+function videoTrack({ yt, title, artist, duration }) {
+  return {
+    id: 'yt:' + yt, src: 'youtube', yt, title, artist,
+    artwork: `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`,
+    duration: Number.isFinite(duration) ? duration : 0,
+    link: `https://www.youtube.com/watch?v=${yt}`
+  }
+}
+export async function searchAll(q, { read = sharedVideo, publish = shareVideo } = {}) {
+  const key = await familyQueryId(q)
+  const shared = key && await read(key)
+  if (Array.isArray(shared?.results) && Date.now() - shared.saved < 28 * 86400000) {
+    const list = shared.results.slice(0, 20).filter((v) => v && typeof v.yt === 'string' &&
+      /^[a-zA-Z0-9_-]{11}$/.test(v.yt) && typeof v.title === 'string' && typeof v.artist === 'string')
+    if (list.length) return list.map(videoTrack)
+  }
+  if (!ytEnabled() || searchesOut()) throw new Error('Aucun résultat familial pour ces mots. Essaie un lien YouTube ou une playlist de la famille.')
   const r = await api('search', { part: 'snippet', type: 'video', maxResults: '20', q, videoEmbeddable: 'true', regionCode: 'FR' })
   const items = (r.items || []).filter((it) => it.id?.videoId)
   let det = {}
   try { det = await details(items.map((it) => it.id.videoId)) } catch {}
-  return items
-    .filter((it) => !det[it.id.videoId]?.blocked)
-    .map((it) => {
-      const id = it.id.videoId
-      return {
-        id: 'yt:' + id, src: 'youtube', yt: id,
-        title: unesc(it.snippet.title),
-        artist: unesc(it.snippet.channelTitle).replace(/ - Topic$/, ''),
-        artwork: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
-        duration: det[id]?.dur || 0,
-        link: `https://www.youtube.com/watch?v=${id}`
-      }
-    })
+  const results = items.filter((it) => !det[it.id.videoId]?.blocked).map((it) => ({
+    yt: it.id.videoId,
+    title: unesc(it.snippet.title),
+    artist: unesc(it.snippet.channelTitle).replace(/ - Topic$/, ''),
+    duration: det[it.id.videoId]?.dur || 0
+  }))
+  if (key && results.length) publish(key, { results, saved: Date.now() })
+  return results.map(videoTrack)
 }

@@ -1,3 +1,4 @@
+import { watchDrive } from './drive.js'
 import { signal } from '@preact/signals'
 import { FIREBASE } from '../config.js'
 import { onChange, allRecords, mergeRemote, markClean, tracks, settings, setSharedPlaylists, setFamilyPlaylistIO } from './store.js'
@@ -7,7 +8,7 @@ import { myStats } from './famstats.js'
 import { toast } from '../components/toast.js'
 
 // Compte + synchronisation iPhone ⇄ ordinateur via Firebase (gratuit).
-// Les fichiers audio ne sont pas synchronisés (trop lourds) : seulement playlists, favoris, historique, réglages.
+// Le compte synchronise les métadonnées. Le transfert des fichiers est lancé à la demande.
 export const syncEnabled = !!FIREBASE
 export const user = signal(null) // { uid, email }
 export const syncState = signal(syncEnabled ? 'loading' : 'off') // off | loading | signedout | syncing | idle | error
@@ -64,6 +65,7 @@ export async function initSync() {
         stop()
         unsubFam?.(); unsubFam = null
         unsubPl?.(); unsubPl = null
+        unsubFV?.(); unsubFV = null
         setSharedPlaylists([])
         setFamilyPlaylistIO(null)
         syncState.value = 'signedout'
@@ -107,6 +109,7 @@ async function checkFamily(u) {
   }, () => {})
   const myName = (await fsM.getDoc(fsM.doc(fs, 'family', 'main', 'members', u.uid)).catch(() => null))?.data()?.name || (u.email || '').split('@')[0]
   setFamilyPlaylistIO({
+    video: (id) => famVideos.value[id],
     save: (p) => fsM.setDoc(fsM.doc(fs, 'family', 'main', 'playlists', p.id), p).catch((e) => { console.warn('playlist partagée', e); toast('Modification de la playlist refusée : réessaie dans un instant') }),
     remove: (id) => fsM.deleteDoc(fsM.doc(fs, 'family', 'main', 'playlists', id)).catch(() => {})
   }, { uid: u.uid, name: myName, alias: (u.email || '').split('@')[0] })
@@ -124,18 +127,18 @@ async function checkFamily(u) {
     inbox.value = list
   }, () => {})
   unsubFV?.()
-  unsubFV = fsM.onSnapshot(fsM.query(fsM.collection(fs, 'family', 'main', 'videos'), fsM.where('at', '>', fvLast)), (s) => {
+  unsubFV = fsM.onSnapshot(fsM.query(fsM.collection(fs, 'family', 'main', 'videos'), fsM.where('at', '>=', Math.max(0, Math.min(Date.now(), fvLast) - 60000))), (s) => {
     if (!s.docChanges().length) return
     const m = { ...famVideos.value }
     for (const ch of s.docChanges()) {
       const d = ch.doc.data()
       if (!d?.yt) continue
       m[ch.doc.id.replace(/∕/g, '/')] = d.yt
-      if ((d.at || 0) > fvLast) fvLast = d.at
+      if (d.at > fvLast && d.at <= Date.now()) fvLast = d.at
     }
     famVideos.value = m
     saveFV()
-  }, () => {})
+  }, () => toast('Catalogue familial indisponible. Boum garde les liens déjà reçus.'))
   // Salons de blind test ouverts (moins de 3 h), avec une notification quand quelqu'un en lance un.
   let firstRooms = true
   fsM.onSnapshot(fsM.query(fsM.collection(fs, 'family', 'main', 'rooms'), fsM.where('created', '>', Date.now() - ROOM_TTL)), (s) => {
@@ -158,27 +161,23 @@ async function checkFamily(u) {
 // vont dans l'espace commun : la famille les écoute en entier sans dépenser de recherche.
 // On recommence de temps en temps pour rattraper celles trouvées entre-temps.
 async function shareKnown(uid) {
-  if (!isFamilyMember()) return
-  const flag = 'boum-shared:' + uid
-  const last = +localStorage.getItem(flag) || 0
+  if (!isFamilyMember() || uid !== uidCur || auth?.currentUser?.uid !== uid) return
   const { fsM } = fb
   const picks = settings.value.ytPicks || {}
   const list = []
   for (const t of Object.values(tracks.value)) {
     const id = picks[t.id] || t.yt
-    if (!id || id === '-' || t.src === 'youtube') continue
+    if (!id || id === '-' || t.src === 'youtube' || famVideos.value[t.id]) continue
     if (!(picks[t.id] || t.ytPick || (t.ytv || 0) >= 2)) continue
     list.push({ k: t.id, yt: id, ytAlt: t.ytAlt || '' })
   }
-  if (!list.length || (last && Date.now() - last < 6 * 3600e3 && list.length <= (+localStorage.getItem(flag + ':n') || 0))) return
+  if (!list.length) return
   try {
     for (let i = 0; i < list.length; i += 400) {
       const b = fsM.writeBatch(fs)
       for (const x of list.slice(i, i + 400)) b.set(fsM.doc(fs, 'family', 'main', 'videos', vid(x.k)), { yt: x.yt, ytAlt: x.ytAlt, at: Date.now() }, { merge: true })
       await b.commit()
     }
-    localStorage.setItem(flag, String(Date.now()))
-    localStorage.setItem(flag + ':n', String(list.length))
   } catch (e) { console.warn('partage des vidéos', e) }
 }
 
@@ -301,11 +300,26 @@ export async function sharedVideo(trackId) {
 }
 export function shareVideo(trackId, data) {
   if (!isFamilyMember() || !auth?.currentUser) return
-  if (data?.yt) famVideos.value = { ...famVideos.value, [trackId]: data.yt }
+  if (data?.yt) {
+    famVideos.value = { ...famVideos.value, [trackId]: data.yt }
+    saveFV()
+  }
   const { fsM } = fb
-  fsM.setDoc(fsM.doc(fs, 'family', 'main', 'videos', vid(trackId)), { ...data, at: Date.now() }, { merge: true }).catch(() => {})
+  // Les listes de résultats sont lues à la demande. Seuls les liens de
+  // titres ont un champ « at » et alimentent l'abonnement en temps réel.
+  const payload = data.yt ? { ...data, at: Date.now() } : data
+  fsM.setDoc(fsM.doc(fs, 'family', 'main', 'videos', vid(trackId)), payload, { merge: true }).catch(() => {
+    if (data.yt && famVideos.value[trackId] === data.yt) {
+      const remaining = { ...famVideos.value }
+      delete remaining[trackId]
+      famVideos.value = remaining
+      saveFV()
+    }
+    toast('Partage familial en échec.')
+  })
 }
 
+let stopDrive
 function start(uid) {
   if (uidCur === uid) return
   stop()
@@ -328,9 +342,28 @@ function start(uid) {
     syncError.value = err.code === 'permission-denied' ? 'Accès refusé par le serveur' : 'Synchronisation interrompue'
   })
   unsubChange = onChange(() => schedulePush())
+  const ref = fsM.doc(fs, 'users', uid, 'cloud', 'drive')
+  const active = () => uidCur === uid && auth.currentUser?.uid === uid && user.value?.uid === uid && isFamilyMember()
+  stopDrive = watchDrive({
+    uid, active,
+    listen: fn => fsM.onSnapshot(ref, snap => {
+      if (active() && !snap.metadata.hasPendingWrites) fn(snap.data())
+    }, () => {}),
+    bind: (key, client) => fsM.runTransaction(fs, async tx => {
+      const old = (await tx.get(ref)).data()
+      if (!active() || (old?.key && (old.key !== key || old.client !== client))) return false
+      if (!old) tx.set(ref, { key, client })
+      return true
+    }),
+    notify: () => {
+      if (active()) fsM.updateDoc(ref, { revision: fsM.increment(1) }).catch(() => {})
+    }
+  })
 }
 
 function stop() {
+  stopDrive?.()
+  stopDrive = null
   unsubSnap?.(); unsubChange?.()
   unsubSnap = unsubChange = null
   uidCur = null
@@ -399,3 +432,39 @@ export async function resetPassword(email) {
   try { await authM.sendPasswordResetEmail(auth, email.trim()) } catch (e) { throw err(e) }
 }
 export const syncNow = () => pushDirty()
+
+// Seuls les deux appareils du même compte peuvent échanger une offre WebRTC.
+// Le document sert à la mise en relation, jamais au transport des fichiers.
+export function transferRoom(code) {
+  const uid = user.value?.uid
+  if (!uid || uid !== uidCur || auth?.currentUser?.uid !== uid || !isFamilyMember()) throw new Error('Attends la synchronisation du compte.')
+  if (!/^\d{8}$/.test(code)) throw new Error('Entre les huit chiffres du code.')
+  const { doc, runTransaction, onSnapshot, deleteDoc, getDocFromServer } = fb.fsM
+  const ref = doc(fs, 'users', uid, 'transfers', code)
+  function check(data) {
+    if (!data || Date.now() >= data.expires || data.answer) throw new Error('Code inconnu, expiré ou déjà utilisé.')
+    return data.offer
+  }
+  return {
+    async publish(offer) {
+      await runTransaction(fs, async (tx) => {
+        const old = (await tx.get(ref)).data()
+        if (old?.expires > Date.now()) throw new Error('Relance l’envoi pour obtenir un nouveau code.')
+        tx.set(ref, { offer, expires: Date.now() + 300000 })
+      })
+    },
+    listen(fn, fail) {
+      return onSnapshot(ref, (snapshot) => {
+        if (snapshot.data()?.answer) fn(snapshot.data().answer)
+      }, fail)
+    },
+    async read() { return check((await getDocFromServer(ref)).data()) },
+    async accept(offer, answer) {
+      await runTransaction(fs, async (tx) => {
+        if (check((await tx.get(ref)).data()) !== offer) throw new Error('Le code a changé.')
+        tx.update(ref, { answer })
+      })
+    },
+    clear() { deleteDoc(ref).catch(() => {}) }
+  }
+}

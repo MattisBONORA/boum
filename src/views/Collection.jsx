@@ -1,4 +1,4 @@
-import { Artwork, Mosaic, Btn, IconBtn, Icon, TrackList, Section, Shelf, Card, useAsync, ErrorBox, Loading, Empty, BackBar } from '../components/ui.jsx'
+import { artSize, Artwork, Mosaic, Btn, IconBtn, Icon, TrackList, TrackRow, hoverProps, Section, Shelf, Card, useAsync, ErrorBox, Loading, Empty, BackBar } from '../components/ui.jsx'
 import { route, href, go } from '../lib/router.js'
 import { playList, playNow } from '../lib/player.js'
 import { useState, useEffect, useRef } from 'preact/hooks'
@@ -11,14 +11,16 @@ import { openSheet, confirmDeletePlaylist, menu } from '../components/menus.jsx'
 import { downloadMany, canDownload } from '../lib/downloads.js'
 import { toast } from '../components/toast.js'
 import { isFamilyMember, user, family } from '../lib/sync.js'
-import { TrackRow } from '../components/ui.jsx'
+import { loadMix } from '../lib/mix.js'
+import { smartShuffle, altVersion } from '../lib/smart.js'
+import { disliked } from '../lib/taste.js'
 const myName = () => famMe().name || (user.value?.email || '').split('@')[0]
 
 export function CollHeader({ kind, title, art, artTracks, artist, artistId, meta, desc, list, actions = [], extra }) {
   const total = list.reduce((s, t) => s + (t.duration || 0), 0)
   return (
     <>
-      <div class="coll-glow">{(art || artTracks?.[0]?.artwork) && <img src={art || artTracks[0].artwork} alt="" />}</div>
+      <div class="coll-glow">{(art || artTracks?.[0]?.artwork) && <img src={artSize(art || artTracks[0].artwork, 60)} alt="" />}</div>
       <div class="coll-head">
         <div class="coll-art">{art ? <Artwork src={art} eager /> : <Mosaic tracks={artTracks || list} />}</div>
         <div class="coll-info">
@@ -28,7 +30,7 @@ export function CollHeader({ kind, title, art, artTracks, artist, artistId, meta
           <div class="coll-meta">{[meta, list.length ? plural(list.length, 'titre', 'titres') : null, total ? fmtDuration(total) : null].filter(Boolean).join(' · ')}</div>
           {desc && <div class="coll-desc">{desc}</div>}
           <div class="coll-actions">
-            <Btn icon="play-fill" kind="tinted" onClick={() => playList(list, 0)} disabled={!list.length}>Lire</Btn>
+            <Btn icon="play-fill" prep={list[0]} kind="tinted" onClick={() => playList(list, 0)} disabled={!list.length}>Lire</Btn>
             <Btn icon="shuffle" kind="tinted" onClick={() => playList(list, 0, { shuffle: true, random: true })} disabled={!list.length}>Aléatoire</Btn>
             <div class="coll-more">{actions.map((a) => <IconBtn icon={a.icon} label={a.label} onClick={a.run} active={a.active} />)}</div>
           </div>
@@ -45,6 +47,22 @@ function exportPlaylist(name, list) {
   openSheet('exportPl', { name, csv, txt })
 }
 
+export function Mix() {
+  const { data, loading, error, reload } = useAsync(() => loadMix(), [])
+  const list = data?.tracks || []
+  return (
+    <div class="view">
+      <BackBar />
+      {loading ? <Loading /> : error ? <ErrorBox error={error} retry={reload} /> : !list.length ?
+        <Empty title="Ton mix du jour arrive bientôt" text="Écoute quelques titres pour personnaliser ton mix." /> :
+        <>
+          <CollHeader kind="Pour toi" title="Mix du jour" meta="Renouvelé chaque matin" list={list} />
+          <TrackList tracks={list} />
+        </>}
+    </div>
+  )
+}
+
 // ---------- Album ----------
 export function Album() {
   const id = route.value.params[0] || ''
@@ -56,7 +74,7 @@ export function Album() {
       <div class="view">
         <BackBar />
         <CollHeader kind="Album" title={a.title} art={a.artwork} artist={a.artist} meta="Dans ta bibliothèque" list={list} />
-        <TrackList tracks={list} numbered showAlbum={false} />
+        <TrackList tracks={list} numbered showAlbum={false} by={a.artist} />
       </div>
     )
   }
@@ -80,7 +98,7 @@ function DzAlbum({ id }) {
           { icon: 'playlist', label: 'Ajouter à une playlist', run: () => openSheet('addToPlaylist', { tracks: a.tracks }) },
           { icon: 'lightning', label: 'Blind test sur cet album', run: () => go('blindtest?source=album:' + a.id) }
         ]} />
-      <TrackList tracks={a.tracks} numbered showAlbum={false} />
+      <TrackList tracks={a.tracks} numbered showAlbum={false} by={a.artist} />
       <div class="coll-foot">{a.date && new Date(a.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}<br />{a.label && `℗ ${a.label}`}</div>
       {others.length > 0 && <Section title={`Plus de ${a.artist}`}><Shelf>{others.map((x) => <Card item={x} kind="album" to={href('album/' + x.id)} sub={x.year} />)}</Shelf></Section>}
     </div>
@@ -115,9 +133,11 @@ export function Playlist() {
     <div class="view">
       <BackBar title={p.name} />
       <CollHeader kind={p.shared ? 'Playlist de la famille' : 'Playlist'} title={p.name} art={p.cover} artTracks={list} meta={(p.shared ? 'Partagée' + (p.by ? ' par ' + p.by : '') + ' · ' : '') + (p.updated ? 'Modifiée le ' + new Date(p.updated).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '')} desc={p.desc} list={list}
-        actions={[{ icon: 'pencil-simple', label: 'Renommer', run: edit }, { icon: 'export', label: 'Exporter', run: () => exportPlaylist(p.name, list) }, { icon: 'dots-three-bold', label: 'Plus', run: more }]}
-        extra={<div class="mobile-only" style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8 }}><Btn kind="gray" class="btn-sm" icon="dots-three-bold" onClick={more}>Options</Btn></div>} />
-      <PlaylistAdd p={p} list={list} />
+        actions={[{ icon: 'pencil-simple', label: 'Renommer', run: edit }, { icon: 'export', label: 'Exporter', run: () => exportPlaylist(p.name, list) }, { icon: 'dots-three-bold', label: 'Plus', run: more }]} />
+      <div class="pl-bar">
+        <PlaylistAdd p={p} list={list} />
+        <Btn kind="gray" class="btn-sm mobile-only" icon="dots-three-bold" onClick={more}>Options</Btn>
+      </div>
       {list.length > 0 && (p.shared ? (
         // Playlist de la famille : chaque titre dit qui l'a ajouté. On ne retire que ses propres ajouts
         // (l'organisateur et le créateur de la playlist peuvent tout retirer).
@@ -137,7 +157,7 @@ export function Playlist() {
 function AddRow({ t, inList, onAdd }) {
   return (
     <div class="add-row">
-      <div class="add-main" onClick={() => playNow(t)} role="button">
+      <div class="add-main" {...hoverProps(t)} onClick={() => playNow(t)} role="button">
         <Artwork src={t.artwork} size={44} />
         <div class="trow-main"><div class="ellipsis">{t.title}</div><div class="ellipsis dim small">{t.artist}</div></div>
       </div>
@@ -181,7 +201,7 @@ function Suggest({ p, list }) {
   const { data } = useAsync(async () => {
     const lists = seeds.length ? await Promise.all(seeds.map((a) => deezer.radioFor(a).catch(() => []))) : [(await deezer.chart(0)).tracks]
     const seen = new Set()
-    return lists.flat().filter((t) => !seen.has(t.id) && seen.add(t.id)).sort(() => Math.random() - 0.5)
+    return smartShuffle(lists.flat().filter((t) => !seen.has(t.id) && seen.add(t.id) && !altVersion(t) && !disliked(t.artistId)))
   }, [key])
   const add = (t) => { addToPlaylist(p.id, [t], myName()); toast('Ajouté : ' + t.title, { icon: 'check-circle-fill' }) }
   const [n, setN] = useState(20)
@@ -229,7 +249,7 @@ export function Liked() {
           <h1 class="coll-title">Coups de cœur</h1>
           <div class="coll-meta">{plural(list.length, 'titre', 'titres')}</div>
           <div class="coll-actions">
-            <Btn icon="play-fill" kind="tinted" onClick={() => playList(list, 0)} disabled={!list.length}>Lire</Btn>
+            <Btn icon="play-fill" prep={list[0]} kind="tinted" onClick={() => playList(list, 0)} disabled={!list.length}>Lire</Btn>
             <Btn icon="shuffle" kind="tinted" onClick={() => playList(list, 0, { shuffle: true, random: true })} disabled={!list.length}>Aléatoire</Btn>
           </div>
         </div>

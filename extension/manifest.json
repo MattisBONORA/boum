@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Boum · passe-pubs",
-  "version": "1.4",
+  "version": "1.15",
   "description": "Passe tout seul les pubs YouTube dans Boum, et seulement dans Boum.",
   "icons": { "128": "icone.png" },
   "background": { "service_worker": "fond.js" },

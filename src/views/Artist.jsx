@@ -1,4 +1,4 @@
-import { Icon, TrackList, Section, Shelf, Card, ArtistCard, useAsync, ErrorBox, Loading, Empty, BackBar, Btn } from '../components/ui.jsx'
+import { Icon, TrackList, Section, Shelf, Card, ArtistCard, useAsync, ErrorBox, Loading, Empty, BackBar, Btn, usePagePrep } from '../components/ui.jsx'
 import { route, href, go } from '../lib/router.js'
 import { playList } from '../lib/player.js'
 import { libraryTracks } from '../lib/store.js'
@@ -7,7 +7,8 @@ import * as audius from '../lib/sources/audius.js'
 import { plural } from '../lib/util.js'
 import { useState } from 'preact/hooks'
 
-function Hero({ name, picture, sub, onPlay }) {
+function Hero({ name, picture, sub, onPlay, prep }) {
+  usePagePrep(prep)
   return (
     <div class="artist-hero">
       {picture && <img src={picture} alt="" />}
@@ -38,7 +39,7 @@ function DzArtist({ id }) {
   return (
     <div class="view has-hero">
       <BackBar />
-      <Hero name={a.name} picture={a.picture} sub={a.fans ? `${a.fans.toLocaleString('fr-FR')} fans` : ''} onPlay={() => playList(a.top, 0)} />
+      <Hero name={a.name} picture={a.picture} sub={a.fans ? `${a.fans.toLocaleString('fr-FR')} fans` : ''} prep={a.top?.[0]} onPlay={() => playList(a.top, 0)} />
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <Btn icon="shuffle" kind="tinted" class="btn-sm" onClick={() => deezer.radioFor(a.id).then((r) => playList(r, 0))}>Radio de l’artiste</Btn>
         <Btn icon="lightning" kind="tinted" class="btn-sm" onClick={() => go('blindtest?source=artist:' + a.id)}>Blind test {a.name}</Btn>
@@ -76,7 +77,7 @@ function LibArtist({ name }) {
   return (
     <div class="view has-hero">
       <BackBar />
-      <Hero name={name} picture={list.find((t) => t.artistPicture)?.artistPicture || list[0]?.artwork} sub={plural(list.length, 'titre dans ta bibliothèque', 'titres dans ta bibliothèque')} onPlay={list.length ? () => playList(list, 0) : null} />
+      <Hero name={name} picture={list.find((t) => t.artistPicture)?.artistPicture || list[0]?.artwork} sub={plural(list.length, 'titre dans ta bibliothèque', 'titres dans ta bibliothèque')} prep={list[0]} onPlay={list.length ? () => playList(list, 0) : null} />
       {list.length ? <Section title="Titres"><TrackList tracks={list} /></Section> : <Empty title="Aucun titre" />}
       <Section><Btn kind="tinted" icon="magnifying-glass" onClick={() => go('search?q=' + encodeURIComponent(name))}>Chercher {name} dans le catalogue</Btn></Section>
     </div>

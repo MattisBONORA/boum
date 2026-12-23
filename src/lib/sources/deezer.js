@@ -91,6 +91,7 @@ export async function search(q) {
   }
 }
 
+export const searchArtists = (q, limit = 5) => dz('/search/artist', { q, limit }, 24 * 3600e3).then((r) => r.data.map(mapArtist))
 export const searchTracks = (q, limit = 25) => dz('/search/track', { q, limit }).then((r) => r.data.map((t) => mapTrack(t)))
 
 export async function chart(genre = 0) {
@@ -147,7 +148,15 @@ export async function playlist(id) {
 }
 
 export const track = (id) => dz(`/track/${raw(id)}`, {}, 60e3).then((t) => mapTrack(t))
-export const freshPreview = (id) => dz(`/track/${raw(id)}`, {}, 5 * 60e3).then((t) => t.preview)
+// Un lien signé expiré doit être renouvelé sans reprendre la réponse en cache.
+const previews = new Map()
+export function freshPreview(id, refresh = false) {
+  if (!previews.has(id)) {
+    const request = dz(`/track/${raw(id)}`, {}, refresh ? 0 : 5 * 60e3).then((t) => t.preview).finally(() => previews.delete(id))
+    previews.set(id, request)
+  }
+  return previews.get(id)
+}
 
 export async function genres() {
   const g = await dz('/genre', {}, 24 * 3600e3)
@@ -169,6 +178,9 @@ export async function albumGenre(albumId) {
     return g
   } catch { return undefined }
 }
+
+// Fiche d'une playlist sans ses titres (pour les cartes)
+export const playlistInfo = (id) => dz(`/playlist/${raw(id)}`, { limit: 1 }).then(mapPlaylist)
 
 export async function searchPlaylists(q, limit = 10) {
   const r = await dz('/search/playlist', { q, limit })

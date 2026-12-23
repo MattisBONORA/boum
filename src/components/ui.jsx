@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from 'preact/hooks'
+import { effect } from '@preact/signals'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
-import { fmtTime } from '../lib/util.js'
-import { current, playing, playNow, prepareHint, excerptOnly } from '../lib/player.js'
+import { fmtTime, isHandheld } from '../lib/util.js'
+import { current, playing, playNow, excerptOnly, hoverPrep, pagePrep, prepState } from '../lib/player.js'
+import { knownVideo, energySaver } from '../lib/youtube.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
 import { toast } from './toast.js'
@@ -26,10 +28,31 @@ export function IconBtn({ icon, size = 22, label, tip, onClick, class: cls = '',
   )
 }
 
-export function Btn({ icon, children, onClick, kind = 'fill', class: cls = '', disabled, href: h }) {
+// prep : titre lancé par ce bouton. Le survoler prépare ce titre, comme pour une ligne.
+// Téléphone : une page restée ouverte 0,8 s prépare le titre de son bouton « Lire ».
+export function usePagePrep(t) {
+  useEffect(() => {
+    if (!t?.id || !isHandheld()) return
+    const wait = setTimeout(() => pagePrep(t), 800)
+    return () => clearTimeout(wait)
+  }, [t?.id])
+}
+
+export function Btn({ icon, children, onClick, kind = 'fill', class: cls = '', disabled, href: h, prep }) {
+  usePagePrep(prep)
   const inner = (<>{icon && <Icon name={icon} size={18} />}{children && <span>{children}</span>}</>)
   if (h) return <a class={`btn btn-${kind} ${cls}`} href={h} target="_blank" rel="noopener">{inner}</a>
-  return <button type="button" class={`btn btn-${kind} ${cls}`} onClick={onClick} disabled={disabled}>{inner}</button>
+  return <button type="button" class={`btn btn-${kind} ${cls}`} {...hoverProps(prep)} onClick={onClick} disabled={disabled}>{inner}</button>
+}
+
+// Pochettes Deezer à la bonne taille : une vignette de 46 px n'a pas besoin d'une image de 1000 px.
+// En mode éco, encore plus petit.
+const CDN = /^(https:\/\/[^/]*dzcdn\.net\/.+\/)\d+x\d+-/
+export function artSize(src, px, eager) {
+  if (!src || !CDN.test(src)) return src
+  const eco = energySaver.value
+  const n = px && px <= 80 ? 250 : eco ? (eager ? 500 : 250) : eager ? 1000 : 500
+  return src.replace(CDN, '$1' + n + 'x' + n + '-')
 }
 
 export function Artwork({ src, size, round, class: cls = '', alt = '', icon = 'music-note', eager }) {
@@ -38,7 +61,7 @@ export function Artwork({ src, size, round, class: cls = '', alt = '', icon = 'm
   return (
     <div class={`art ${round ? 'round' : ''} ${cls}`} style={size ? { width: size, height: size } : null}>
       {src && !err
-        ? <img src={src} alt={alt} class={/ytimg\.com\/vi\/.*\/(hq|sd)default/.test(src) ? 'yt-thumb' : null} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setErr(true)} draggable={false} />
+        ? <img src={artSize(src, size, eager)} alt={alt} class={/ytimg\.com\/vi\/.*\/(hq|sd)default/.test(src) ? 'yt-thumb' : null} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setErr(true)} draggable={false} />
         : <div class="art-ph"><Icon name={icon} size={size ? Math.max(16, size * 0.38) : 40} /></div>}
     </div>
   )
@@ -49,7 +72,7 @@ export function Mosaic({ tracks: list, class: cls = '' }) {
   if (arts.length < 4) return <Artwork src={arts[0]} class={cls} icon="playlist" />
   return (
     <div class={`art mosaic ${cls}`}>
-      {arts.map((a) => <img src={a} loading="lazy" alt="" draggable={false} />)}
+      {arts.map((a) => <img src={artSize(a)} loading="lazy" alt="" draggable={false} />)}
     </div>
   )
 }
@@ -73,9 +96,12 @@ export function Empty({ icon = 'music-notes', title, text, children }) {
   )
 }
 
+// Les messages techniques du navigateur (en anglais) n'aident personne : on ne montre que les nôtres.
+const readable = (m) => (m && !/fetch|import|module|network|undefined|null|JSON|unexpected|https?:|is not|load failed|abort/i.test(m) ? m : '')
+
 export function ErrorBox({ error, retry }) {
   return (
-    <Empty icon="warning" title="Oups, ça n’a pas chargé" text={navigator.onLine ? (error?.message || 'Réessaie dans un instant.') : 'Tu es hors connexion. Ta bibliothèque et tes téléchargements restent disponibles.'}>
+    <Empty icon="warning" title="Oups, ça n’a pas chargé" text={navigator.onLine ? (readable(error?.message) || 'La connexion a eu un raté. Réessaie dans un instant.') : 'Tu es hors connexion. Ta bibliothèque et tes téléchargements restent disponibles.'}>
       {retry && <Btn kind="tinted" icon="arrows-clockwise" onClick={retry}>Réessayer</Btn>}
     </Empty>
   )
@@ -159,13 +185,63 @@ export function useLongPress(cb, ms = 480) {
   }
 }
 
-// Ordinateur : la souris reste une demi-seconde sur un titre → on commence à le préparer
-// en coulisses (sa pub passe sans le son), pour qu'un clic le lance sans attendre.
-export function useHoverPrep(t) {
-  const tm = useRef(0)
+// Une seconde sur la même ligne, y compris dans la file. Le curseur et
+// la pastille orange partagent le même état, sans minuterie de surveillance.
+let ring, target, delay, early, hide, stopWatching
+function stopHover() {
+  clearTimeout(delay)
+  clearTimeout(early)
+  clearTimeout(hide)
+  stopWatching?.()
+  target = stopWatching = null
+  ring?.remove()
+  removeEventListener('pointermove', moveRing)
+}
+function moveRing(e) {
+  if (!target?.isConnected || !target.contains(e.target)) return stopHover()
+  ring.style.left = e.clientX + 'px'
+  ring.style.top = e.clientY + 'px'
+}
+// prepMs : quand commencer à préparer. L'anneau, lui, n'apparaît qu'au bout de 1 s.
+// Avant 1 s, seuls les titres dont la vidéo est déjà connue sont préparés : traverser la file
+// à la souris ne doit pas lancer de recherches YouTube (quota).
+function startHover(e, t, prepMs) {
+  if (e.pointerType !== 'mouse' || e.buttons || isHandheld()) return
+  stopHover()
+  target = e.currentTarget
+  ring ||= document.createElement('div')
+  moveRing(e)
+  addEventListener('pointermove', moveRing, { passive: true })
+  const here = () => target?.isConnected && target.dataset.prepId === t.id && !document.hidden
+  let started = false
+  if (prepMs < 1000 && (t.src === 'youtube' || knownVideo(t))) early = setTimeout(() => {
+    if (!here()) return stopHover()
+    started = true
+    hoverPrep(t)
+  }, prepMs)
+  delay = setTimeout(() => {
+    if (!here()) return stopHover()
+    if (!started) hoverPrep(t)
+    stopWatching = effect(() => {
+      const state = prepState(t)
+      const pending = state === 'loading'
+      const ready = state === 'ready' || state === 'direct'
+      clearTimeout(hide)
+      if (!pending && !ready) { ring.remove(); return }
+      ring.className = 'prep-cursor on' + (ready ? ' ok' : '')
+      if (!ring.isConnected) document.body.appendChild(ring)
+      if (ready) hide = setTimeout(stopHover, 900)
+    })
+  }, 1000)
+}
+for (const event of ['blur', 'hashchange', 'pagehide', 'pointerdown']) addEventListener(event, stopHover)
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopHover() })
+export function hoverProps(t, prepMs = 350) {
+  if (!t?.src) return {}
   return {
-    onPointerEnter: (e) => { if (e.pointerType === 'mouse' && t?.src) { clearTimeout(tm.current); tm.current = setTimeout(() => prepareHint(t), 500) } },
-    onPointerLeave: () => clearTimeout(tm.current)
+    'data-prep-id': t.id,
+    onPointerEnter: e => startHover(e, t, prepMs),
+    onPointerLeave: e => { if (target === e.currentTarget) stopHover() }
   }
 }
 
@@ -225,16 +301,18 @@ function useSwipe(t, on) {
 }
 
 // ---- Ligne de titre ----
-export function TrackRow({ track: t, list, index, num, ctx, showArt = true, showAlbum = true, sub, swipe = true }) {
+export function TrackRow({ track: t, list, index, num, ctx, showArt = true, showAlbum = true, sub, swipe = true, by }) {
   const cur = current.value
   const isCur = cur && cur.id === t.id
   const lp = useLongPress((e) => openTrackMenu(e, t, { ...ctx, index }))
   // Clic : le titre passe juste après celui en cours, et démarre dès qu'il est prêt (sans pub).
   const onPlay = () => { if (ctx?.recent) recentTrack(t); playNow(t) }
-  const hover = useHoverPrep(t)
+  const hover = hoverProps(t)
   const sw = useSwipe(t, swipe)
   const liked = !!likes.value[t.id]
   const off = offline.value.has(t.id)
+  // Dans un album, l'artiste n'est rappelé que s'il change (invité, compilation).
+  const quiet = by && sub == null && !off && t.src !== 'soundcloud' && t.artist === by
   return (
     <div class={`trow ${isCur ? 'cur' : ''}${sw.onTouchStart ? ' can-swipe' : ''}`} onClick={(e) => { if (!e.currentTarget.dataset.swiped) onPlay() }} {...lp} {...hover} {...sw} role="button" tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && onPlay()}>
@@ -252,10 +330,10 @@ export function TrackRow({ track: t, list, index, num, ctx, showArt = true, show
           <span class="ellipsis">{excerptOnly(t) && <span class="x30" title="Jouera en extrait de 30 s">30 s</span>}{t.title}{t.version && <span class="dim"> {t.version}</span>}</span>
           {t.explicit && <Explicit />}
         </div>
-        <div class="trow-sub ellipsis">
+        {!quiet && <div class="trow-sub ellipsis">
           {off && <Icon name="arrow-circle-down-fill" size={13} class="trow-off" />}
-          {sub ?? (<>{t.artist}{showAlbum && t.album ? ` · ${t.album}` : ''}</>)}
-        </div>
+          {t.src === 'soundcloud' && 'SoundCloud · '}{sub ?? (<>{t.artist}{showAlbum && t.album ? ` · ${t.album}` : ''}</>)}
+        </div>}
       </div>
       {liked && <Icon name="heart-fill" size={14} class="trow-liked" />}
       <div class="trow-dur">{t.duration ? fmtTime(t.duration) : ''}</div>
@@ -266,11 +344,11 @@ export function TrackRow({ track: t, list, index, num, ctx, showArt = true, show
   )
 }
 
-export function TrackList({ tracks: list, ctx, numbered, showAlbum = true, limit }) {
+export function TrackList({ tracks: list, ctx, numbered, showAlbum = true, limit, by }) {
   const items = limit ? list.slice(0, limit) : list
   return (
     <div class={`tlist ${numbered ? 'numbered' : ''}`}>
-      {items.map((t, i) => <TrackRow key={t.id + ':' + i} track={t} list={list} index={i} num={numbered ? (t.trackNo || i + 1) : null} ctx={ctx} showAlbum={showAlbum} />)}
+      {items.map((t, i) => <TrackRow key={t.id + ':' + i} track={t} list={list} index={i} num={numbered ? (t.trackNo || i + 1) : null} ctx={ctx} showAlbum={showAlbum} by={by} />)}
     </div>
   )
 }
@@ -280,7 +358,7 @@ export function Card({ item, to, onPlay, sub, kind, wide, recent }) {
   const isTrack = !!item.src
   const lp = useLongPress((e) => (isTrack ? openTrackMenu(e, item) : openItemMenu(e, item, kind)))
   const tapPlays = isTrack && onPlay
-  const hover = useHoverPrep(isTrack ? item : null)
+  const hover = hoverProps(isTrack ? item : null)
   return (
     <a class={`card ${wide ? 'wide' : ''}`} href={tapPlays ? undefined : to} role={tapPlays ? 'button' : undefined} {...lp} {...hover}
       onClick={tapPlays ? (e) => { e.preventDefault(); onPlay() } : recent ? () => recentItem(item, kind) : undefined}>
@@ -341,9 +419,24 @@ export function PageTitle({ children, right }) {
   )
 }
 
+// Comme dans Apple Music : la barre est transparente en haut de la page, puis devient
+// floutée quand on défile. Le titre y apparaît une fois celui de la page passé.
 export function BackBar({ title }) {
+  const bar = useRef()
+  useEffect(() => {
+    const box = bar.current?.closest('.content')
+    if (!box) return
+    const follow = () => {
+      const y = box.scrollTop
+      bar.current?.classList.toggle('stuck', y > 24)
+      bar.current?.classList.toggle('titled', y > 300)
+    }
+    follow()
+    box.addEventListener('scroll', follow, { passive: true })
+    return () => box.removeEventListener('scroll', follow)
+  }, [])
   return (
-    <div class="backbar">
+    <div class="backbar" ref={bar}>
       <button class="backbar-btn" onClick={() => history.length > 1 ? history.back() : go('')} aria-label="Retour">
         <Icon name="caret-left-bold" size={22} />
       </button>

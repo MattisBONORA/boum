@@ -2,6 +2,12 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
+export function fmtBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return 'taille inconnue'
+  const unit = bytes >= 1e9 ? 3 : bytes >= 1e6 ? 2 : bytes >= 1e3 ? 1 : 0
+  return (bytes / 1000 ** unit).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' ' + ['o', 'Ko', 'Mo', 'Go'][unit]
+}
+
 export function fmtTime(s) {
   if (!isFinite(s) || s < 0) s = 0
   s = Math.floor(s)
@@ -52,6 +58,8 @@ export function debounce(fn, ms) {
 
 export const isMobile = () => matchMedia('(max-width: 899px)').matches
 export const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+// La largeur change en rotation. Le budget des lecteurs dépend de l'appareil.
+export const isHandheld = () => isIOS() || /Android/i.test(navigator.userAgent) || !!navigator.userAgentData?.mobile
 export const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
 
 export function greeting() {

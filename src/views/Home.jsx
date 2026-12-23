@@ -1,4 +1,6 @@
-import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
+import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, hoverProps, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
+import { SafariCard } from '../components/safari.jsx'
+import { BraveCard } from '../components/brave.jsx'
 import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks, settings } from '../lib/store.js'
 import { useEffect } from 'preact/hooks'
 import { playNow, playList, current } from '../lib/player.js'
@@ -8,7 +10,7 @@ import { greeting } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import { pickFiles } from './Library.jsx'
-import { openSheet, openTrackMenu } from '../components/menus.jsx'
+import { openSheet } from '../components/menus.jsx'
 import { inbox, dismissInbox } from '../lib/sync.js'
 
 function topArtistId() {
@@ -45,6 +47,7 @@ function Quick() {
   if (items.length < 4) items.push({ to: 'library/downloads', label: 'Mes sons', icon: 'arrow-circle-down-fill', grad: 'linear-gradient(135deg,#30d39b,#1a8f6a)' })
   return (
     <div class="quick-grid">
+      <DailyMix />
       {items.slice(0, 8).map((i) => (
         <a class="quick" href={href(i.to)}>
           {i.art ? <Artwork src={i.art} /> : <div class="quick-ic" style={{ background: i.grad }}><Icon name={i.icon || 'playlist'} size={24} /></div>}
@@ -71,29 +74,16 @@ function DailyMix() {
   useEffect(() => { loadMix() }, [])
   const m = dailyMix.value
   if (!m?.tracks?.length) return null
-  const arts = [...new Set(m.tracks.map((t) => t.artwork).filter(Boolean))].slice(0, 4)
-  const names = [...new Set(m.tracks.map((t) => t.artist))].slice(0, 4).join(', ')
-  const min = Math.round(m.tracks.reduce((x, t) => x + (t.duration || 0), 0) / 60)
-  const day = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
   return (
-    <Section title="Ton mix du jour" sub="Nouveau chaque matin, d’après ce que tu écoutes">
-      <div class="mix-card">
-        <button class="mix-cover" onClick={() => playList(m.tracks, 0)} aria-label="Lire le mix du jour">
-          <div class="mix-mosaic">{arts.map((a) => <Artwork src={a} />)}</div>
-          <div class="mix-badge"><Icon name="sparkle-fill" size={14} />Mix du jour</div>
-        </button>
-        <div class="mix-info">
-          <div class="mix-day">{day}</div>
-          <div class="mix-names">{names} et d’autres</div>
-          <div class="dim small">{m.tracks.length} titres{min ? ` · ${min} min` : ''}</div>
-          <div class="row">
-            <button class="btn btn-fill btn-sm" onClick={() => playList(m.tracks, 0)}><Icon name="play-fill" size={16} />Lecture</button>
-            <button class="btn btn-tinted btn-sm" onClick={() => playList(m.tracks, 0, { shuffle: true, random: true })}><Icon name="shuffle" size={16} />Aléatoire</button>
-          </div>
-        </div>
-      </div>
-      <TrackGrid tracks={m.tracks} />
-    </Section>
+    <div class="quick mix-quick">
+      <button class="quick-ic" {...hoverProps(m.tracks[0])} onClick={() => playList(m.tracks, 0)} aria-label="Lire le mix du jour" title="Lire le mix du jour">
+        <Icon name="play-fill" size={22} />
+      </button>
+      <a href={href('mix')} aria-label="Voir les titres du mix du jour">
+        <span>Mix du jour</span>
+        <span class="dim small">{m.tracks.length} titre{m.tracks.length > 1 ? 's' : ''}</span>
+      </a>
+    </div>
   )
 }
 
@@ -106,7 +96,7 @@ function FromFamily() {
       <div class="add-list">
         {list.map((it) => (
           <div class="add-row">
-            <div class="add-main" role="button" onClick={() => playNow(it.track)}>
+            <div class="add-main" role="button" {...hoverProps(it.track)} onClick={() => playNow(it.track)}>
               <Artwork src={it.track?.artwork} size={44} />
               <div class="trow-main"><div class="ellipsis">{it.track?.title}</div><div class="ellipsis dim small">{it.track?.artist} · de {it.from}</div></div>
             </div>
@@ -129,22 +119,15 @@ export function Home() {
   return (
     <div class="view">
       <PageTitle right={<a class="home-avatar" href="#" onClick={(e) => { e.preventDefault(); openSheet('profiles') }} aria-label="Profils et réglages">{settings.value.avatar ? <span class="home-av-emoji">{settings.value.avatar}</span> : <Icon name="user-circle" size={22} />}</a>}>{greeting()}</PageTitle>
+      <SafariCard />
+      <BraveCard />
       <FromFamily />
       {fresh && <Welcome />}
       {!fresh && <Quick />}
-      {!fresh && <DailyMix />}
 
       {recent.length > 0 && (
         <Section title="Écoutés récemment">
-          <div class="recent-grid">{recent.slice(0, 12).map((t) => (
-            <button class="recent-card" onClick={() => playNow(t)} onContextMenu={(e) => { e.preventDefault(); openTrackMenu(e, t) }}>
-              <Artwork src={t.artwork} size={42} />
-              <span class="recent-txt">
-                <span class="recent-title"><span class="ellipsis">{t.title}</span>{t.explicit && <span class="explicit">E</span>}</span>
-                <span class="recent-sub ellipsis">Morceau · {t.artist}</span>
-              </span>
-            </button>
-          ))}</div>
+          <Shelf>{recent.slice(0, 20).map((t) => <Card key={t.id} item={t} sub={t.artist} onPlay={() => playNow(t)} />)}</Shelf>
         </Section>
       )}
 

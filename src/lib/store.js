@@ -313,7 +313,14 @@ const named = (n) => (n && n === famMeV.alias && famMeV.name ? famMeV.name : n)
 function sharedTrack(t) {
   const s = slim({ ...(tracks.value[t.id] || {}), ...t })
   const pick = settings.value.ytPicks?.[t.id]
+  const shared = famIO?.video?.(t.id)
   if (pick) { s.yt = pick; s.ytPick = 1 }
+  else if (shared && !s.ytPick && !String(s.ytBad || '').split(',').includes(shared)) {
+    s.yt = shared
+    s.ytv = 2
+  }
+  // Les refus personnels ne doivent pas écarter une vidéo pour la famille.
+  delete s.ytBad
   delete s.added
   return s
 }
@@ -379,8 +386,10 @@ export function saveBlindTest(game) {
 }
 
 // ---------- Fichiers (hors connexion) ----------
-export async function saveBlob(id, blob) {
-  await db.putBlob(id, blob)
+export async function saveBlob(id, blob, onlyNew = false) {
+  try { await db.putBlob(id, blob, onlyNew) } catch (e) {
+    if (!onlyNew || e.name !== 'ConstraintError') throw e
+  }
   const s = new Set(offline.value); s.add(id); offline.value = s
 }
 export async function deleteBlob(id) {

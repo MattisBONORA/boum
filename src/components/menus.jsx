@@ -1,26 +1,51 @@
+import { isBrave } from '../lib/brave.js'
+import { HelpSheet } from './help.jsx'
+import { onAudius, useAudius } from '../lib/audius-find.js'
+import { MobileHandoff } from './mobile-handoff.jsx'
+import { QueueHandoff } from './queue-handoff.jsx'
+import { MixSettings } from './mix.jsx'
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast, closeToast } from './toast.js'
-import { go, href } from '../lib/router.js'
-import { playNext, addToQueue, playList, removeFromQueue, current, replay } from '../lib/player.js'
-import { ytEnabled, searchVideos, pickVideo, pickedVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
+import { go, href, href as routeHref } from '../lib/router.js'
+import { nowOpen, playNext, addToQueue, playList, playNow, removeFromQueue, current, pendingTrack, replay } from '../lib/player.js'
+import { ytExtVer, pipActive, pipAvailable, showMiniPlayerButton, ytContent, ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
 import {
   toggleLike, likes, isInLibrary, addToLibrary, removeFromLibrary, playlistList, addToPlaylist, createPlaylist,
   removeFromPlaylist, offline, deletePlaylist, toggleAlbum, isAlbumSaved, playlists, tracks, canDeleteShared
 } from '../lib/store.js'
+import { attachFile } from '../lib/sources/local.js'
 import { canDownload, download, removeDownload } from '../lib/downloads.js'
 import { family, isFamilyMember, people, sendTrack, myUid } from '../lib/sync.js'
-import { videoOf } from '../lib/player.js'
-import { slim } from '../lib/store.js'
+import { search as searchAudio } from '../lib/sources/audius.js'
+import { directAudio } from '../lib/mobile-audio.js'
+import { lockedTracks, freeTracks, loadFree, playLocked } from '../lib/lockscreen.js'
+import { backgroundAudio, setBackgroundAudio, videoOf, usePhoneAudio, audioOnly, toggleAudioOnly, hasDirectAudio, handoff, audioMatch, selectAudioMatch, localId, pos, mode, curVideo } from '../lib/player.js'
+import { slim, getBlob } from '../lib/store.js'
 import { platformLinks, parseLink } from '../lib/sources/links.js'
-import { isMobile, fmtTime } from '../lib/util.js'
+import { isHandheld, isMobile, fmtTime, downloadFile } from '../lib/util.js'
 
 export const menu = signal(null)
 export const sheet = signal(null)
 
 export const openSheet = (type, props = {}) => { menu.value = null; sheet.value = { type, ...props } }
 export const closeSheet = () => { sheet.value = null }
+
+function chooseFile(t) {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'audio/*,.mp3,.m4a,.flac,.wav,.ogg,.opus,.aac'
+  input.onchange = async () => {
+    if (!input.files?.length) return
+    try {
+      await attachFile(t, input.files[0])
+      toast('Fichier associé · disponible écran verrouillé')
+      if (current.value?.id === t.id) replay()
+    } catch (e) { toast(e.message) }
+  }
+  input.click()
+}
 
 export function openTrackMenu(e, t, ctx = {}) {
   e?.preventDefault?.()
@@ -35,17 +60,19 @@ export function openTrackMenu(e, t, ctx = {}) {
     { icon: liked ? 'heart-fill' : 'heart', label: liked ? 'Je n’aime plus' : 'J’aime', run: () => toast(toggleLike(t) ? 'Ajouté à tes coups de cœur' : 'Retiré des coups de cœur', { icon: 'heart-fill' }) },
     !inLib && t.src !== 'local' && { icon: 'plus', label: 'Ajouter à la bibliothèque', run: () => { addToLibrary(t); toast('Ajouté à la bibliothèque') } },
     canDownload(t) && !off && { icon: 'arrow-circle-down', label: 'Télécharger', run: () => download(t) },
-    off && { icon: 'trash', label: t.src === 'local' ? 'Supprimer le fichier' : 'Supprimer le téléchargement', danger: true, run: () => removeDownload(t) },
+    !off && ['deezer', 'youtube'].includes(t.src) && { icon: 'upload-simple', label: 'Associer mon fichier audio…', run: () => chooseFile(t) },
+    off && { icon: 'trash', label: canDownload(t) ? 'Supprimer le téléchargement' : 'Supprimer le fichier de cet appareil', danger: true, run: () => removeDownload(t) },
     inLib && t.src !== 'local' && { icon: 'trash', label: 'Retirer de la bibliothèque', danger: true, run: () => { removeFromLibrary(t); toast('Retiré de la bibliothèque') } },
     ctx.playlistId && playlists.value[ctx.playlistId] && { icon: 'x', label: 'Retirer de cette playlist', danger: true, run: () => removeFromPlaylist(ctx.playlistId, ctx.index) },
     ctx.queue && { icon: 'x', label: 'Retirer de la file', run: () => removeFromQueue(ctx.index) },
     { sep: true },
     t.albumId?.startsWith('dz:') && { icon: 'vinyl-record', label: 'Aller à l’album', run: () => go('album/' + t.albumId) },
     t.artistId && !t.artistId.startsWith('lib:') && { icon: 'user', label: 'Aller à l’artiste', run: () => go('artist/' + t.artistId) },
+    onAudius(t) && { icon: 'music-notes', label: 'Écouter la version Audius', run: () => { useAudius(t); if (current.value?.id !== t.id) playNow(t) } },
     { icon: 'arrow-square-out', label: 'Ouvrir dans…', run: () => openSheet('openIn', { track: t }) },
-    ytEnabled() && !['local', 'audius', 'youtube', 'jamendo', 'archive'].includes(t.src) && { icon: 'warning', label: 'Mauvaise version (remix, live…)', run: () => reportBad(t) },
+    !['local', 'audius', 'youtube', 'jamendo', 'archive', 'soundcloud'].includes(t.src) && { icon: 'warning', label: 'Mauvaise version (remix, live…)', run: () => reportBad(t) },
     String((tracks.value[t.id] || t).ytBad || '') && { icon: 'arrow-u-up-left', label: 'Annuler « Mauvaise version »', run: () => { undoBadVersion(t); toast('Version d’origine remise', { icon: 'check-circle-fill' }); if (current.value?.id === t.id) replay() } },
-    ytEnabled() && !['local', 'audius', 'youtube', 'jamendo', 'archive'].includes(t.src) && { icon: 'youtube-logo', label: 'Changer de version…', run: () => openSheet('ytPick', { track: t }) },
+    !['local', 'audius', 'youtube', 'jamendo', 'archive', 'soundcloud'].includes(t.src) && { icon: 'youtube-logo', label: 'Changer de version…', run: () => openSheet('ytPick', { track: t }) },
     isFamilyMember() && people.value.length > 1 && { icon: 'paper-plane-tilt', label: 'Envoyer à quelqu’un de la famille', run: () => openSheet('sendTo', { track: t }) },
     { icon: 'share-network', label: 'Partager', run: () => shareTrack(t) }
   ].filter(Boolean)
@@ -162,8 +189,140 @@ export function PlaylistThumb({ p, size = 48 }) {
   return <Artwork src={p.cover || p.artwork} size={size} icon="playlist" />
 }
 
+function LocalFileLink({ id, track }) {
+  const [file, setFile] = useState(null)
+  useEffect(() => {
+    let mounted = true
+    getBlob(id).then((blob) => {
+      if (!mounted || !blob) return
+      const type = blob.type.split(';')[0]
+      const ext = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/aac': 'aac' }[type] || 'audio'
+      const name = (track.artist + ' - ' + track.title).replace(/[^a-zA-Z0-9À-ž ._-]/g, '_').slice(0, 100)
+      setFile(new File([blob], name + '.' + ext, { type }))
+    }).catch(() => {})
+    return () => { mounted = false }
+  }, [id])
+  if (!file) return null
+  const files = [file]
+  const share = navigator.canShare?.({ files })
+  return <button class="openin-btn" onClick={async () => {
+    if (!share) { downloadFile(file.name, file); return }
+    try { await navigator.share({ files }); handoff(); closeSheet() }
+    catch (e) { if (e.name !== 'AbortError') downloadFile(file.name, file) }
+  }}><Icon name="export" size={20} /><span>{share ? 'Envoyer le fichier vers VLC ou une autre app' : 'Enregistrer pour lire dans VLC'}</span></button>
+}
+
+// Réglages du morceau : mixage et arrière-plan, sans quitter le grand lecteur.
+function TrackSettings({ tab = 'mix' }) {
+  const [on, setOn] = useState(tab)
+  const t = current.value
+  if (!t) return null
+  return <>
+    <h3 class="sheet-title">Réglages du morceau</h3>
+    <div class="sheet-track"><Artwork src={t.artwork} size={48} /><div><div class="b ellipsis">{t.title}</div><div class="dim ellipsis">{t.artist}</div></div></div>
+    <div class="segmented ts-tabs" role="tablist">
+      {[['mix', 'Mixage'], ['background', 'Arrière-plan']].map(([id, name]) =>
+        <button key={id} role="tab" aria-selected={on === id} class={on === id ? 'on' : ''} onClick={() => setOn(id)}>{name}</button>)}
+    </div>
+    {on === 'mix' ? <MixSettings compact /> : <Background embedded />}
+    {mode.value === 'yt' && <button class="ts-ads" onClick={() => { closeSheet(); nowOpen.value = false; go('settings') }}>
+      <i class={ytExtVer.value || isBrave.value ? 'on' : ''} /><span>{ytExtVer.value ? 'Passe-pubs actif · ' + ytExtVer.value : isBrave.value ? 'Pubs bloquées par Brave' : 'Passe-pubs non détecté · les pubs durent en entier'}</span><Icon name="caret-right" size={14} class="dim2" />
+    </button>}
+  </>
+}
+
+// Une file qui continue écran verrouillé : fichiers et musique libre, jamais de vidéo.
+function LockedListening() {
+  useEffect(() => { loadFree() }, [])
+  const mine = lockedTracks().length
+  const free = freeTracks.value.length
+  return <button class="openin-btn bg-choice" disabled={!mine && !free} onClick={() => { if (playLocked()) { closeSheet(); toast('Tu peux verrouiller ton écran', { icon: 'lock' }) } }}>
+    <Icon name="lock" size={22} /><span><b>Écouter sans YouTube</b><small>{mine ? `Tes ${mine} titre${mine > 1 ? 's' : ''} en fichier ou libre${mine > 1 ? 's' : ''}${mine < 25 ? ', puis Audius' : ''}` : 'Des titres libres d’Audius'}. Rien à installer.</small></span>
+  </button>
+}
+
+function BackgroundState({ ok, children }) {
+  return <p class={'bg-state' + (ok ? ' ok' : '')}><Icon name={ok ? 'check-circle-fill' : 'warning'} size={24} /><span>{children}</span></p>
+}
+
+// Trois idées seulement : est-ce que ça continue, sinon que toucher, et le reste replié.
+function Background({ embedded }) {
+  const t = current.value
+  const [results, setResults] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (!t) return null
+  const id = t.src === 'soundcloud' ? null : curVideo.value || videoOf(t)
+  const local = localId(t)
+  const match = audioMatch(t)
+  const direct = ['file', 'stream', 'native'].includes(mode.value) || hasDirectAudio(t)
+  const phone = isHandheld()
+  const canSwitch = mode.value === 'yt' && !!directAudio(id)
+  const lookup = async () => {
+    setBusy(true)
+    setError('')
+    try { setResults({ id: t.id, list: await searchAudio(t.artist + ' ' + t.title, 5) }) }
+    catch { setError('Audius est indisponible pour le moment.') }
+    finally { setBusy(false) }
+  }
+  const vid = /^[a-zA-Z0-9_-]{11}$/.test(id || '') ? id : null
+  const time = mode.value === 'yt' ? Math.floor(pos.value) : 0
+  const href = vid && 'https://www.youtube.com/watch?v=' + vid + (time > 0 ? '&t=' + time + 's' : '')
+  const links = platformLinks({ ...t, yt: vid, link: t.src === 'soundcloud' ? t.link : t.src === 'deezer' && /^dz:\d+$/.test(t.id) ? 'https://www.deezer.com/track/' + t.id.slice(3) : '' })
+  const leave = () => { handoff(); closeSheet() }
+  return <>
+    {!embedded && <><h3 class="sheet-title">Arrière-plan</h3>
+    <div class="sheet-track"><Artwork src={t.artwork} size={48} /><div><div class="b ellipsis">{t.title}</div><div class="dim ellipsis">{t.artist}</div></div></div></>}
+    <BackgroundState ok={!phone || direct}>{!phone
+      ? <><b>Rien à faire.</b> La musique continue derrière tes autres fenêtres. Garde juste Boum ouvert.</>
+      : direct ? <><b>Ce titre continue écran éteint.</b> Rien à faire.</>
+      : canSwitch ? <><b>Ce titre peut continuer écran éteint.</b> Touche le premier bouton.</>
+      : <><b>Ce titre s’arrête quand tu éteins l’écran.</b> Le téléphone coupe les vidéos YouTube.</>}</BackgroundState>
+    {phone && <div class="openin bg-choices">
+      {canSwitch && <button class="openin-btn bg-choice" onClick={() => { usePhoneAudio(); closeSheet() }}><Icon name="speaker-high" size={22} /><span><b>Continuer en audio à {fmtTime(time)}</b><small>Ce titre seulement. Écran éteint possible.</small></span></button>}
+      <h4>{direct || canSwitch ? 'Pour toute ta file' : 'Pour écouter écran éteint, choisis'}</h4>
+      <QueueHandoff />
+      <LockedListening />
+    </div>}
+    <details class="bg-more"><summary>Autres options</summary><div class="openin">
+      {phone && <button class="openin-btn" aria-pressed={backgroundAudio.value} onClick={() => setBackgroundAudio(!backgroundAudio.value)}>
+        <Icon name={backgroundAudio.value ? 'check-circle-fill' : 'speaker-high'} size={20} />
+        <span>Priorité à l’arrière-plan · {backgroundAudio.value ? 'activée' : 'désactivée'}</span>
+      </button>}
+      {phone && <p class="dim small">Boum choisit le lecteur audio du téléphone dès qu’il le peut, sans égaliseur.</p>}
+      {phone && !local && href && <MobileHandoff key={t.id} track={t} url={href} />}
+      {mode.value === 'yt' && pipAvailable.value && ytContent.value && !pipActive.value && <>
+        <button class="openin-btn" onClick={() => { showMiniPlayerButton(); closeSheet() }}><Icon name="play-circle-fill" size={20} /><span>Utiliser la mini-fenêtre</span></button>
+        <p class="dim small">Touche ensuite « Mini-fenêtre » en haut de l’écran pour changer d’app. Le verrouillage peut interrompre la vidéo.</p>
+      </>}
+      {direct && <button class="openin-btn" onClick={() => { toggleAudioOnly(); closeSheet() }}><Icon name="speaker-high" size={20} /><span>{audioOnly.value ? 'Quitter le mode Audio seul' : 'Enchaîner en audio seul'}</span></button>}
+      {local && <LocalFileLink key={local} id={local} track={t} />}
+      {!local && ['deezer', 'youtube', 'soundcloud'].includes(t.src) && <>
+        <button class="openin-btn" onClick={() => { closeSheet(); chooseFile(t) }}><Icon name="upload-simple" size={20} /><span>Associer mon fichier audio</span></button>
+        {phone && <p class="dim small">Tu as des MP3 ? Importe-les dans <a class="link" href={routeHref('library')} onClick={() => { closeSheet(); nowOpen.value = false }}>Bibliothèque</a> : Boum les lit à la place de YouTube.</p>}
+        {match
+          ? <button class="openin-btn" onClick={() => { selectAudioMatch(t, null); closeSheet() }}>Retirer la version Audius</button>
+          : <button class="openin-btn" disabled={busy} onClick={lookup}><Icon name="magnifying-glass" size={20} /><span>{busy ? 'Recherche…' : 'Chercher sur Audius · sans crédit'}</span></button>}
+        {error && <p class="dim small">{error}</p>}
+        {!match && results?.id === t.id && <>
+          <p class="small">{results.list.length ? 'Touche une version pour la lire et la garder sur ton compte.' : 'Aucune version disponible sur Audius.'}</p>
+          {results.list.map((r) => <button class="pl-pick" key={r.id} onClick={() => { selectAudioMatch(t, r.id); closeSheet() }}>
+            <Artwork src={r.artwork} size={40} /><div class="pl-pick-txt"><div class="ellipsis">{r.title}</div><div class="dim ellipsis">{r.artist} · {fmtTime(r.duration)}</div></div>
+          </button>)}
+        </>}
+      </>}
+      {!local && <>
+        <p class="dim small">Continuer ce titre dans une autre app :</p>
+        {href && <a class="openin-btn youtube" href={href} target="_blank" rel="noopener noreferrer" onClick={leave}><Icon name="youtube-logo" size={20} /><span>Ouvrir sur YouTube{time > 0 ? ' à ' + fmtTime(time) : ''}</span></a>}
+        {links.filter((l) => ['apple', 'spotify', 'youtube', 'deezer'].includes(l.id) || (t.src === 'soundcloud' && l.id === 'soundcloud')).map((l) =>
+          <a class={`openin-btn ${l.id}`} key={l.id} href={l.url} target="_blank" rel="noopener noreferrer" onClick={leave}><Icon name={l.icon} size={20} /><span>{l.url.includes('/search') ? 'Chercher dans ' : 'Ouvrir dans '}{l.name}</span></a>)}
+      </>}
+    </div></details>
+  </>
+}
+
 function OpenIn({ track: t }) {
-  const links = platformLinks(t)
+  const links = platformLinks({ ...t, yt: videoOf(t) })
   const open = async (l) => {
     let url = l.url
     if (l.resolve) { const exact = await l.resolve(); if (exact) url = exact }
@@ -216,11 +375,15 @@ function Confirm({ title, text, ok = 'OK', danger, onOk }) {
 // Mauvaise version (fausse « exclu », version IA, live…) : on choisit la bonne vidéo YouTube,
 // ou on colle un lien. Le choix est gardé et synchronisé.
 function YtPick({ track: t }) {
-  const [list, setList] = useState(null)
+  const [list, setList] = useState([])
   const [err, setErr] = useState('')
   const [link, setLink] = useState('')
-  const cur = pickedVideo(t) || tracks.value[t.id]?.yt || t.yt
-  useEffect(() => { searchVideos(t).then(setList).catch((e) => { setErr(e.message); setList([]) }) }, [])
+  const cur = videoOf(t)
+  const search = () => {
+    setErr('')
+    setList(null)
+    searchVideos(t).then((results) => { setList(results); if (!results.length) setErr('Aucune vidéo trouvée.') }).catch((e) => { setErr(e.message); setList([]) })
+  }
   const choose = (id) => {
     pickVideo(t, id)
     closeSheet()
@@ -242,7 +405,8 @@ function YtPick({ track: t }) {
         : (
           <div class="pl-pick-list yt-pick-list">
             {err && <p class="dim sheet-text">{err}</p>}
-            {!err && !list.length && <p class="dim sheet-text">Aucune vidéo trouvée.</p>}
+            {!list.length && <p class="dim sheet-text">Colle un lien YouTube pour partager cette version avec la famille sans utiliser de crédit.</p>}
+            {!list.length && ytEnabled() && !searchesOut() && <button class="btn btn-tinted btn-sm" onClick={search}>Chercher des versions · 1 recherche</button>}
             {list.map((c) => (
               <button class={`pl-pick yt-pick ${c.id === cur ? 'on' : ''}`} onClick={() => choose(c.id)}>
                 <img class="yt-pick-img" src={`https://i.ytimg.com/vi/${c.id}/mqdefault.jpg`} alt="" loading="lazy" />
@@ -297,7 +461,7 @@ function SendTo({ track: t }) {
   )
 }
 
-const SHEETS = { addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm, ytPick: YtPick, sendTo: SendTo }
+const SHEETS = { help: HelpSheet, trackSettings: TrackSettings, background: Background, addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm, ytPick: YtPick, sendTo: SendTo }
 export const registerSheet = (type, comp) => { SHEETS[type] = comp }
 
 function Sheet() {
@@ -324,6 +488,9 @@ function Sheet() {
 function Toasts() {
   return (
     <div class="toasts" aria-live="polite">
+      {pendingTrack.value && !toasts.value.length && (
+        <div class="toast"><span>« {pendingTrack.value.title} » sera joué dès la fin de la pub.</span></div>
+      )}
       {toasts.value.map((t) => (
         t.action
           ? <button class="toast toast-action" key={t.id} onClick={() => { closeToast(t.id); t.action.run() }}>{t.icon && <Icon name={t.icon} size={18} />}<span>{t.msg}</span><b class="toast-btn">{t.action.label}</b></button>

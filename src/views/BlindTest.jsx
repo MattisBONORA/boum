@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { PageTitle, Icon, Artwork, Spinner } from '../components/ui.jsx'
+import { PageTitle, Icon, Artwork, Spinner, hoverProps } from '../components/ui.jsx'
 import { bt, saveBlindTest, playlistList, playlistTracks, likes, toggleLike } from '../lib/store.js'
 import { pause, playList, playNow } from '../lib/player.js'
 import { route, go } from '../lib/router.js'
@@ -205,7 +205,7 @@ function Results({ result, onReplay, onThemes, onHome }) {
             {result.history.map((h, i) => {
               const liked = !!likes.value[h.track.id]
               return (
-                <div class="bt-hist-row" onClick={() => playNow(h.track)} role="button">
+                <div class="bt-hist-row" {...hoverProps(h.track)} onClick={() => playNow(h.track)} role="button">
                   <Artwork src={h.track.artwork} size={46} />
                   <span class="bt-hist-txt"><span class="ellipsis">{h.track.title}</span><span class="ellipsis dim">{h.track.artist}{party && h.by != null ? ` · ${result.players[h.by].name}` : ''}</span></span>
                   <Icon name={h.ok ? 'check-circle-fill' : 'x-circle-fill'} size={20} class={h.ok ? 'bt-ok' : 'bt-ko'} />
@@ -254,6 +254,7 @@ export function BlindTest() {
       if (m === 'family') {
         const rounds = await buildRounds(p.tracks, clip.current)
         const code = await createRoom({ theme: p.label || th.label, rounds })
+        setPool(p.tracks)
         setRoom(code)
         setStep('family')
         return
@@ -285,7 +286,7 @@ export function BlindTest() {
   const joinCode = route.value.query.join
   useEffect(() => { if (joinCode) join(joinCode) }, [joinCode])
   if (step === 'home') body = <Home preset={preset} onPick={pickMode} onJoin={join} clearPreset={() => { setPreset(null); go('blindtest') }} />
-  else if (step === 'family' && room) body = <FamilyGame key={room} code={room} clip={clip.current} onQuit={() => { setRoom(null); toHome() }} />
+  else if (step === 'family' && room) body = <FamilyGame key={room} code={room} pool={pool} onJoin={join} clip={clip.current} onQuit={() => { setRoom(null); toHome() }} />
   else if (step === 'setup') body = <PartySetup players={players} setPlayers={setPlayers} onBack={toHome} onNext={() => (preset ? start(preset, 'party') : setStep('theme'))} />
   else if (step === 'theme') body = <ThemePicker mode={mode} onStart={(t) => start(t)} onBack={() => setStep(mode === 'party' ? 'setup' : 'home')} />
   else if (step === 'loading') {

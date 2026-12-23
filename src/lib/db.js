@@ -22,8 +22,22 @@ export const db = {
     for (const r of rs) tx.store.put(r)
     await tx.done
   },
-  getBlob: async (k) => (await dbp).get('blobs', k),
-  putBlob: async (k, b) => (await dbp).put('blobs', b, k),
+  async getBlob(k) {
+    const value = await (await dbp).get('blobs', k)
+    return value?.bytes instanceof ArrayBuffer ? new Blob([value.bytes], { type: value.type }) : value
+  },
+  async putBlob(k, blob, onlyNew = false) {
+    const method = onlyNew ? 'add' : 'put'
+    const db = await dbp
+    try {
+      await db[method]('blobs', blob, k)
+    } catch (e) {
+      // Certains contextes WebKit refusent un Blob dans IndexedDB, même
+      // quand ils acceptent les octets. Ne pas réessayer en cas de quota.
+      if (e.name !== 'UnknownError' || !/blob|file/i.test(e.message)) throw e
+      await db[method]('blobs', { bytes: await blob.arrayBuffer(), type: blob.type }, k)
+    }
+  },
   delBlob: async (k) => (await dbp).delete('blobs', k),
   blobKeys: async () => (await dbp).getAllKeys('blobs'),
   kvGet: async (k) => (await dbp).get('kv', k),
@@ -32,6 +46,22 @@ export const db = {
     const d = await dbp
     await Promise.all(['records', 'blobs', 'kv'].map((s) => d.clear(s)))
   }
+}
+
+// Un curseur évite de charger tous les fichiers en mémoire, notamment
+// les anciennes copies WebKit enregistrées sous forme d’ArrayBuffer.
+export async function offlineStorage(cancelled = () => false) {
+  const d = await dbp
+  let cursor = await d.transaction('blobs').store.openCursor()
+  let bytes = 0, count = 0
+  while (cursor) {
+    if (cancelled()) return null
+    const file = cursor.value
+    bytes += file.size ?? file.bytes.byteLength
+    count++
+    cursor = await cursor.continue()
+  }
+  return { bytes, count }
 }
 
 export async function storageEstimate() {

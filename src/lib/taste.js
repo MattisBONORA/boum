@@ -45,17 +45,32 @@ export function artistScores() {
 }
 
 // Tirage pondéré de n artistes parmi les mieux notés (un peu de hasard pour varier).
-export function pickSeeds(n = 3) {
+// La racine évite qu'un seul artiste très écouté sorte à chaque fois.
+export function pickSeeds(n = 3, rnd = Math.random) {
   const s = artistScores()
-  const pool = Object.entries(s).filter(([, v]) => v > 0.5).sort((a, b) => b[1] - a[1]).slice(0, 25)
+  const pool = Object.entries(s).filter(([, v]) => v > 0.5).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a, v]) => [a, Math.sqrt(v)])
   const out = []
   while (out.length < n && pool.length) {
     const total = pool.reduce((x, [, v]) => x + v, 0)
-    let r = Math.random() * total
+    let r = rnd() * total
     const i = pool.findIndex(([, v]) => (r -= v) <= 0)
     out.push(pool.splice(Math.max(0, i), 1)[0][0])
   }
   return out
 }
+
+// Titres passés avec « Suivant » dans les premières secondes : plus proposés pendant 14 jours.
+// Un titre choisi par Boum compte aussi un peu contre son artiste. Un coup de cœur ne compte pas.
+const SKIPS = 'boum-skips'
+let skips = null
+const loadSkips = () => { if (!skips) { try { skips = JSON.parse(localStorage.getItem(SKIPS) || '{}') || {} } catch { skips = {} } } return skips }
+export function noteSkip(t, suggested) {
+  if (!t || likes.value[t.id]) return
+  const all = { ...loadSkips(), [t.id]: Date.now() }
+  skips = Object.fromEntries(Object.entries(all).sort((a, b) => a[1] - b[1]).slice(-300))
+  try { localStorage.setItem(SKIPS, JSON.stringify(skips)) } catch {}
+  if (suggested) nudge(t, -0.4)
+}
+export const wasSkipped = (id) => Date.now() - (loadSkips()[id] || 0) < 14 * 24 * 3600e3
 
 export const disliked = (artistId) => (load().a[artistId] || 0) <= -3

@@ -25,7 +25,7 @@
 .bt-daily-s { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bt-daily-go { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 14px; color: #5fe3b3; flex: none; }
 
-.bt-modes { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.bt-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
 .bt-mode {
   position: relative; overflow: hidden; isolation: isolate; min-height: 176px; padding: 18px; border-radius: 22px; text-align: left; color: #fff;
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px; box-shadow: 0 14px 34px rgba(0,0,0,.35);

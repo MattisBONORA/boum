@@ -7,6 +7,21 @@ Boum est un lecteur de musique personnel façon Apple Music. C'est une web app i
 - Dépôt : github.com/MattisBONORA/boum
 - Projet Firebase : `boum-musique`
 
+## ⚠️ IMPORTANT : ne pas toucher à la piste audio directe YouTube
+**Interdiction de modifier, « nettoyer », remplacer ou supprimer cette partie sans l'accord explicite du propriétaire, demandé AVANT.** Si une autre modification risque de la toucher, même indirectement, il faut s'arrêter, le lui dire et attendre sa réponse.
+
+Sur téléphone, le script récupère la piste audio publique que le lecteur YouTube fournit parfois, et Boum la lit avec son propre lecteur audio. Fichiers et fonctions concernés :
+- `extension/passe-pubs.js` : `offerAudio`, les messages `track` et `audio`.
+- `src/lib/mobile-audio.js` : tout le fichier.
+- `src/lib/youtube.js` : `requestPhoneAudio`, `askForAudio` et la réception du message `audio`.
+- `src/lib/player.js` : `nativeFor`, `startNative`, `preferPhoneAudio`, `usePhoneAudio` et la reprise en vidéo si la piste échoue.
+
+L'adresse de cette piste est temporaire : elle reste en mémoire dans l'onglet, jamais dans la base locale, la synchro ou le journal.
+
+Le script mobile (`scripts/zip-ext.mjs`) s'installe en `@inject-into content` : il essaie d'abord de démarrer dans la page, dont la piste audio directe a besoin, puis dans l'espace de l'extension si YouTube refuse (Trusted Types). **Garder les deux essais, dans cet ordre.**
+
+Plus généralement : **ne rien retirer de ce qui marche déjà sans demander avant.**
+
 ## Langue
 - **Tout en français**, en tutoyant l'utilisateur : l'interface de l'app, les commentaires du code, les messages de commit, les réponses.
 - L'interface emploie les guillemets « … », l'apostrophe typographique ’ et des phrases courtes.
@@ -17,18 +32,20 @@ Boum est un lecteur de musique personnel façon Apple Music. C'est une web app i
 - Commandes : `npm install`, `npm run dev` (http://localhost:5173) et `npm run build` (produit `dist/`). `prebuild` zippe `extension/` dans `public/boum-extension.zip`.
 - Fins de ligne : la plupart des fichiers sont en CRLF. Il faut garder le format existant.
 
-## Les deux versions
+## Les versions
 | | Branche | Adresse |
 |---|---|---|
 | Principale | `main` | /boum/ |
 | Test | `codex/mobile-audio` | /boum/test/ |
-| Test 2 | `test-2` | /boum/test2/ |
+| Test 2 | `test-2` (partie de la version test le 22/12/2026) | /boum/test2/ |
+| Test 3 | `test-3` (partie de test 2 le 23/12/2026) : Boum installé comme application depuis **Brave** | /boum/test3/ |
 
-- `.github/workflows/deploy.yml` construit **les deux** à chaque push sur l'une ou l'autre branche, mais le workflow tourne depuis `main`. Pousser sur `main` republie donc les deux. Un commit vide sur `main` republie la version test.
-- La version test est isolée : ses clés localStorage sont préfixées `test:` et ses bases IndexedDB s'appellent `test-boum…`. Les données du compte (bibliothèque, playlists, écoutes) restent synchronisées par Firestore.
+**Depuis le 23/12/2026, `main` contient le code de test 3**, à la demande du propriétaire. L'ancienne version principale est gardée dans la branche `sauvegarde-main-2026-12-23`. Le même code sert aux deux : `vite.config.js` reconnaît le dossier de construction (`test3-src`) pour le nom de l'app et le cache, et `index.html` reconnaît l'adresse. Pour publier : tester sur `test-3`, puis fusionner dans `main`.
+
+- `.github/workflows/deploy.yml` construit **les trois** à chaque push sur l'une des branches, mais le workflow tourne depuis `main`. Pousser sur `main` republie donc tout. Un commit vide sur `main` republie les versions test. Si test 2 ne se construit pas, les deux autres sont publiées quand même.
+- La version test est isolée : ses clés localStorage sont préfixées `test:` et ses bases IndexedDB s'appellent `test-boum…` (`test2:` et `test2-boum…` pour test 2). Les données du compte (bibliothèque, playlists, écoutes) restent synchronisées par Firestore.
 - Les lecteurs ne sont pas les mêmes :
-  - `main` prépare plusieurs titres à l'avance (jusqu'à 7 sur PC, 3 sur iOS) et attend 8 s au plus.
-  - La version test utilise un système de « relais » (voir plus bas).
+  - `main` et test 3 utilisent le même système de « relais » que la version test (voir plus bas).
 - Une correction d'interface ou de bibliothèque se fait en général **sur les deux branches**.
 
 ## Arborescence
@@ -38,9 +55,12 @@ Boum est un lecteur de musique personnel façon Apple Music. C'est une web app i
   - `sync.js` : compte Firebase, synchro, **famille**. On y trouve le catalogue de vidéos partagé (`famVideos`), les salons de blind test, les stats et `isFamilyMember()`.
   - `player.js` : file d'attente, lecture, historique, préparation du suivant, intros sautées. C'est le cœur de l'app.
   - `youtube.js` : le lecteur YouTube IFrame officiel, la détection des pubs, la préparation et la recherche de vidéo (`findVideo`, `knownVideo`, `sharedFind`).
+  - `smart.js` : aléatoire (artistes espacés, titres récents plus loin), lecture automatique (`moreLike`) et notes des titres (`rank`). `mix.js` : Mix du jour.
+  - `equalizer.js` : mixage des sources audio. Pour YouTube, `extension/passe-pubs.js` refait les mêmes filtres : **changer les deux ensemble**.
   - `sources/` : Deezer (catalogue et extraits de 30 s), Audius, Jamendo et Internet Archive (titres complets libres), fichiers locaux, paroles (LRCLIB), segments (intros).
   - `profiles.js` (avatars), `downloads.js` (hors connexion), `taste.js`, `recent.js`, `famstats.js`, `ambient.js`.
 - `src/components/`
+  - `mix.jsx` : le mixage, affiché dans les Réglages et dans « Réglages du morceau » (feuille `trackSettings`).
   - `player-ui.jsx` : mini-lecteur, grand lecteur, file « À suivre » et historique.
   - `ui.jsx` : lignes de titre, cartes.
   - `menus.jsx` : menus « … », feuilles et notifications.
@@ -54,16 +74,66 @@ Boum est un lecteur de musique personnel façon Apple Music. C'est une web app i
 - **Titres du catalogue Deezer :** ils sont lus en entier par le **lecteur YouTube officiel** intégré, avec une vidéo trouvée par recherche. YouTube peut y mettre des pubs.
 - La vidéo choisie pour chaque titre est mémorisée (`t.yt`) et partagée avec la famille (`shareVideo`), ce qui évite de dépenser le quota de recherche.
 - **Relais, version test :** des lecteurs YouTube cachés et muets chargent le titre suivant à l'avance. Ils laissent passer sa pub, puis s'arrêtent au début du morceau : c'est l'état « prêt ». Au changement de titre, le relais prend la main en fondu.
-  - Sur ordinateur, il y a 2 relais : un pour le suivant, un pour le titre survolé 1 s ou choisi pendant l'écoute.
+  - Sur ordinateur, il y a 3 relais (2 si la mémoire est faible) : le suivant (`next`) et les titres survolés ou choisis, qui restent prêts. Pas de deuxième titre d'avance : essayé puis retiré à la demande du propriétaire. `setWarmRoles` remet les rôles quand la file change, sans rien recharger.
+  - `openPlayers` ouvre ces lecteurs vides 1,2 s après l'ouverture de l'app, sur ordinateur seulement : un titre y démarre en 0,6 s au lieu de 1,5 s (hors pub).
+  - Survol : la préparation démarre au bout de 0,35 s (0,25 s dans la file et l'historique) si la vidéo est déjà connue, sinon à 1 s (pas de recherche avant, à cause du quota). L'anneau apparaît toujours à 1 s. Les boutons « Lire » (`prep` de `Btn`) et « Lecture » préparent aussi leur titre au survol.
+  - Vérification rapide (`quickConfirm`, ordinateur seulement) : à l'événement « lecture », bonne vidéo et bonne durée suffisent. Mesuré dans Brave le 23/12/2026 sur 8 titres : son à 0,9 s au lieu de 1,8 s. Le téléphone garde les deux mesures (`sampleStartup`).
+  - À l'ouverture sur ordinateur, le titre laissé en attente se prépare tout seul (`prepCurrent`).
+  - Un titre sans nouvelles pendant 25 s (`STALL_MAX`, pub ou non) est réessayé une fois sur un lecteur neuf, sans couper la musique en cours. Ne pas redescendre : dans Brave, « Get Lucky » a mis jusqu'à 18,7 s, et relancer à 12 s remettait l'attente à zéro jusqu'à « Réessayer ». Sur téléphone, le lecteur principal suit `startLimit` (s'il annonce « je charge » : 25 s sur Android, 10 s sur iPhone car Safari peut y rester bloqué pour toujours ; 5 s s'il est vraiment bloqué).
+  - Sur ordinateur, le suivant se prépare aussi quand Boum est caché derrière une autre fenêtre (`asleep` ne vaut que pour le téléphone). Sans cela, mesuré dans Chrome : 17,8 s et 5,4 s d'attente au lieu de 0,4 s.
+  - Un lecteur neuf pour chaque titre ne réduit pas les pubs (essayé le 23/12/2026) : YouTube décide par visite.
+  - Un suivant en échec est réessayé au bout de 31 s.
   - Sur téléphone, il y a 1 seul relais, pour la batterie.
   - Un titre choisi pendant l'écoute attend que sa pub soit passée avant de couper le titre en cours.
 - Diagnostic : `boumDiag()` dans la console. En mode dev, `window.__boum` et `window.__boumYt` sont disponibles.
   - **Ne pas réimporter `/src/lib/player.js` depuis la console** : cela crée un 2ᵉ lecteur qui écrase le premier.
 
+## Test 3 : application installée depuis Brave
+- `src/lib/brave.js` (détection, installation) et `src/components/brave.jsx` (carte de l'accueil).
+- Mesuré le 23/12/2026 sur Windows, en fenêtre d'application : Brave retire `adPlacements` et `adSlots` du lecteur intégré (0 pub prévue sur 4 titres, contre 1 par titre dans Chrome).
+- Un lecteur YouTube ouvert avant l'arrivée des listes de Brave (juste après son installation) garde ses pubs jusqu'au rechargement de la page. `src/lib/brave-ads.js` propose alors de recharger.
+- L'extension reste utile dans Brave pour le gain et le mixage des vidéos YouTube. Elle n'entre pas dans les lecteurs déjà ouverts : il faut recharger Boum après l'installation.
+- `src/lib/audius-find.js` : « Ce son est sur Audius ». Une recherche par titre après 4 s d'écoute, réponse gardée 30 jours (7 jours si rien). Le message revient à chaque visite et la pastille « Sur Audius, sans pub » reste dans le lecteur. Peu de tubes y sont : 5 titres sur 66 essayés. `sameTrack` est strict : compte de l'artiste, même titre, durée à 4 s près. Jamais de changement de version sans un geste.
+- iPhone : une icône d'écran d'accueil tourne avec le moteur de Safari, jamais avec Brave. Depuis iOS 26, « Ouvrir comme app web » laisse choisir : éteint = Safari avec le passe-pubs, allumé = plein écran sans passe-pubs.
+- Android : l'icône créée **depuis Brave** tourne dans Brave. Depuis Brave 1.101 (fin 2026), elle ouvre le site en plein écran (ticket brave-browser 59791) ; avant, la barre d'adresse pouvait rester (56133). Une icône créée depuis Chrome reste dans Chrome, avec les pubs. Pas encore essayé sur un vrai téléphone.
+
+## Téléphone (test 3) : moins de pubs et aide simple
+- Sur téléphone, `ensurePlayer` ouvre le lecteur officiel `youtube-nocookie.com` (`privateHost`). Mesuré le 23/12/2026 dans Chrome en mode téléphone, démarrages avec pub : iPhone 8 sur 30 au lieu de 27 sur 30, Android 13 sur 20 au lieu de 18 sur 20. Jamais essayé sur un vrai iPhone. S'il ne répond pas en 6 s, retour à `youtube.com`. L'ordinateur garde `youtube.com`.
+- Avec le passe-pubs, son au bout de 6,7 s en moyenne au lieu de 8,6 s (10 titres), mais encore 12,8 et 15,8 s au pire. Sans passe-pubs, une pub longue peut dépasser 35 s : **aucune limite à 10 s n'est garantie**.
+- Dans Userscripts et Tampermonkey, `youtube-nocookie.com` doit être autorisé aussi, sinon le script ne démarre pas.
+- `pagePrep` (bouton « Lire », page d'artiste) : une page ouverte 0,8 s prépare son premier titre, seulement si rien ne joue, hors mode éco et sans recherche YouTube. Mesuré avec de vraies pubs : 0,8 s d'attente si la page est ouverte depuis 8 s, 5,9 s après 3 s, 7,1 s sans préparation.
+- Toucher « Lire » pendant la préparation la reprend (`reprise` dans `ytLoad`). Avant, un nettoyage la jetait dès que la file changeait.
+- Sans passe-pubs, une pub de plus de 10 s fait rouvrir le titre dans un **lecteur neuf**, 3 fois au plus (`reopened`). Recharger le même lecteur ne sert à rien : YouTube y remet d'autres pubs. Mesuré sur 10 titres sans préparation : 5 s en moyenne, 16,4 s au pire. Sur 5 autres essais, un titre a encore dépassé 40 s (trois longues pubs de suite).
+- À l'ouverture, le titre laissé en attente se prépare aussi sur téléphone (`prepCurrent(true)`), sauf en mode éco ou en économie de données.
+- `src/components/help.jsx` : « Aide simple » (feuille `help`, ouverte depuis l'accueil et en haut des Réglages). Seulement les étapes de l'appareil utilisé, des mots de tous les jours, texte de 17 px et boutons de 52 px. Ne jamais y dire qu'un navigateur est obligatoire.
+
+## iPhone : icône et passe-pubs
+- iOS ne lance pas les extensions de Safari dans une app web ouverte en plein écran depuis l'écran d'accueil. Aucun code de la page ne peut le contourner.
+- Test 2 retire donc le mode plein écran sur iPhone (`index.html`) pour que l'icône ouvre Safari. Depuis iOS 26, il faut aussi désactiver « Ouvrir comme app web » à l'ajout. `src/components/safari.jsx` guide l'utilisateur.
+
+## Après une pub coupée
+- Le script coupe la pub en 0,3 à 1,2 s, mais YouTube retient ensuite le morceau pendant la durée minimale de la pub : 4 à 5 s pour une pub que l'on peut ignorer, toute sa durée sinon (16,5 s mesurées, sans doute deux pubs). Mesuré le 23/12/2026 dans un vrai journal : couper la pub plus vite ne fait rien gagner. **Ne jamais recharger la vidéo pendant cette attente** : une nouvelle série de pubs repart (`held` dans `youtube.js`). Le seul moyen de ne pas attendre est de préparer le titre à l'avance.
+- Une recherche « artiste titre » sans aucun résultat est refaite une fois avec « titre - artiste audio ».
+- `src/lib/queue-link.js` et `queue-handoff.jsx` : « Toute la file dans Brave » envoie jusqu’à 50 vidéos en un seul lien `watch_videos`. YouTube en fait une playlist, et le navigateur choisi enchaîne.
+- `src/lib/lockscreen.js` : « Écouter écran verrouillé », uniquement des fichiers et de la musique libre.
+
+- Écran « Arrière-plan » (`Background` dans `menus.jsx`) : un état, deux choix au plus, tout le reste dans « Autres options ». Ne pas y rajouter de texte visible.
+
+## Mode économie d'énergie (téléphone)
+- L'interface pèse peu : ce qui coûte, c'est **l'écran allumé** et **la vidéo YouTube décodée** alors qu'elle est cachée.
+- `src/lib/night.js` et `src/components/night-screen.jsx` : écran noir après 30 s sans toucher (réglage « Écran noir pendant l’écoute »), ou tout de suite avec le bouton du lecteur éco. Le verrou d'écran (`wakeLock`) n'est demandé que pour un titre YouTube.
+- Script 1.15 : le message `session` porte `eco`, et `smallVideo` demande du 144p au lecteur. Mesuré : 854×480 → 256×144, même piste sonore. La taille du lecteur ne change rien à la qualité envoyée. Sur ordinateur, la 1.14 suffit.
+- En éco, pas de flou, d'ombre ni d'animation (fin de `player.css`).
+- `artSize` (`ui.jsx`) choisit la taille des pochettes Deezer. Ne pas afficher `t.artwork` (1000 px) directement dans une vignette.
+
 ## Règles non négociables
 - **Une seule clé YouTube Data API.** Pas de rotation de plusieurs clés pour contourner le quota.
 - Ne jamais écrire de clé, de mot de passe ou de jeton dans le code ou dans un commit au-delà de ce qui existe déjà dans `src/config.js`.
 - Ne pas modifier les réglages synchronisés d'un utilisateur (lecture auto, avatar…) pour faire un test.
+
+## Tests
+- `node --test tests/` a besoin d'un navigateur. Avec le Chrome installé : variable `CHROMIUM_PATH` vers `chrome.exe`, et `BOUM_TEST_PORT=5199` si le port 5173 est pris. Lancer `node scripts/zip-ext.mjs` avant si `extension/` a changé.
+- « Extrait expiré, renouvellement Deezer… » échouait déjà avant la version 1.14 du script.
 
 ## Habitudes
 - Commits en français. Il faut tester dans le navigateur avant de publier : `npm run dev`, et pour les essais le volume de Boum à 0.

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { lazy as lazy0, Suspense } from 'preact/compat'
 import { Component } from 'preact'
 
@@ -27,14 +27,19 @@ class Safe extends Component {
 import { route, href, go, setScroller } from './lib/router.js'
 import { Icon, Artwork, Loading } from './components/ui.jsx'
 import { Overlays, registerSheet } from './components/menus.jsx'
-import { TopBar, MiniPlayer, NowPlaying, SidePanel, Karaoke } from './components/player-ui.jsx'
+import { SoundPrompt, TopBar, MiniPlayer, NowPlaying, SidePanel, Karaoke } from './components/player-ui.jsx'
 import { playlistList, playlistTracks, likedTracks, ready } from './lib/store.js'
-import { nowOpen } from './lib/player.js'
+import { scMessage, publicLink } from './lib/sources/soundcloud.js'
+import { nowOpen, displayedTrack, current, mode } from './lib/player.js'
+import { energySaver } from './lib/youtube.js'
+import { asleep } from './lib/night.js'
+import { NightScreen } from './components/night-screen.jsx'
+import { isStandalone } from './lib/util.js'
 import { APP_NAME } from './config.js'
 import { Home } from './views/Home.jsx'
 import { Search } from './views/Search.jsx'
 import { Library } from './views/Library.jsx'
-import { Album, Playlist, Liked, ExportSheet } from './views/Collection.jsx'
+import { Album, Playlist, Liked, Mix, ExportSheet } from './views/Collection.jsx'
 import { Artist } from './views/Artist.jsx'
 import { Explore, Genre, Category, RadioPage } from './views/Explore.jsx'
 import { Settings } from './views/Settings.jsx'
@@ -53,7 +58,7 @@ registerSheet('exportPl', ExportSheet)
 registerSheet('profiles', ProfilesSheet)
 
 const VIEWS = {
-  home: Home, search: Search, library: Library, album: Album, playlist: Playlist, liked: Liked,
+  home: Home, mix: Mix, search: Search, library: Library, album: Album, playlist: Playlist, liked: Liked,
   artist: Artist, explore: Explore, genre: Genre, cat: Category, radio: RadioPage, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats, swipe: Swipe, famille: FamilyRecap
 }
 
@@ -88,7 +93,7 @@ function Sidebar() {
         <input class="input" name="q" type="search" placeholder="Rechercher" onFocus={() => r.name !== 'search' && go('search')} />
       </form>
       <div class="side-group">
-        <SideLink to="" icon="house-fill" label="Accueil" active={is('home')} />
+        <SideLink to="" icon="house-fill" label="Accueil" active={is('home') || is('mix')} />
         <SideLink to="explore" icon="squares-four-fill" label="Explorer" active={is('explore') || is('genre') || is('cat') || is('radio')} />
         <SideLink to="swipe" icon="cards-three-fill" label="Swipe" active={is('swipe')} />
         <SideLink to="blindtest" icon="lightning-fill" label="Blind test" active={is('blindtest')} />
@@ -131,16 +136,36 @@ function TabBar() {
     <nav class="tabbar">
       {tabs.map(([to, key, ic, label]) => {
         const on = n === key || (key === 'library' && libLike && n !== 'library' ? false : false) || (key === 'home' && (n === 'recap' || n === 'stats' || n === 'settings'))
-        const active = n === key || (key === 'home' && ['recap', 'stats', 'settings'].includes(n)) || (key === 'explore' && n === 'genre')
+        const active = n === key || (key === 'home' && ['recap', 'stats', 'settings', 'mix'].includes(n)) || (key === 'explore' && n === 'genre')
         return (
-          <a class={`tab ${active ? 'on' : ''}`} href={href(to)} onClick={(e) => { if (active) { e.preventDefault(); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) } }}>
+          <a aria-label={label} class={`tab ${active ? 'on' : ''}`} href={href(to)} onClick={(e) => { if (active && n !== 'mix') { e.preventDefault(); document.querySelector('.content')?.scrollTo({ top: 0, behavior: 'smooth' }) } }}>
             <Icon name={active ? ic + '-fill' : ic} size={26} />
-            <span>{label}</span>
+            <span>{key === 'library' ? 'Biblio' : label}</span>
           </a>
         )
       })}
     </nav>
   )
+}
+
+export function SoundCloudDock() {
+  const visible = mode.value === 'soundcloud'
+  const link = visible && publicLink(current.value?.link || '')
+  return <div class="sc-dock" hidden={!visible}>
+    <div id="soundcloud-player" />
+    {scMessage.value && <div class="sc-notice" role="status">{scMessage.value} {link && <a target="_blank" rel="noopener noreferrer" href={link}>Ouvrir SoundCloud</a>}</div>}
+  </div>
+}
+
+function ResponsiveTopBar() {
+  const [small, setSmall] = useState(() => matchMedia('(max-width: 899px)').matches)
+  useEffect(() => {
+    const mq = matchMedia('(max-width: 899px)')
+    const update = () => setSmall(mq.matches)
+    mq.addEventListener('change', update)
+    return () => mq.removeEventListener('change', update)
+  }, [])
+  return small && energySaver.value ? null : <TopBar />
 }
 
 export function App() {
@@ -153,13 +178,14 @@ export function App() {
   const r = route.value
   const View = VIEWS[r.name] || Home
   return (
-    <div class="app">
+    <div class={`app ${displayedTrack.value ? 'has-player' : ''} ${isStandalone() ? 'installed' : ''} ${energySaver.value ? 'eco' : ''} ${asleep.value ? 'asleep' : ''} ${r.name === 'swipe' ? 'swipe-on' : ''}`}>
       <Sidebar />
       <div class="main">
-        <TopBar />
+        <ResponsiveTopBar />
+        <SoundCloudDock />
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
           <main class={`content ${r.name === 'swipe' ? 'swipe-mode' : ''}`} ref={scroll}>
-            <Safe key={r.key || r.name + '/' + r.params.join('/')}><Suspense fallback={<Loading />}><View key={r.name + '/' + r.params.join('/')} /></Suspense></Safe>
+            <Safe key={r.name === 'search' ? 'search' : r.key || r.name + '/' + r.params.join('/')}><Suspense fallback={<Loading />}><View key={r.name + '/' + r.params.join('/')} /></Suspense></Safe>
           </main>
           <SidePanel />
         </div>
@@ -167,8 +193,10 @@ export function App() {
       <MiniPlayer />
       <TabBar />
       <NowPlaying />
+      <SoundPrompt />
       <Karaoke />
       <Overlays />
+      <NightScreen />
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { PageTitle, BackBar, Artwork, Icon, Section, useAsync, Loading, ErrorBox, Empty } from '../components/ui.jsx'
+import { PageTitle, BackBar, Artwork, Icon, Section, useAsync, Loading, ErrorBox, Empty, hoverProps } from '../components/ui.jsx'
 import { familyStats, myUid } from '../lib/sync.js'
 import { playNow } from '../lib/player.js'
 import { plural } from '../lib/util.js'
@@ -68,7 +68,7 @@ export function FamilyRecap() {
 
 function FamRow({ t, sub, rank }) {
   return (
-    <div class="add-row" role="button" onClick={() => playNow(t)}>
+    <div class="add-row" role="button" {...hoverProps(t)} onClick={() => playNow(t)}>
       <div class="add-main">
         {rank && <span class="fr-n">{rank}</span>}
         <Artwork src={t.artwork} size={44} />
