@@ -815,7 +815,9 @@ test('Sur ordinateur, le fondu ne coupe pas le lecteur réutilisé pour le suiva
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.qi.value === 2 && p.playing.value && yt.ytContent.value)
   await page.waitForTimeout(500)
-  assert.deepEqual(await page.evaluate(() => [active().id, active().st, __boumYt.slots.length, events]), ['video2', 1, 4, ['video0', 'video1', 'video2']])
+  // Quatre lecteurs, cinq à partir de 8 Go de mémoire.
+  const players = await page.evaluate(() => navigator.deviceMemory < 8 ? 4 : 5)
+  assert.deepEqual(await page.evaluate(() => [active().id, active().st, __boumYt.slots.length, events]), ['video2', 1, players, ['video0', 'video1', 'video2']])
 })
 
 test('Survol dans la file, une seconde synchronise anneau et pastille sans remplacer le suivant', async (t) => {
@@ -2435,7 +2437,8 @@ test('Ordinateur : lecteurs ouverts vides à l’avance, puis réutilisés sans 
     YT.Player = class extends Player { constructor(id, opts) { made.push(opts.videoId || 'vide'); super(id, opts) } }
   })
   await page.evaluate(() => yt.openPlayers())
-  assert.deepEqual(await page.evaluate(() => [made, events, yt.ytVisible.value, p.playing.value]), [['vide', 'vide', 'vide', 'vide'], [], false, false])
+  const players = await page.evaluate(() => navigator.deviceMemory < 8 ? 4 : 5)
+  assert.deepEqual(await page.evaluate(() => [made, events, yt.ytVisible.value, p.playing.value]), [Array(players).fill('vide'), [], false, false])
   await page.evaluate(() => p.playList(list.slice(0, 5)))
   await page.waitForFunction(() => p.playing.value && yt.ytContent.value && yt.warmState('video1') === 'ready')
   // « Lire ensuite » : l'ancien suivant garde son lecteur.
@@ -2445,7 +2448,7 @@ test('Ordinateur : lecteurs ouverts vides à l’avance, puis réutilisés sans 
     { video8: 'next ready', video1: 'hover ready' })
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.playing.value && active().id === 'video8' && yt.ytContent.value)
-  assert.deepEqual(await page.evaluate(() => [made.length, events.filter(x => x === 'video1').length]), [4, 1])
+  assert.deepEqual(await page.evaluate(() => [made.length, events.filter(x => x === 'video1').length]), [players, 1])
 })
 
 test('Téléphone : aucun lecteur ouvert avant un choix', async (t) => {
@@ -2804,4 +2807,45 @@ test('Audius : le message revient à la visite suivante, et la pastille reste af
   await pill.waitFor()
   await pill.click()
   await page.waitForFunction(() => p.audioMatch(p.current.value) === 'au:BON')
+})
+
+test('Survol : passer sur un autre titre ne jette pas la préparation en cours', async (t) => {
+  const page = await setup(t, true)
+  await page.evaluate(() => {
+    const get = YT.Player.prototype.getVideoData
+    window.pub = true
+    YT.Player.prototype.getVideoData = function () { return pub && ['video4', 'video5'].includes(this.id) ? { video_id: 'coupure' } : get.call(this) }
+    p.playList(list.slice(0, 3))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.warmState('video1') === 'ready')
+  await page.evaluate(() => p.hoverPrep(list[4]))
+  await page.waitForFunction(() => yt.warmState('video4') === 'loading')
+  await page.waitForTimeout(400)
+  await page.evaluate(() => p.hoverPrep(list[5]))
+  await page.waitForTimeout(400)
+  await page.evaluate(() => p.hoverPrep(list[4]))
+  await page.evaluate(() => { window.pub = false })
+  await page.waitForFunction(() => yt.warmState('video4') === 'ready' && yt.warmState('video5') === 'ready')
+  // Un seul chargement par titre : la pub ne repart jamais de zéro. Le suivant reste prêt.
+  assert.deepEqual(await page.evaluate(() => [events.filter(x => x === 'video4').length, events.filter(x => x === 'video5').length, yt.warmState('video1')]), [1, 1, 'ready'])
+})
+
+test('Survol pendant un chargement : préparé dès que possible, sauf si la souris est partie', async (t) => {
+  for (const stays of [true, false]) {
+    const page = await setup(t, true)
+    await page.evaluate(() => {
+      const get = YT.Player.prototype.getVideoData
+      window.pub = true
+      YT.Player.prototype.getVideoData = function () { return pub && this.id === 'video0' ? { video_id: 'coupure' } : get.call(this) }
+      p.playList(list.slice(0, 1))
+    })
+    await page.waitForFunction(() => p.loading.value)
+    await page.evaluate(() => p.hoverPrep(list[4]))
+    assert.equal(await page.evaluate(() => yt.warmState('video4')), null)
+    if (!stays) await page.evaluate(() => p.hoverEnd())
+    await page.evaluate(() => { window.pub = false })
+    await page.waitForFunction(() => p.playing.value && !p.loading.value)
+    if (stays) await page.waitForFunction(() => yt.warmState('video4') === 'ready')
+    else { await page.waitForTimeout(800); assert.equal(await page.evaluate(() => yt.warmState('video4')), null) }
+  }
 })

@@ -3,7 +3,7 @@ import { effect } from '@preact/signals'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime, isHandheld } from '../lib/util.js'
-import { current, playing, playNow, excerptOnly, hoverPrep, pagePrep, prepState } from '../lib/player.js'
+import { current, playing, playNow, excerptOnly, hoverEnd, hoverPrep, pagePrep, prepState } from '../lib/player.js'
 import { knownVideo, energySaver } from '../lib/youtube.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
@@ -194,6 +194,7 @@ function stopHover() {
   clearTimeout(hide)
   stopWatching?.()
   target = stopWatching = null
+  hoverEnd()
   ring?.remove()
   removeEventListener('pointermove', moveRing)
 }
