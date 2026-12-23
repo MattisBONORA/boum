@@ -264,8 +264,8 @@ export function setEnergySaver(on) {
 // (sa pub passe en coulisses, sans le son). Au changement, ils échangent leurs rôles.
 // Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, trois relais :
 // le titre suivant et les titres survolés ou déjà joués, qui restent prêts.
-// Deux relais si l'ordinateur a peu de mémoire. Sur téléphone, un seul (batterie).
-const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : [0, 1, 2, 3]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
+// Deux relais si l'ordinateur a peu de mémoire, quatre s'il en a 8 Go ou plus. Sur téléphone, un seul (batterie).
+const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : navigator.deviceMemory < 8 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
 let cur = 0
 const A = () => slots[cur]
 const relays = () => slots.filter((s) => s !== A())
@@ -275,11 +275,17 @@ const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm
 function relayFor(role) {
   const rs = relays()
   if (rs.length === 1) return rs[0]
-  // Un survol remplace d'abord le survol pas encore prêt, puis le plus ancien titre survolé.
   // Il ne réutilise jamais le lecteur réservé au prochain morceau.
   const hovered = rs.filter(s => s.warm?.role === 'hover').sort((a, b) => a.warm.since - b.warm.since)
-  const mine = role === 'hover' ? hovered.find(s => s.warm.state !== 'ready') : rs.find(s => s.warm?.role === role)
-  return mine || rs.find(s => !s.warm && !s.previous) || hovered[0] || rs.find(s => !s.warm) || null
+  if (role === 'hover') {
+    // Une préparation en cours n'est jetée qu'en dernier recours : la pub repartait de zéro, et YouTube
+    // laissait ensuite le titre bloqué plus de 20 s (journal réel du 23/12/2026).
+    const failed = hovered.find(s => s.warm.state === 'failed')
+    const loading = hovered.filter(s => s.warm.state === 'loading')
+    const free = failed || rs.find(s => !s.warm && !s.previous) || (loading.length && rs.find(s => !s.warm))
+    return free || (loading.length > 1 ? loading[0] : hovered.find(s => s.warm.state === 'ready')) || loading[0] || rs.find(s => !s.warm) || null
+  }
+  return rs.find(s => s.warm?.role === role) || rs.find(s => !s.warm && !s.previous) || hovered[0] || rs.find(s => !s.warm) || null
 }
 // La file a changé : l'ancien suivant garde son lecteur, comme un titre survolé.
 export function setWarmRoles(next) {
@@ -887,7 +893,7 @@ export function prioritizeVideo(id) {
 export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = false) {
   if (!id || id === expected || (mobile && document.hidden) || (directAudio(id) && (!ytShowVideo() || backgroundAudio.value))) return
   const has = warmOf(id)
-  if (!requested && has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < 30000) return
+  if (!requested && has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < (role === 'hover' ? 2000 : 30000)) return
   if (has && has.warm.state !== 'failed') {
     // Survoler le suivant (ou une autre ligne de la même vidéo) le laisse
     // prioritaire. Si la file change, réutiliser le titre déjà chargé.

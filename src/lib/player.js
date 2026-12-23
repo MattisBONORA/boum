@@ -1302,12 +1302,24 @@ let moreFor = null
 // Le survol prolongé est un choix explicite. findVideo consulte la famille
 // avant la recherche et partage la même requête avec un éventuel clic.
 let hoverRequest = null
+// Titre survolé pendant qu'un autre charge : sa préparation part dès que le chargement est fini,
+// si la souris est toujours dessus. Avant, ce survol était perdu.
+let hoverWait = null
 function cancelHoverRequest() {
   hoverRequest = null
   hoverSearch.value = null
 }
+export function hoverEnd() { hoverWait = null }
+effect(() => {
+  if (loading.value || pendingTrack.value || !hoverWait) return
+  queueMicrotask(() => {
+    const t = hoverWait
+    if (t && !loading.value && !deferId) hoverPrep(t)
+  })
+})
 export async function hoverPrep(t) {
   cancelHoverRequest()
+  hoverWait = (loading.value || deferId) && !isHandheld() ? t : null
   if (loading.value || isHandheld() || document.hidden || !t?.src || t.id === current.value?.id ||
       !goesToYt(t) || !yt.fullPlayback() || deferId) return
   let id = yt.knownVideo(t)
