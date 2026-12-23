@@ -1320,8 +1320,8 @@ effect(() => {
     if (loading.value || deferId) return
     const list = hoverWait.peek()
     hoverWait.value = []
-    // Une seule recherche YouTube à la fois : d'abord les vidéos connues, le dernier survolé en dernier.
-    list.forEach((x, i) => { if (i === list.length - 1 || yt.knownVideo(x.t)) hoverPrep(x.t) })
+    // D'abord les vidéos connues. Une recherche YouTube (quota) seulement si la souris est encore dessus.
+    for (const x of list) if (!x.keep || yt.knownVideo(x.t)) hoverPrep(x.t)
   })
 })
 let quotaTold = false
@@ -1339,15 +1339,13 @@ export async function hoverPrep(t) {
     hoverSearch.value = t.id
     try {
       id = await yt.findVideo(t)
-    } catch {
-      // Sans vidéo connue ni recherche possible, rien ne peut se préparer : le dire une fois.
-      if (hoverRequest === request && yt.quotaOutNow() && !quotaTold) {
-        quotaTold = true
-        toast('Les recherches YouTube du jour sont épuisées. Les titres jamais lancés se prépareront à partir de 9 h.', { icon: 'info', ms: 7000 })
-      }
-      return
-    }
+    } catch { /* expliqué juste après si le quota est épuisé */ }
     finally { if (hoverRequest === request) hoverSearch.value = null }
+    // Sans vidéo connue ni recherche possible, rien ne peut se préparer : le dire une fois.
+    if (!id && hoverRequest === request && yt.quotaOutNow() && !quotaTold) {
+      quotaTold = true
+      toast('Les recherches YouTube du jour sont épuisées. Les titres jamais lancés se prépareront à partir de ' + yt.resetHour() + '.', { icon: 'info', ms: 7000 })
+    }
     // Une ancienne réponse peut compléter la bibliothèque sans remplacer
     // le nouveau survol, ni interrompre un titre demandé entre-temps.
     if (hoverRequest !== request || !id || deferId || document.hidden ||
@@ -1475,7 +1473,13 @@ effect(() => {
     // la préparation en cours était jetée et la pub repartait de zéro.
     if (!loading.value && !stale) {
       cancelDefer()
-      queueMicrotask(() => { if (!playing.value && !loading.value && !stale) yt.releaseWarm() })
+      // Ordinateur : une pause ne jette rien. Avant, le suivant et les titres survolés repartaient de zéro
+      // à la reprise, pub comprise (journal réel du 23/12/2026, 19 h 34). Téléphone : on libère, pour la batterie.
+      queueMicrotask(() => {
+        if (playing.value || loading.value || stale) return
+        if (isHandheld() || !current.value) yt.releaseWarm()
+        else yt.prioritizeVideo(null)
+      })
     }
     return
   }

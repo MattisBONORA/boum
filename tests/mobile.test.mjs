@@ -900,6 +900,98 @@ test('Survol dans un album, une seule recherche pour un titre inconnu et aucune 
   assert.deepEqual(await page.evaluate(() => [events, yt.ytQuota.value.s]), [['Chanson1234'], 1])
 })
 
+test('Swipe sur ordinateur : l’artiste à gauche, la suite à droite, sans rien chevaucher', async t => {
+  const page = await setup(t, true)
+  await page.route('https://api.deezer.com/**', route => {
+    const url = new URL(route.request().url()), n = [...Array(8).keys()]
+    const song = i => ({ id: 900 + i, title: 'Extrait ' + i, duration: 200, preview: origin + '/x.wav', artist: { id: 50 + i, name: 'Artiste ' + i }, album: { id: 70 + i, title: 'Album ' + i } })
+    const top = ['Tube A', 'Tube A (Remastered)', 'Tube B', 'Tube C'].map((title, k) => ({ ...song(20 + k), title }))
+    const body = /\/chart/.test(url.pathname) ? { tracks: { data: n.map(song) }, albums: { data: [] }, artists: { data: [] }, playlists: { data: [] } }
+      : /artist\/\d+\/top/.test(url.pathname) ? { data: top }
+      : /artist\/\d+$/.test(url.pathname) ? { id: 50, name: 'Artiste', nb_fan: 1234 }
+      : { data: /tracks$/.test(url.pathname) ? n.map(song) : [{ id: 1, title: 'Radio', name: 'Genre' }] }
+    return route.fulfill({ contentType: 'text/javascript', body: url.searchParams.get('callback') + '(' + JSON.stringify(body) + ')' })
+  })
+  await page.route(origin + '/x.wav', route => route.abort())
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.evaluate(async () => {
+    for (const f of ['base', 'layout', 'views']) await import('/src/styles/' + f + '.css')
+    const { mountApp } = await import('/tests/ui-fixture.jsx')
+    await mountApp('swipe')
+    document.querySelector('.app').parentElement.id = 'app'
+    document.querySelectorAll('body > button').forEach(b => b.remove())
+  })
+  await page.locator('.sw-side.left button.sw-item').first().waitFor()
+  assert.deepEqual(await page.locator('.sw-side.left .sw-item b').allTextContents(), ['Tube A', 'Tube B', 'Tube C'])
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 700], [1300, 720]]) {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(150)
+    const box = async s => { const l = page.locator(s); return await l.isVisible() ? l.boundingBox() : null }
+    const left = await box('.sw-side.left'), stage = await box('.sw-card.on .sw-stage'), nav = await box('.sw-dock'), right = await box('.sw-side.right')
+    if (!left) continue
+    assert.ok(left.x + left.width <= stage.x && stage.x + stage.width <= nav.x && nav.x + nav.width <= right.x && right.x + right.width <= width, width + ' ' + JSON.stringify([left, stage, nav, right]))
+    assert.ok(left.width >= 170 && right.width >= 140, width + ' trop étroit ' + left.width + ' ' + right.width)
+  }
+  // Les boutons ne sont plus sur la pochette, et J'aime vise bien le titre affiché.
+  assert.equal(await page.locator('.sw-card.on .sw-rail').isVisible(), false)
+  await page.locator('.sw-dock .sw-btn', { hasText: 'J’aime' }).click()
+  assert.equal(await page.evaluate(() => { const id = Object.keys(store.likes.value); return id.length === 1 && store.tracks.value[id[0]].title === document.querySelector('.sw-card.on .sw-title').textContent }), true)
+  assert.equal(await page.locator('.sw-dock .sw-btn.on').count(), 1)
+  const aim = await page.locator('.sw-side.right .sw-item b').nth(2).textContent()
+  await page.locator('.sw-side.right .sw-item').nth(2).click()
+  await page.waitForFunction(x => document.querySelector('.sw-card.on .sw-title').textContent.startsWith(x), aim)
+  const now = await page.locator('.sw-card.on .sw-title').textContent()
+  const side = await page.locator('.sw-side.left').boundingBox()
+  await page.mouse.move(side.x + 20, side.y + 20)
+  await page.mouse.wheel(0, 120)
+  await page.waitForFunction(x => document.querySelector('.sw-card.on .sw-title').textContent !== x, now)
+})
+
+test('Recherche : « TopBoy » et « Artiste ft. X - Titre » sont reconnus, un faux titre reste refusé', async (t) => {
+  const page = await setup(t)
+  const names = { 'S-Pion Top Boy': 'S-Pion - TopBoy (Clip officiel) ft. F430', 'Shakira Loca': 'Shakira ft. Dizzee Rascal - Loca (Official Video)', 'Boum Autre chose': 'Boum - Rien à voir' }
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const url = new URL(route.request().url()), q = url.searchParams.get('q')
+    const key = q ? Object.keys(names).findIndex(k => q === k || q === k.replace(/^(\S+) (.*)$/, '$2 - $1 audio')) : +url.searchParams.get('id').slice(-1)
+    return route.fulfill({ json: { items: key < 0 ? [] : [{ id: q ? { videoId: 'Chanson123' + key } : 'Chanson123' + key, snippet: { title: Object.values(names)[key], channelTitle: 'Chaîne' }, status: { embeddable: true }, contentDetails: { duration: 'PT3M20S' } }] } })
+  })
+  const found = await page.evaluate(async () => {
+    const one = (id, artist, title) => yt.findVideo({ id: 'dz:9' + id, src: 'deezer', artist, title, duration: 200 })
+    return [await one(1, 'S-Pion', 'Top Boy'), await one(2, 'Shakira', 'Loca'), await one(3, 'Boum', 'Autre chose')]
+  })
+  assert.deepEqual(found, ['Chanson1230', 'Chanson1231', null])
+})
+
+test('Recherche : la limite par minute ne bloque pas la journée, celle du jour si', async (t) => {
+  const page = await setup(t)
+  let message = "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute' of service 'youtube.googleapis.com'"
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => route.fulfill({ status: 429, json: { error: { message, errors: [{ reason: 'rateLimitExceeded' }] } } }))
+  const out = id => page.evaluate(async id => { await yt.findVideo({ id, src: 'deezer', artist: 'A', title: 'Titre', duration: 200 }).catch(() => {}); return yt.quotaOutNow() }, id)
+  assert.equal(await out('dz:91'), false)
+  message = "Quota exceeded for quota metric 'Search Queries' and limit 'Search Queries per day' of service 'youtube.googleapis.com'"
+  assert.equal(await out('dz:92'), true)
+})
+
+test('Pause sur ordinateur : le suivant et le titre survolé continuent de se préparer', async (t) => {
+  const page = await setup(t, true)
+  await page.evaluate(() => {
+    const get = YT.Player.prototype.getVideoData
+    window.pub = true
+    YT.Player.prototype.getVideoData = function () { return pub && ['video1', 'video4'].includes(this.id) ? { video_id: 'coupure' } : get.call(this) }
+    p.playList(list.slice(0, 3))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.warmState('video1') === 'loading')
+  await page.evaluate(() => p.hoverPrep(list[4]))
+  await page.waitForFunction(() => yt.warmState('video4') === 'loading')
+  await page.evaluate(() => p.pause())
+  await page.waitForTimeout(500)
+  await page.evaluate(() => p.toggle())
+  await page.waitForFunction(() => p.playing.value)
+  await page.evaluate(() => { window.pub = false })
+  await page.waitForFunction(() => yt.warmState('video1') === 'ready' && yt.warmState('video4') === 'ready')
+  assert.deepEqual(await page.evaluate(() => ['video1', 'video4'].map(id => events.filter(x => x === id).length)), [1, 1])
+})
+
 test('Recherche YouTube vide, une seule autre formulation avant de renoncer', async (t) => {
   const page = await setup(t)
   const queries = []

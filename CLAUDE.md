@@ -68,7 +68,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - `menus.jsx` : menus « … », feuilles et notifications.
   - `toast.js` : `toast(msg, { icon, ms, action: { label, run } })`.
 - `src/views/` : les pages (Accueil, Explorer, Recherche, Bibliothèque, Swipe, Blind test, Récap, Réglages…).
-  - Swipe : pochette plein écran qui se fond dans ses couleurs, actions à droite. Un appui = pause (après 0,32 s, le temps d'un second appui), deux appuis = J'aime, jamais l'inverse. Relancer le son reste immédiat : l'iPhone l'exige pendant le toucher.
+  - Swipe : pochette plein écran qui se fond dans ses couleurs, actions à droite. Un appui = pause (après 0,32 s, le temps d'un second appui), deux appuis = J'aime, jamais l'inverse. Relancer le son reste immédiat : l'iPhone l'exige pendant le toucher. Sur ordinateur, à partir de 1 040 px, les côtés servent : l'artiste et ses titres à gauche, la suite à droite. J'aime, Ajouter et Partager sont à côté de la pochette, jamais dessus (demandé par le propriétaire) ; sur téléphone, ils restent dessus.
 - `src/styles/` : CSS par zone (`components.css`, `player.css`…).
 - `extension/` : extension Chrome « passe-pubs », à usage personnel. Elle est servie en zip depuis l'app.
 
@@ -82,6 +82,8 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - Survol : la préparation démarre au bout de 0,35 s (0,25 s dans la file et l'historique) si la vidéo est déjà connue, sinon à 1 s (pas de recherche avant, à cause du quota). L'anneau apparaît toujours à 1 s. Les boutons « Lire » (`prep` de `Btn`) et « Lecture » préparent aussi leur titre au survol.
   - **Ne jamais jeter une préparation en cours** pour un autre survol tant qu'un relais est libre (`relayFor`). Vu dans le journal réel du propriétaire le 23/12/2026 : un titre jeté puis relancé repart avec sa pub, puis reste bloqué plus de 20 s.
   - Survol pendant un chargement : le titre demandé passe toujours en premier (demandé par le propriétaire). Le titre survolé est retenu (`hoverWait`, 2 au plus), l'anneau s'affiche, et il se prépare dès que l'autre joue. Après 1 s de survol, on s'en souvient même si la souris est partie. Recherches épuisées : un message le dit une fois. Après un échec, un survol réessaie au bout de 2 s (31 s pour le suivant automatique).
+  - Une pause sur ordinateur ne jette **aucune** préparation (vu dans le journal réel : tout repartait avec sa pub). Sur téléphone, elle les libère, pour la batterie.
+  - Titre reconnu dans le nom d'une vidéo (`rate`) : « TopBoy » vaut « Top Boy », et ce qui suit « ft. » compte aussi. Sinon le clip officiel est refusé et le titre reste en extrait.
   - Quota de recherche épuisé : un titre dont la vidéo n'est pas connue ne peut pas se préparer. Le quota est commun à toutes les versions.
   - Vérification rapide (`quickConfirm`, ordinateur seulement) : à l'événement « lecture », bonne vidéo et bonne durée suffisent. Mesuré dans Brave le 23/12/2026 sur 8 titres : son à 0,9 s au lieu de 1,8 s. Le téléphone garde les deux mesures (`sampleStartup`).
   - À l'ouverture sur ordinateur, le titre laissé en attente se prépare tout seul (`prepCurrent`).

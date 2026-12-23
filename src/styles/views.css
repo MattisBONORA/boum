@@ -172,6 +172,8 @@
   position: absolute; inset: -150px; width: calc(100% + 300px); height: calc(100% + 300px); max-width: none; object-fit: cover;
   filter: blur(48px) saturate(1.5) brightness(0.55); transform: scale(1.08);
 }
+/* Fond plus sombre sous les côtés : les petits textes restent lisibles sur une pochette claire. */
+@media (hover: hover) and (pointer: fine) { .sw-card::before { content: ''; position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, .34); } }
 /* La scène : tout l'écran sur téléphone, une carte haute sur ordinateur. */
 .sw-stage { position: absolute; inset: 0; z-index: 1; overflow: hidden; color: #fff; }
 .sw-cover {
@@ -246,7 +248,36 @@
 .free-key > div { flex: 1; min-width: 0; }
 .free-key .ic:first-child { color: #ff5c39; }
 .free-none { padding: 14px 2px; }
-.sw-wrap { position: relative; height: 100%; }
+.sw-wrap { position: relative; height: 100%; container-type: inline-size; }
+/* Les côtés, sur ordinateur : l'artiste à gauche, la suite à droite. */
+.sw-side { display: none; }
+@container (min-width: 1040px) {
+  .sw-side { --stage: min(480px, calc((100vh - 48px) * .62)); position: absolute; z-index: 2; top: 24px; bottom: 24px; display: flex; flex-direction: column; justify-content: center; width: min(340px, calc(50cqw - var(--stage) / 2 - 56px)); color: #fff; animation: fadeIn .35s; pointer-events: none; }
+  .sw-side > * { pointer-events: auto; }
+  .sw-side.left { right: calc(50% + var(--stage) / 2 + 32px); }
+  .sw-side.right { left: calc(50% + var(--stage) / 2 + 112px); width: min(320px, calc(50cqw - var(--stage) / 2 - 130px)); }
+  .sw-dock .sw-face { display: none; } /* l'artiste est déjà à gauche */
+}
+.sw-side h3 { margin: 0 0 8px 10px; font: 700 18px/1.2 var(--font-d); letter-spacing: -.01em; }
+.sw-who { display: flex; flex-direction: column; align-items: flex-start; margin: 0 0 30px 10px; text-align: left; color: #fff; }
+.sw-who .art { box-shadow: 0 18px 50px rgba(0, 0, 0, .45); transition: transform .3s var(--ease); }
+.sw-who:hover .art { transform: scale(1.04); }
+.sw-who b { margin-top: 16px; font: 800 34px/1.05 var(--font-d); letter-spacing: -.03em; overflow-wrap: anywhere; }
+.sw-who span { margin-top: 6px; font-size: 15px; color: rgba(255, 255, 255, .8); font-variant-numeric: tabular-nums; }
+.sw-list { display: flex; flex-direction: column; gap: 2px; }
+.sw-item { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 62px; padding: 7px 10px; border-radius: 14px; text-align: left; color: #fff; transition: background .15s; }
+.sw-item:not(.ghost):hover { background: rgba(255, 255, 255, .14); }
+.sw-item > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sw-item b, .sw-item small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw-item b { font-size: 15px; font-weight: 600; }
+.sw-item small { font-size: 13px; color: rgba(255, 255, 255, .84); }
+.sw-item em { align-self: flex-start; margin-top: 3px; font-size: 11.5px; font-style: normal; font-weight: 700; color: rgba(255, 255, 255, .92); }
+.sw-item > .ic { opacity: 0; transition: opacity .15s; }
+.sw-item:is(:hover, :focus-visible) > .ic { opacity: 1; }
+.sw-item.ghost i { width: 48px; height: 48px; border-radius: 6px; background: rgba(255, 255, 255, .1); }
+.sw-item.ghost span { height: 13px; max-width: 60%; border-radius: 6px; background: rgba(255, 255, 255, .1); }
+.sw-list.big .sw-item { min-height: 80px; }
+@media (max-height: 760px) { .sw-side .sw-item:nth-child(n + 4) { display: none; } .sw-who { margin-bottom: 18px; } }
 .swipe.dragging { cursor: grabbing; user-select: none; }
 .swipe img { -webkit-user-drag: none; user-select: none; pointer-events: none; }
 .sw-nav { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); z-index: 4; display: flex; flex-direction: column; gap: 12px; }
@@ -268,6 +299,21 @@
   .sw-prog::before, .sw-prog i { border-radius: 3px; }
   .sw-main { padding-bottom: 44px; }
   .sw-rail { bottom: 40px; }
+}
+/* Ordinateur : les boutons quittent la pochette et se rangent à sa droite, sous les flèches. */
+.sw-dock { display: contents; }
+.sw-rail.out { display: none; }
+@media (min-width: 900px) {
+  @container (min-width: 670px) {
+    .sw-wrap.fine .sw-stage .sw-rail { display: none; }
+    .sw-wrap.fine .sw-main { right: 20px; }
+    .sw-dock { position: absolute; z-index: 4; top: 24px; bottom: 24px; left: calc(50% + min(480px, calc((100vh - 48px) * .62)) / 2 + 18px); width: 70px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; pointer-events: none; }
+    .sw-dock > * { pointer-events: auto; }
+    .sw-dock .sw-nav { position: static; transform: none; }
+    .sw-dock .sw-rail.out { position: static; display: flex; }
+    .sw-dock .sw-btn { width: 70px; padding: 6px 0; border-radius: 16px; }
+    .sw-dock .sw-btn:hover { background: rgba(255, 255, 255, .14); }
+  }
 }
 .yt-search-cta { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 18px 2px; max-width: 560px; }
 .search-tabs .segmented button, .search-tabs [role=tab] { white-space: nowrap; }
