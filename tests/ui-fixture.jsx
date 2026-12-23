@@ -83,3 +83,8 @@ export async function mountFamily() {
   const clip = { prepare: async () => {}, stop() {}, unlock() {}, start: async () => {} }
   render(<FamilyGame code="ABCD" clip={clip} onJoin={code => { window.joined = code }} />, document.body.appendChild(document.createElement('div')))
 }
+
+export async function mountHelp() {
+  const { BraveCard } = await import('../src/components/brave.jsx')
+  render(<><BraveCard /><Overlays /></>, document.body.appendChild(document.createElement('div')))
+}

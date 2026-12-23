@@ -1264,6 +1264,7 @@ export async function initPlayer() {
   // Une fois la page affichée, sans gêner son chargement.
   // Puis le titre laissé en attente se prépare, sans son : « Lecture » démarre tout de suite.
   if (!isHandheld()) setTimeout(() => yt.openPlayers().then(prepCurrent), 1200)
+  else if (!navigator.connection?.saveData) setTimeout(() => prepCurrent(true), 1500)
   const s = await db.kvGet('player').catch(() => null)
   // Un choix effectué pendant la lecture IndexedDB reste prioritaire.
   if (!current.value && !loadToken && Array.isArray(s?.queue) && s.queue.length) {
@@ -1376,8 +1377,9 @@ function warmTrack(t, role, start, requested) {
 }
 
 // Boum vient d'être rouvert, rien ne joue : passer la souris sur « Lecture » prépare le titre.
-export function prepCurrent() {
-  if (!stale || playing.value || loading.value || isHandheld() || document.hidden || deferId || audioOnly.value ||
+// Sur téléphone, seulement à l'ouverture (auto) et jamais en mode éco.
+export function prepCurrent(auto) {
+  if (!stale || playing.value || loading.value || (isHandheld() && (auto !== true || yt.energySaver.value)) || document.hidden || deferId || audioOnly.value ||
       !navigator.onLine || !yt.fullPlayback()) return
   warmTrack(current.value, 'hover', pos.value)
 }

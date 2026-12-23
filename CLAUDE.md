@@ -93,6 +93,14 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - `src/lib/audius-find.js` : « Ce son est sur Audius ». Une recherche par titre après 8 s d'écoute (jamais en mode éco), réponse gardée 30 jours. `sameTrack` est strict : compte de l'artiste, même titre, durée à 4 s près. Jamais de changement de version sans un geste.
 - iPhone : une icône d'écran d'accueil tourne avec le moteur de Safari, jamais avec Brave. Android : pas encore essayé.
 
+## Téléphone (test 3) : moins de pubs et aide simple
+- Sur téléphone, `ensurePlayer` ouvre le lecteur officiel `youtube-nocookie.com` (`privateHost`). Mesuré le 23/12/2026 dans Chrome en mode téléphone, démarrages avec pub : iPhone 8 sur 30 au lieu de 27 sur 30, Android 13 sur 20 au lieu de 18 sur 20. Jamais essayé sur un vrai iPhone. S'il ne répond pas en 6 s, retour à `youtube.com`. L'ordinateur garde `youtube.com`.
+- Avec le passe-pubs, son au bout de 6,7 s en moyenne au lieu de 8,6 s (10 titres), mais encore 12,8 et 15,8 s au pire. Sans passe-pubs, une pub longue peut dépasser 35 s : **aucune limite à 10 s n'est garantie**.
+- Dans Userscripts et Tampermonkey, `youtube-nocookie.com` doit être autorisé aussi, sinon le script ne démarre pas.
+- Recharger la vidéo pour obtenir une pub plus courte : essayé sur téléphone puis retiré, YouTube remet d'autres pubs.
+- À l'ouverture, le titre laissé en attente se prépare aussi sur téléphone (`prepCurrent(true)`), sauf en mode éco ou en économie de données.
+- `src/components/help.jsx` : « Aide simple » (feuille `help`, ouverte depuis l'accueil et en haut des Réglages). Seulement les étapes de l'appareil utilisé, des mots de tous les jours, texte de 17 px et boutons de 52 px. Ne jamais y dire qu'un navigateur est obligatoire.
+
 ## iPhone : icône et passe-pubs
 - iOS ne lance pas les extensions de Safari dans une app web ouverte en plein écran depuis l'écran d'accueil. Aucun code de la page ne peut le contourner.
 - Test 2 retire donc le mode plein écran sur iPhone (`index.html`) pour que l'icône ouvre Safari. Depuis iOS 26, il faut aussi désactiver « Ouvrir comme app web » à l'ajout. `src/components/safari.jsx` guide l'utilisateur.

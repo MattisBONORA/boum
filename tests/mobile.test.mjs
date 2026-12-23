@@ -2455,7 +2455,7 @@ test('Test 3 dans Brave : installation proposée, réglage sans script et rien s
   const page = await setup(t, true)
   const card = page.locator('.safari-card')
   await page.evaluate(async () => { await (await import('/tests/ui-fixture.jsx')).mountBrave() })
-  await card.getByText('Ouvre cette version dans Brave').waitFor()
+  await card.getByText('Boum marche ici, sans rien installer.').waitFor()
   await page.getByText('Extension passe-pubs').waitFor()
   await page.evaluate(async () => {
     const b = await import('/src/lib/brave.js')
@@ -2585,4 +2585,58 @@ test('Vérification rapide sur ordinateur : son immédiat pour le morceau, jamai
     // Le téléphone attend encore que la position avance.
     assert.equal(muted, !desktop)
   }
+})
+
+test('Aide simple : les bonnes étapes sur iPhone, Android et ordinateur, sans rien imposer', { skip: engine !== 'chromium' }, async (t) => {
+  const cases = [
+    ['iphone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1', 390, 'Installer Userscripts', 'Installer Brave'],
+    ['iphone-chrome', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1', 390, 'Ouvrir dans Safari', 'Installer Userscripts'],
+    ['android', 'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36', 360, 'Ouvrir Boum dans Brave', 'Installer Userscripts'],
+    ['ordinateur', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', 1280, 'Copier l’adresse', 'Installer Userscripts']
+  ]
+  for (const [name, userAgent, width, wanted, absent] of cases) {
+    const page = await browser.newPage({ userAgent, viewport: { width, height: 844 }, hasTouch: width < 1000 })
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+    await page.route(origin + '/test', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body></body>' }))
+    await page.goto(origin + '/test')
+    await page.evaluate(async () => { await (await import('/tests/ui-fixture.jsx')).mountHelp() })
+    await page.getByRole('button', { name: 'Voir l’aide simple' }).click()
+    const help = page.locator('.help')
+    await help.getByText('Boum marche ici, comme il est.').waitFor()
+    assert.equal(await help.getByText(wanted, { exact: true }).count(), 1, name)
+    assert.equal(await help.getByText(absent, { exact: true }).count(), 0, name)
+    // Gros boutons, texte lisible, rien qui dépasse.
+    const size = await help.evaluate(el => ({ font: parseFloat(getComputedStyle(el).fontSize), small: Math.min(...[...el.querySelectorAll('.help-btn')].map(b => b.offsetHeight)), over: el.scrollWidth - el.clientWidth }))
+    assert.ok(size.font >= 17 && size.small >= 48 && size.over <= 0, name + ' ' + JSON.stringify(size))
+    if (process.env.BOUM_CAPTURES) await page.waitForTimeout(600).then(() => page.screenshot({ path: process.env.BOUM_CAPTURES + '/aide-' + name + '.png' }))
+    await page.evaluate(async () => { (await import('/src/lib/brave.js')).isBrave.value = true })
+    if (!name.startsWith('iphone')) await help.getByText('Brave enlève les pubs. Rien à faire.').waitFor()
+    await page.close()
+  }
+})
+
+test('Téléphone : lecteur avec moins de pubs, titre en attente préparé à l’ouverture, ordinateur inchangé', async (t) => {
+  for (const desktop of [false, true]) {
+    const page = await setup(t, desktop)
+    const host = await page.evaluate(async () => {
+      const Old = YT.Player
+      window.hosts = []
+      YT.Player = class extends Old { constructor(id, o) { super(id, o); hosts.push(o.host || '') } }
+      p.playList(list.slice(0, 1))
+      while (!hosts.length) await new Promise(r => setTimeout(r, 20))
+      return hosts[0]
+    })
+    assert.equal(host, desktop ? '' : 'https://www.youtube-nocookie.com')
+  }
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const { kvSet } = (await import('/src/lib/db.js')).db
+    await kvSet('player', { queue: list.slice(0, 2), qi: 0, pos: 0 })
+    await p.initPlayer()
+  })
+  await page.waitForFunction(() => yt.warmState('video0') === 'ready')
+  assert.equal(await page.evaluate(() => p.playing.value), false)
+  await page.evaluate(() => p.toggle())
+  await page.waitForFunction(() => p.playing.value && active().id === 'video0')
+  assert.equal(await page.evaluate(() => events.filter(v => v === 'video0').length), 1)
 })

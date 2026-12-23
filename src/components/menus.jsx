@@ -1,4 +1,5 @@
 import { isBrave } from '../lib/brave.js'
+import { HelpSheet } from './help.jsx'
 import { onAudius, useAudius } from '../lib/audius-find.js'
 import { MobileHandoff } from './mobile-handoff.jsx'
 import { QueueHandoff } from './queue-handoff.jsx'
@@ -454,7 +455,7 @@ function SendTo({ track: t }) {
   )
 }
 
-const SHEETS = { trackSettings: TrackSettings, background: Background, addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm, ytPick: YtPick, sendTo: SendTo }
+const SHEETS = { help: HelpSheet, trackSettings: TrackSettings, background: Background, addToPlaylist: AddToPlaylist, openIn: OpenIn, prompt: Prompt, confirm: Confirm, ytPick: YtPick, sendTo: SendTo }
 export const registerSheet = (type, comp) => { SHEETS[type] = comp }
 
 function Sheet() {

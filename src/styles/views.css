@@ -426,3 +426,22 @@
 .guide ol { margin: 0 16px 18px; padding-left: 24px; }
 .guide li { margin-bottom: 12px; padding-left: 4px; }
 .guide a { color: var(--accent); text-decoration: underline; }
+
+/* Aide simple : gros texte, gros boutons, une seule colonne */
+.help { font-size: 17px; line-height: 1.5; }
+.help .sheet-title { font-size: 26px; }
+.help h4 { margin: 26px 0 8px; font: 700 20px/1.25 var(--font-d); }
+.help p { margin: 0 0 12px; }
+.help ol { margin: 0; padding: 0; list-style: none; counter-reset: pas; }
+.help ol li { position: relative; min-height: 34px; margin: 0 0 18px; padding: 3px 0 0 46px; counter-increment: pas; }
+.help ol li::before { content: counter(pas); position: absolute; left: 0; top: 0; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; }
+.help-btn { display: flex; width: 100%; min-height: 52px; margin: 10px 0 0; font-size: 17px; justify-content: center; text-align: center; }
+.help .help-ok { display: flex; gap: 10px; align-items: flex-start; }
+.help-ok .ic { flex: none; color: #30d158; }
+.help details { border-top: 1px solid var(--sep-strong); }
+.help summary { padding: 14px 0; font-weight: 600; cursor: pointer; }
+.help-open { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 68px; margin: 0 0 18px; padding: 14px 18px; border-radius: 16px; background: var(--surface); text-align: left; }
+.help-open > .ic:first-child { color: var(--accent); }
+.help-open span { flex: 1; }
+.help-open b { display: block; font-size: 18px; }
+.help-open small { font-size: 14px; color: var(--text-2); }

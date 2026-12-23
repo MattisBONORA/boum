@@ -87,10 +87,18 @@ export function SoundPrompt() {
   </button>
 }
 
+// L'attente vient de YouTube : le dire évite de croire à une panne.
+function Waiting() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 3000); return () => clearTimeout(t) }, [current.value?.id])
+  return <span class="mode-pill" role="status">{slow && goesOnline() ? 'YouTube fait patienter…' : 'Chargement…'}</span>
+}
+const goesOnline = () => navigator.onLine && ['deezer', 'youtube'].includes(current.value?.src)
+
 function ModePill() {
   if (pendingTrack.value) return <span class="mode-pill" role="status">En préparation…</span>
-  if (ytAd.value) return <span class="mode-pill" role="status">Pub en cours…</span>
-  if (loading.value) return <span class="mode-pill">Chargement…</span>
+  if (ytAd.value) return <span class="mode-pill" role="status">Pub en cours… la musique arrive</span>
+  if (loading.value) return <Waiting />
   if (!mode.value) return null
   if (mode.value === 'preview' && quotaOutNow() && current.value && excerptOnly(current.value)) {
     return <span class="mode-pill quota" title={`Recherches YouTube épuisées pour aujourd’hui : ce titre jamais écouté joue en extrait. Il passera en entier après ${resetHour()}.`}>Extrait · en entier après {resetHour()}</span>

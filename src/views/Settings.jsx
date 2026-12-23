@@ -1,3 +1,4 @@
+import { openSheet } from '../components/menus.jsx'
 import { isBrave } from '../lib/brave.js'
 import { Guide } from './Guide.jsx'
 import { version as scriptVersion } from '../../extension/manifest.json'
@@ -287,6 +288,7 @@ export function Settings() {
     <div class="view settings">
       <BackBar />
       <PageTitle>Réglages</PageTitle>
+      <button class="help-open" onClick={() => openSheet('help')}><Icon name="question" size={26} /><span><b>Aide simple</b><small>Moins de pubs, icône, son : pas à pas</small></span><Icon name="caret-right" size={18} /></button>
       <Guide />
 
       <div class="set-group"><h3>Compte et synchronisation</h3><Account /></div>
