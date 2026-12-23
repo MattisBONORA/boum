@@ -193,6 +193,7 @@ addEventListener('message', (e) => {
   if (d.type === 'end') {
     sl.extAd = false
     sl.extEndAt = Date.now()
+    if (!mobile) adCut.value = { id: sl === A() ? expected : sl.warm?.id }
     if (sl.warm) { sl.warm.prev = null; sl.warm.ok = 0; sl.warm.lastMove = Date.now(); sl.warm.burst?.() }
     else if (sl === A() && expected && !userPaused) {
       prevA = null
@@ -272,9 +273,10 @@ const relays = () => slots.filter((s) => s !== A())
 // Le relais qui prépare (ou a préparé) cette vidéo.
 const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm.state !== 'failed') || relays().find((s) => s.warm && s.warm.id === id)
 // Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon le moins utile.
+let wanted = null // vidéo que l'utilisateur vient de demander : personne ne prend son lecteur
 function relayFor(role) {
-  const rs = relays()
-  if (rs.length === 1) return rs[0]
+  if (relays().length === 1) return relays()[0]
+  const rs = relays().filter(s => !wanted || s.warm?.id !== wanted)
   // Il ne réutilise jamais le lecteur réservé au prochain morceau.
   const hovered = rs.filter(s => s.warm?.role === 'hover').sort((a, b) => a.warm.since - b.warm.since)
   if (role === 'hover') {
@@ -810,6 +812,14 @@ const STALL_MAX = 25000
 const HOLD_MAX = 35000
 const held = (sl) => !!sl?.warm && !sl.extAd && sl.extEndAt >= sl.warm.since && Date.now() - sl.extEndAt < HOLD_MAX
 
+// Pub coupée, morceau retenu par YouTube : plus rien ne l'accélère, la place est libre pour préparer la suite.
+export const adCut = signal(null)
+export function adWaiting(id) {
+  if (!id) return false
+  if (id === expected) return !confirmed && !A().extAd && A().extEndAt >= loadedAt && Date.now() - A().extEndAt < HOLD_MAX
+  return held(warmOf(id))
+}
+
 function warmStalled(id) {
   const sl = warmOf(id)
   const w = sl?.warm
@@ -867,11 +877,13 @@ export function warmState(id) {
 }
 // Pendant un choix explicite, suspendre uniquement les autres préparations.
 // Conserver le lecteur, la position et les titres déjà prêts.
-export function prioritizeVideo(id) {
+// share : sa pub est coupée et YouTube le retient. Les autres reprennent, il garde son lecteur.
+export function prioritizeVideo(id, share = false) {
+  wanted = id || null
   for (const sl of relays()) {
     const w = sl.warm
     if (!w || w.state !== 'loading') continue
-    if (id && w.id !== id) {
+    if (id && !share && w.id !== id) {
       if (w.held) continue
       w.held = Date.now()
       clearTimeout(w.timer)

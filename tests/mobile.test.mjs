@@ -843,6 +843,7 @@ test('Survol dans la file, une seconde synchronise anneau et pastille sans rempl
   // Vidéo connue : préparée dès 0,25 s dans la file, l'anneau n'apparaît qu'au bout d'une seconde.
   await page.waitForTimeout(500)
   assert.equal(await page.locator('.prep-cursor.on').count(), 0)
+  assert.equal(await third.locator('.prep-pill').count(), 0) // la pub passe déjà, l'affichage attend l'anneau
   assert.deepEqual(await page.evaluate(() => events), ['video0', 'video1', 'video3'])
   await third.locator('.prep-pill.wait').waitFor()
   await page.locator('.prep-cursor.on:not(.ok)').waitFor()
@@ -1539,14 +1540,14 @@ test('Console de mixage : un curseur crée « Perso », gardé après rechargeme
   await page.getByRole('button', { name: 'Night' }).click()
   const bass = page.getByRole('slider', { name: 'Basses' })
   await bass.focus()
-  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowDown')
   const mix = () => page.evaluate(() => [localStorage.getItem('boum-eq-profile'), JSON.parse(localStorage.getItem('boum-eq-custom'))])
-  assert.deepEqual(await mix(), ['custom', { db: [5, -1.3, -0.2, -2.4], room: 0.34 }])
+  assert.deepEqual(await mix(), ['custom', { db: [5.5, -1.4, 0.4, -2.6], room: 0.42 }])
   await page.keyboard.press('End')
   await page.keyboard.press('ArrowUp')
   assert.equal(await bass.getAttribute('aria-valuenow'), '6')
   await page.getByRole('slider', { name: 'Résonance' }).fill('40')
-  assert.deepEqual((await mix())[1], { db: [6, -1.3, -0.2, -2.4], room: 0.4 })
+  assert.deepEqual((await mix())[1], { db: [6, -1.4, 0.4, -2.6], room: 0.4 })
   await page.getByRole('button', { name: 'Techno' }).click()
   await page.getByRole('button', { name: 'Perso' }).click()
   assert.equal(await bass.getAttribute('aria-valuenow'), '6')
@@ -1556,12 +1557,12 @@ test('Console de mixage : un curseur crée « Perso », gardé après rechargeme
   const sent = async () => (await Promise.all(page.frames().slice(1).map(f => f.evaluate(() => window.gains || [])))).flat().filter(g => g.eq)
   for (let i = 0; i < 20 && !(await sent()).length; i++) await page.waitForTimeout(100)
   const last = (await sent()).pop()
-  assert.deepEqual([last.eq, last.room], [[6, -1.3, -0.2, -2.4], 0.4])
+  assert.deepEqual([last.eq, last.room], [[6, -1.4, 0.4, -2.6], 0.4])
   await page.reload()
   assert.deepEqual(await page.evaluate(async () => {
     const eq = await import('/src/lib/equalizer.js')
     return [eq.profile.value, eq.profiles.custom.db, eq.profiles.custom.room]
-  }), ['custom', [6, -1.3, -0.2, -2.4], 0.4])
+  }), ['custom', [6, -1.4, 0.4, -2.6], 0.4])
 })
 
 test('Swipe : un appui met en pause, deux appuis aiment sans couper le son, la barre avance l’extrait', async t => {
@@ -2489,8 +2490,8 @@ test('Gain YouTube, +5 dB mesurés dans le cadre actif, crêtes contenues et ret
     return [20 * Math.log10(pcm[11000] / 0.1), pcm[22000]]
   })
   t.diagnostic('Gain ' + db.toFixed(2) + ' dB, crête ' + peak.toFixed(3))
-  // Profil Équilibré sur un signal continu : +1 dB de grave, -0,6 dB de réserve, +5 dB de gain.
-  assert.ok(Math.abs(db - 5.4) < 0.1)
+  // Profil Équilibré sur un signal continu : +2,6 dB de grave, +5 dB de gain.
+  assert.ok(Math.abs(db - 7.6) < 0.1)
   assert.ok(peak <= 0.891 && peak > 0.7)
   assert.equal(await page.evaluate(() => localStorage.getItem('boum-mix')), '{"day":"test"}')
   await page.evaluate(() => yt.setEnergySaver(true))
@@ -3011,6 +3012,31 @@ test('Audius : le message revient à la visite suivante, et la pastille reste af
   await pill.waitFor()
   await pill.click()
   await page.waitForFunction(() => p.audioMatch(p.current.value) === 'au:BON')
+})
+
+test('Pub du titre demandé coupée : le suivant et le survolé partent sans attendre qu’il joue', async (t) => {
+  for (const playingFirst of [false, true]) {
+    const page = await setup(t, true)
+    const cut = () => Promise.all(page.frames().slice(1).map(f => f.evaluate(() => parent.postMessage({ source: 'boum-pubs', v: 2, type: 'end', ms: 300 }, '*')).catch(() => {})))
+    await page.evaluate(first => {
+      const get = YT.Player.prototype.getVideoData
+      window.pub = true
+      YT.Player.prototype.getVideoData = function () { return pub && this.id === 'video2' ? { video_id: 'coupure' } : get.call(this) }
+      if (first) p.playList(list.slice(0, 1))
+    }, playingFirst)
+    if (playingFirst) await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+    await page.evaluate(() => p.playList(list.slice(2, 4)))
+    await page.waitForFunction(() => events.includes('video2'))
+    await page.evaluate(() => p.hoverPrep(list[5]))
+    await page.waitForTimeout(300)
+    assert.deepEqual(await page.evaluate(() => [events.includes('video3'), events.includes('video5')]), [false, false]) // le titre demandé d'abord
+    await cut()
+    await page.waitForFunction(() => events.includes('video5') && (events.includes('video3') || !p.loading.value))
+    assert.equal(await page.evaluate(() => events.filter(x => x === 'video2').length), 1)
+    await page.evaluate(() => { window.pub = false })
+    await page.waitForFunction(() => p.playing.value && !p.loading.value && p.current.value.id === 'dz:2' && yt.warmState('video3') === 'ready')
+    assert.deepEqual(await page.evaluate(() => ['video2', 'video3', 'video5'].map(id => events.filter(x => x === id).length)), [1, 1, 1])
+  }
 })
 
 test('Survol : passer sur un autre titre ne jette pas la préparation en cours', async (t) => {

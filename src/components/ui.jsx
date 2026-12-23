@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'preact/hooks'
-import { effect } from '@preact/signals'
+import { effect, signal } from '@preact/signals'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime, isHandheld } from '../lib/util.js'
@@ -187,6 +187,13 @@ export function useLongPress(cb, ms = 480) {
 
 // Une seconde sur la même ligne, y compris dans la file. Le curseur et
 // la pastille orange partagent le même état, sans minuterie de surveillance.
+// Titres survolés depuis moins d'une seconde : leur préparation est partie, mais la file ne l'affiche pas encore.
+export const quietHover = signal([])
+function hush(t) {
+  if (prepState(t) || quietHover.peek().includes(t.id)) return
+  quietHover.value = [...quietHover.peek(), t.id]
+  setTimeout(() => { quietHover.value = quietHover.peek().filter(id => id !== t.id) }, 1000)
+}
 let ring, target, delay, early, hide, stopWatching, seen = false
 function stopHover() {
   clearTimeout(delay)
@@ -219,6 +226,7 @@ function startHover(e, t, prepMs) {
   if (prepMs < 1000 && (t.src === 'youtube' || knownVideo(t))) early = setTimeout(() => {
     if (!here()) return stopHover()
     started = true
+    hush(t)
     hoverPrep(t)
   }, prepMs)
   delay = setTimeout(() => {
@@ -239,7 +247,7 @@ function startHover(e, t, prepMs) {
 }
 for (const event of ['blur', 'hashchange', 'pagehide', 'pointerdown']) addEventListener(event, stopHover)
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopHover() })
-export function hoverProps(t, prepMs = 350) {
+export function hoverProps(t, prepMs = 200) {
   if (!t?.src) return {}
   return {
     'data-prep-id': t.id,
