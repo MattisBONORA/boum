@@ -927,11 +927,16 @@ test('Swipe sur ordinateur : l’artiste à gauche, la suite à droite, sans rie
     await page.setViewportSize({ width, height })
     await page.waitForTimeout(150)
     const box = async s => { const l = page.locator(s); return await l.isVisible() ? l.boundingBox() : null }
-    const left = await box('.sw-side.left'), stage = await box('.sw-card.on .sw-stage'), nav = await box('.sw-nav'), right = await box('.sw-side.right')
+    const left = await box('.sw-side.left'), stage = await box('.sw-card.on .sw-stage'), nav = await box('.sw-dock'), right = await box('.sw-side.right')
     if (!left) continue
     assert.ok(left.x + left.width <= stage.x && stage.x + stage.width <= nav.x && nav.x + nav.width <= right.x && right.x + right.width <= width, width + ' ' + JSON.stringify([left, stage, nav, right]))
     assert.ok(left.width >= 170 && right.width >= 140, width + ' trop étroit ' + left.width + ' ' + right.width)
   }
+  // Les boutons ne sont plus sur la pochette, et J'aime vise bien le titre affiché.
+  assert.equal(await page.locator('.sw-card.on .sw-rail').isVisible(), false)
+  await page.locator('.sw-dock .sw-btn', { hasText: 'J’aime' }).click()
+  assert.equal(await page.evaluate(() => { const id = Object.keys(store.likes.value); return id.length === 1 && store.tracks.value[id[0]].title === document.querySelector('.sw-card.on .sw-title').textContent }), true)
+  assert.equal(await page.locator('.sw-dock .sw-btn.on').count(), 1)
   const aim = await page.locator('.sw-side.right .sw-item b').nth(2).textContent()
   await page.locator('.sw-side.right .sw-item').nth(2).click()
   await page.waitForFunction(x => document.querySelector('.sw-card.on .sw-title').textContent.startsWith(x), aim)

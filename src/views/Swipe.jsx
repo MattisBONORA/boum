@@ -132,6 +132,26 @@ const saveSeen = debounce(() => { try { localStorage.setItem(SEEN_KEY, JSON.stri
 function remember(id) { seenBefore().add(id); saveSeen() }
 
 // Ordinateur : les côtés servent. À gauche l'artiste et ses titres les plus écoutés, à droite la suite du fil.
+// Artiste, J'aime, Ajouter, Partager : sur la pochette au téléphone, à côté d'elle sur ordinateur.
+function Rail({ t, near = true, out, onLike }) {
+  const liked = !!likes.value[t.id]
+  return (
+    <div class={'sw-rail' + (out ? ' out' : '')}>
+      {t.artistId && <button class="sw-face" aria-label={'Voir ' + t.artist} onClick={() => openPage('artist/' + t.artistId)}>
+        <Artwork src={near ? t.artistPicture || t.artwork : null} size={50} round icon="user" />
+      </button>}
+      <button class={`sw-btn ${liked ? 'on' : ''}`} aria-pressed={liked} onClick={() => onLike(t)}>
+        <Icon name="heart-fill" size={34} /><span>J’aime</span>
+      </button>
+      <button class="sw-btn" onClick={(e) => openTrackMenu(e, t)}>
+        <Icon name="plus-bold" size={30} /><span>Ajouter</span>
+      </button>
+      <button class="sw-btn" onClick={() => shareTrack(t)}>
+        <Icon name="share-network" size={31} /><span>Partager</span>
+      </button>
+    </div>
+  )
+}
 // Ni le titre affiché, ni deux fois le même : une compilation suffit à faire un doublon.
 const others = (list, t) => {
   const seen = new Set([norm(t.title)])
@@ -370,7 +390,7 @@ export function Swipe() {
   }
 
   return (
-    <div class="sw-wrap">
+    <div class={'sw-wrap' + (FINE ? ' fine' : '')}>
     <div class="swipe" ref={box} onScroll={onScroll} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up}>
       {!items.length && (
         <div class="sw-card sw-loading">
@@ -384,7 +404,6 @@ export function Swipe() {
       )}
       {items.map((t, i) => {
         const near = Math.abs(i - cur) <= 2
-        const liked = !!likes.value[t.id]
         const on = i === cur
         return (
           <section class={`sw-card ${on ? 'on' : ''}`} key={t.id}>
@@ -395,20 +414,7 @@ export function Swipe() {
               <button class="sw-tap" tabIndex={on ? 0 : -1} aria-label={paused ? 'Lecture' : 'Pause'} onClick={(e) => { if (on) tap(e, t) }} />
               {on && paused && !needTap && <div class="sw-paused"><Icon name="play-fill" size={40} /></div>}
               {on && burst && <div class="sw-burst" key={burst.n} style={{ left: burst.x, top: burst.y }}><Icon name="heart-fill" size={110} /></div>}
-              <div class="sw-rail">
-                {t.artistId && <button class="sw-face" aria-label={'Voir ' + t.artist} onClick={() => openPage('artist/' + t.artistId)}>
-                  <Artwork src={near ? t.artistPicture || t.artwork : null} size={50} round icon="user" />
-                </button>}
-                <button class={`sw-btn ${liked ? 'on' : ''}`} aria-pressed={liked} onClick={() => like(t)}>
-                  <Icon name="heart-fill" size={34} /><span>J’aime</span>
-                </button>
-                <button class="sw-btn" onClick={(e) => openTrackMenu(e, t)}>
-                  <Icon name="plus-bold" size={30} /><span>Ajouter</span>
-                </button>
-                <button class="sw-btn" onClick={() => shareTrack(t)}>
-                  <Icon name="share-network" size={31} /><span>Partager</span>
-                </button>
-              </div>
+              <Rail t={t} near={near} onLike={like} />
               <div class="sw-main">
                 {i === 0 && (
                   <div class="sw-hint">
@@ -437,10 +443,13 @@ export function Swipe() {
         {items[cur].artistId && <ArtistSide key={items[cur].id} t={items[cur]} onPlay={full} />}
         <NextSide items={items} cur={cur} onGo={jump} />
       </>}
-      {FINE && items.length > 0 && (
-        <div class="sw-nav">
-          <button aria-label="Titre précédent" title="Titre précédent (↑)" disabled={cur <= 0} onClick={() => go(-1)}><Icon name="caret-up" size={22} /></button>
-          <button aria-label="Titre suivant" title="Titre suivant (↓)" onClick={() => go(1)}><Icon name="caret-down" size={22} /></button>
+      {FINE && items[cur] && (
+        <div class="sw-dock">
+          <div class="sw-nav">
+            <button aria-label="Titre précédent" title="Titre précédent (↑)" disabled={cur <= 0} onClick={() => go(-1)}><Icon name="caret-up" size={22} /></button>
+            <button aria-label="Titre suivant" title="Titre suivant (↓)" onClick={() => go(1)}><Icon name="caret-down" size={22} /></button>
+          </div>
+          <Rail key={items[cur].id} t={items[cur]} out onLike={like} />
         </div>
       )}
       {needTap && (

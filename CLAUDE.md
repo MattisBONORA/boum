@@ -68,7 +68,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - `menus.jsx` : menus « … », feuilles et notifications.
   - `toast.js` : `toast(msg, { icon, ms, action: { label, run } })`.
 - `src/views/` : les pages (Accueil, Explorer, Recherche, Bibliothèque, Swipe, Blind test, Récap, Réglages…).
-  - Swipe : pochette plein écran qui se fond dans ses couleurs, actions à droite. Un appui = pause (après 0,32 s, le temps d'un second appui), deux appuis = J'aime, jamais l'inverse. Relancer le son reste immédiat : l'iPhone l'exige pendant le toucher. Sur ordinateur, à partir de 1 040 px, les côtés servent : l'artiste et ses titres à gauche, la suite à droite.
+  - Swipe : pochette plein écran qui se fond dans ses couleurs, actions à droite. Un appui = pause (après 0,32 s, le temps d'un second appui), deux appuis = J'aime, jamais l'inverse. Relancer le son reste immédiat : l'iPhone l'exige pendant le toucher. Sur ordinateur, à partir de 1 040 px, les côtés servent : l'artiste et ses titres à gauche, la suite à droite. J'aime, Ajouter et Partager sont à côté de la pochette, jamais dessus (demandé par le propriétaire) ; sur téléphone, ils restent dessus.
 - `src/styles/` : CSS par zone (`components.css`, `player.css`…).
 - `extension/` : extension Chrome « passe-pubs », à usage personnel. Elle est servie en zip depuis l'app.
 

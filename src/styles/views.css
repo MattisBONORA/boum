@@ -255,8 +255,8 @@
   .sw-side { --stage: min(480px, calc((100vh - 48px) * .62)); position: absolute; z-index: 2; top: 24px; bottom: 24px; display: flex; flex-direction: column; justify-content: center; width: min(340px, calc(50cqw - var(--stage) / 2 - 56px)); color: #fff; animation: fadeIn .35s; pointer-events: none; }
   .sw-side > * { pointer-events: auto; }
   .sw-side.left { right: calc(50% + var(--stage) / 2 + 32px); }
-  .sw-side.right { left: calc(50% + var(--stage) / 2 + 92px); width: min(320px, calc(50cqw - var(--stage) / 2 - 112px)); }
-  .sw-wrap .sw-nav { right: auto; left: calc(50% + min(480px, calc((100vh - 48px) * .62)) / 2 + 24px); }
+  .sw-side.right { left: calc(50% + var(--stage) / 2 + 112px); width: min(320px, calc(50cqw - var(--stage) / 2 - 130px)); }
+  .sw-dock .sw-face { display: none; } /* l'artiste est déjà à gauche */
 }
 .sw-side h3 { margin: 0 0 8px 10px; font: 700 18px/1.2 var(--font-d); letter-spacing: -.01em; }
 .sw-who { display: flex; flex-direction: column; align-items: flex-start; margin: 0 0 30px 10px; text-align: left; color: #fff; }
@@ -299,6 +299,21 @@
   .sw-prog::before, .sw-prog i { border-radius: 3px; }
   .sw-main { padding-bottom: 44px; }
   .sw-rail { bottom: 40px; }
+}
+/* Ordinateur : les boutons quittent la pochette et se rangent à sa droite, sous les flèches. */
+.sw-dock { display: contents; }
+.sw-rail.out { display: none; }
+@media (min-width: 900px) {
+  @container (min-width: 670px) {
+    .sw-wrap.fine .sw-stage .sw-rail { display: none; }
+    .sw-wrap.fine .sw-main { right: 20px; }
+    .sw-dock { position: absolute; z-index: 4; top: 24px; bottom: 24px; left: calc(50% + min(480px, calc((100vh - 48px) * .62)) / 2 + 18px); width: 70px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; pointer-events: none; }
+    .sw-dock > * { pointer-events: auto; }
+    .sw-dock .sw-nav { position: static; transform: none; }
+    .sw-dock .sw-rail.out { position: static; display: flex; }
+    .sw-dock .sw-btn { width: 70px; padding: 6px 0; border-radius: 16px; }
+    .sw-dock .sw-btn:hover { background: rgba(255, 255, 255, .14); }
+  }
 }
 .yt-search-cta { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 18px 2px; max-width: 560px; }
 .search-tabs .segmented button, .search-tabs [role=tab] { white-space: nowrap; }
