@@ -1261,6 +1261,8 @@ playing.subscribe(on => { if (!on && !stale && !loading.value) checkpoint() })
 addEventListener('pagehide', checkpoint)
 
 export async function initPlayer() {
+  // Une fois la page affichée, sans gêner son chargement.
+  if (!isHandheld()) setTimeout(() => yt.openPlayers(), 1200)
   const s = await db.kvGet('player').catch(() => null)
   // Un choix effectué pendant la lecture IndexedDB reste prioritaire.
   if (!current.value && !loadToken && Array.isArray(s?.queue) && s.queue.length) {
@@ -1354,30 +1356,16 @@ function scheduleNext(ms = 90) {
   if (!playing.value || loading.value || document.hidden || deferId) return
   nextTimer = setTimeout(prepareNext, ms)
 }
-// Suivant prêt : au tour de celui d'après. Suivant en échec : nouvel essai un peu plus tard,
-// sinon il faudrait attendre sa pub au changement de titre.
+// Suivant en échec : nouvel essai un peu plus tard, sinon il faudrait attendre sa pub au changement de titre.
 let nextSeen = ''
 yt.warmSig.subscribe((list) => {
   const w = list.find((x) => x.role === 'next')
   const seen = w ? w.id + w.state : ''
   if (seen === nextSeen) return
   nextSeen = seen
-  if (w?.state === 'ready' && yt.canWarmTwo()) queueMicrotask(() => scheduleNext())
-  else if (w?.state === 'failed') queueMicrotask(() => scheduleNext(31000))
+  if (w?.state === 'failed') queueMicrotask(() => scheduleNext(31000))
 })
 
-// Le titre d'après, pour pouvoir passer deux fois de suite sans attendre. Sa recherche est
-// seulement avancée (il sera bientôt le suivant), et on garde une bonne réserve de quota.
-function prepareSecond(t, id) {
-  if (!id || yt.warmState(id) !== 'ready' || !goesToYt(t) || localId(t)) return
-  if (t.src !== 'youtube' && !yt.knownVideo(t)) {
-    if (searchedNext.has(t.id) || !yt.ytKey() || yt.searchesLeft() <= 40) return
-    searchedNext.add(t.id)
-    yt.findVideo(t).then(() => scheduleNext(), () => {})
-    return
-  }
-  warmTrack(t, 'next2')
-}
 function warmTrack(t, role, start, requested) {
   if (!t || !goesToYt(t) || localId(t)) return
   const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
@@ -1397,7 +1385,7 @@ function prepareNext() {
   if (document.hidden || deferId || !playing.value || loading.value) return
   // Le suivant se prépare aussi quand le titre en cours n'est pas YouTube (Audius, fichier, Jamendo…).
   if (!playing.value || loading.value || (engine === 'yt' && !yt.ytContent.value) || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
-  const [ni, ni2] = following(2)
+  const [ni] = following(1)
   // Lecture auto : les titres similaires arrivent dans la file dès le début, pour préparer le suivant.
   if (ni == null && !audioOnly.value && settings.value.autoplay && repeat.value === 'off' && current.value && moreFor !== current.value.id) {
     const c = current.value
@@ -1422,10 +1410,8 @@ function prepareNext() {
     return
   }
   if (!id || id === '-') return
-  const t2 = yt.canWarmTwo() && !yt.energySaver.value && ni2 != null ? queue.value[ni2] : null
-  if (yt.canWarmTwo()) yt.setWarmRoles(id, t2 && goesToYt(t2) ? yt.knownVideo(t2) : null)
+  if (!isHandheld()) yt.setWarmRoles(id)
   warmTrack(t, 'next')
-  if (t2) prepareSecond(t2, id)
 }
 
 effect(() => {

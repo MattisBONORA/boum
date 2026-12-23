@@ -262,17 +262,15 @@ export function setEnergySaver(on) {
 }
 // Deux lecteurs : celui qu'on entend (A) et un relais caché qui prépare le titre suivant
 // (sa pub passe en coulisses, sans le son). Au changement, ils échangent leurs rôles.
-// Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, quatre relais :
-// le titre suivant, celui d'après, et les titres survolés ou déjà joués, qui restent prêts.
+// Lecteurs YouTube : celui qu'on entend (A) et des relais cachés. Sur ordinateur, trois relais :
+// le titre suivant et les titres survolés ou déjà joués, qui restent prêts.
 // Deux relais si l'ordinateur a peu de mémoire. Sur téléphone, un seul (batterie).
-const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : [0, 1, 2, 3, 4]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
+const slots = (isHandheld() ? [0, 1] : navigator.deviceMemory < 4 ? [0, 1, 2] : [0, 1, 2, 3]).map((i) => ({ i, player: null, readyP: null, frame: null, warm: null }))
 let cur = 0
 const A = () => slots[cur]
 const relays = () => slots.filter((s) => s !== A())
 // Le relais qui prépare (ou a préparé) cette vidéo.
 const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm.state !== 'failed') || relays().find((s) => s.warm && s.warm.id === id)
-// Peut-on préparer aussi le titre d'après ? (ordinateur, assez de lecteurs)
-export const canWarmTwo = () => slots.length > 3
 // Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon le moins utile.
 function relayFor(role) {
   const rs = relays()
@@ -281,15 +279,14 @@ function relayFor(role) {
   // Il ne réutilise jamais le lecteur réservé au prochain morceau.
   const hovered = rs.filter(s => s.warm?.role === 'hover').sort((a, b) => a.warm.since - b.warm.since)
   const mine = role === 'hover' ? hovered.find(s => s.warm.state !== 'ready') : rs.find(s => s.warm?.role === role)
-  return mine || rs.find(s => !s.warm && !s.previous) || hovered[0] || rs.find(s => !s.warm) ||
-    rs.find(s => s.warm.role === 'next2') || null
+  return mine || rs.find(s => !s.warm && !s.previous) || hovered[0] || rs.find(s => !s.warm) || null
 }
-// La file a changé : remettre les bons rôles sur les titres déjà préparés, pour n'en perdre aucun.
-export function setWarmRoles(next, next2) {
+// La file a changé : l'ancien suivant garde son lecteur, comme un titre survolé.
+export function setWarmRoles(next) {
   let changed = false
   for (const { warm: w } of relays()) {
     if (!w) continue
-    const role = w.id === next ? 'next' : w.id === next2 ? 'next2' : 'hover'
+    const role = w.id === next ? 'next' : 'hover'
     if (w.role !== role) { w.role = role; changed = true }
   }
   if (changed) setWarmSig()
@@ -371,7 +368,7 @@ function ensurePlayer(sl, videoId) {
   const loaded = loadApi().then((YT) => new Promise((resolve, reject) => {
     if (sl.readyP !== request) return reject(new Error('Lecture remplacée'))
     sl.player = new YT.Player('yt-player-' + sl.i, {
-      videoId,
+      ...(videoId ? { videoId } : {}),
       width: '100%',
       height: '100%',
       playerVars: { playsinline: 1, rel: 0, controls: mobile ? 1 : 0, disablekb: 1, iv_load_policy: 3, fs: 0, cc_load_policy: 0, origin: location.origin },
@@ -446,6 +443,15 @@ function ensurePlayer(sl, videoId) {
   }).finally(() => clearTimeout(timeout))
   sl.readyP = request
   return request
+}
+
+// Ordinateur : ouvrir les lecteurs à l'avance, vides (ni vidéo, ni pub, ni son). Un titre y démarre
+// en 0,6 s environ, contre 1,5 s dans un lecteur neuf (mesuré le 23/12/2026).
+export async function openPlayers() {
+  if (mobile || document.hidden || !navigator.onLine || !fullPlayback() || navigator.connection?.saveData) return
+  for (const sl of [A(), ...relays()]) {
+    if (!sl.readyP) try { await ensurePlayer(sl) } catch { return } // le clic réessaiera
+  }
 }
 
 // L’iframe peut avoir déjà chargé la bonne vidéo à sa création. Dans ce
