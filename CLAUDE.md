@@ -78,7 +78,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - Survol : la préparation démarre au bout de 0,35 s (0,25 s dans la file et l'historique) si la vidéo est déjà connue, sinon à 1 s (pas de recherche avant, à cause du quota). L'anneau apparaît toujours à 1 s. Les boutons « Lire » (`prep` de `Btn`) et « Lecture » préparent aussi leur titre au survol.
   - Vérification rapide (`quickConfirm`, ordinateur seulement) : à l'événement « lecture », bonne vidéo et bonne durée suffisent. Mesuré dans Brave le 23/12/2026 sur 8 titres : son à 0,9 s au lieu de 1,8 s. Le téléphone garde les deux mesures (`sampleStartup`).
   - À l'ouverture sur ordinateur, le titre laissé en attente se prépare tout seul (`prepCurrent`).
-  - Un titre sans nouvelles pendant 12 s (`STALL_MAX`, pub ou non) est réessayé une fois sur un lecteur neuf, sans couper la musique en cours. Ne pas redescendre à 4,5 s : YouTube met parfois 6 à 9 s sans pub.
+  - Un titre sans nouvelles pendant 25 s (`STALL_MAX`, pub ou non) est réessayé une fois sur un lecteur neuf, sans couper la musique en cours. Ne pas redescendre : dans Brave, « Get Lucky » a mis jusqu'à 18,7 s, et relancer à 12 s remettait l'attente à zéro jusqu'à « Réessayer ». Sur téléphone, le lecteur principal suit `startLimit` (s'il annonce « je charge » : 25 s sur Android, 10 s sur iPhone car Safari peut y rester bloqué pour toujours ; 5 s s'il est vraiment bloqué).
   - Un suivant en échec est réessayé au bout de 31 s.
   - Sur téléphone, il y a 1 seul relais, pour la batterie.
   - Un titre choisi pendant l'écoute attend que sa pub soit passée avant de couper le titre en cours.

@@ -651,6 +651,8 @@ yt.on({
   },
   async error(code) {
     if (engine !== 'yt' || stale) return
+    // Le titre en cours lâche alors qu'un autre est demandé : passer à celui-là, sans relancer l'ancien.
+    if (deferId) { deferId.finish(); return }
     const token = loadToken
     const t = current.value
     const id = curVideo.value

@@ -34,9 +34,9 @@ const embed = `<html><meta charset="utf-8"><body><div class="html5-video-player"
     } })
   </script><script>${script}</script></body></html>`
 
-async function setup(t, desktop = false) {
+async function setup(t, desktop = false, iphone = ios) {
   const page = await browser.newPage({
-    userAgent: desktop ? 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131' : ios ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
+    userAgent: desktop ? 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131' : iphone ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
       : 'Mozilla/5.0 (Android 14; Mobile) Gecko/123.0 Firefox/123.0',
     viewport: desktop ? { width: 1400, height: 900 } : { width: 390, height: 844 }, hasTouch: !desktop
   })
@@ -1107,7 +1107,7 @@ test('Réouverture avec un titre connu, le script seul démarre avant le clic sa
 })
 
 test('Safari bloqué en mémoire tampon, le même titre repart sans recherche', async t => {
-  const page = await setup(t)
+  const page = await setup(t, false, true)
   await page.evaluate(() => {
     const play = YT.Player.prototype.playVideo
     YT.Player.prototype.playVideo = function () {
@@ -2393,7 +2393,7 @@ test('Suivant en échec : nouvel essai tout seul, sans attendre le changement de
     YT.Player.prototype.playVideo = function () { if (panne && this.id === 'video1') return; return load.call(this) }
     p.playList(list.slice(0, 2))
   })
-  for (let i = 0; i < 40 && await page.evaluate(() => yt.warmState('video1')) !== 'failed'; i++) await page.clock.runFor(500)
+  for (let i = 0; i < 60 && await page.evaluate(() => yt.warmState('video1')) !== 'failed'; i++) await page.clock.runFor(500)
   assert.equal(await page.evaluate(() => yt.warmState('video1')), 'failed')
   await page.evaluate(() => { panne = false })
   for (let i = 0; i < 80 && await page.evaluate(() => yt.warmState('video1')) !== 'ready'; i++) await page.clock.runFor(500)
@@ -2540,8 +2540,8 @@ test('Titre lent sans pub : la musique en cours continue jusqu’au démarrage d
   for (let i = 0; i < 30 && !await page.evaluate(() => p.playing.value); i++) await page.clock.runFor(200)
   await page.evaluate(() => p.playNow(list[4]))
   const now = () => page.evaluate(() => [active().id, p.playing.value, p.pendingTrack.value?.id, events.filter(v => v === 'video4').length])
-  // 9 s sans rien : avant, tout était coupé puis rechargé au bout de 4,5 s.
-  for (let i = 0; i < 18; i++) await page.clock.runFor(500)
+  // 20 s sans rien : avant, tout était coupé (4,5 s) ou rechargé (12 s).
+  for (let i = 0; i < 40; i++) await page.clock.runFor(500)
   assert.deepEqual(await now(), ['video0', true, 'dz:4', 1])
   await page.evaluate(() => { lent = false; relais.playVideo() })
   for (let i = 0; i < 20 && await page.evaluate(() => active().id) !== 'video4'; i++) await page.clock.runFor(250)
@@ -2552,7 +2552,7 @@ test('Titre lent sans pub : la musique en cours continue jusqu’au démarrage d
     YT.Player.prototype.playVideo = function () { if (this.id === 'video3') return; return load.call(this) }
     p.playNow(list[3])
   })
-  for (let i = 0; i < 60; i++) await page.clock.runFor(500)
+  for (let i = 0; i < 116; i++) await page.clock.runFor(500)
   assert.deepEqual(await page.evaluate(() => [active().id, p.playing.value, p.pendingTrack.value]), ['video4', true, null])
 })
 
@@ -2701,4 +2701,33 @@ test('Téléphone sans passe-pubs : une longue pub rouvre le titre dans un lecte
     }
     assert.equal(await page.evaluate(() => made), opened)
   }
+})
+
+test('Téléphone : un démarrage lent n’est pas relancé, et une erreur de l’ancien titre garde le titre demandé', async (t) => {
+  const page = await setup(t)
+  await page.clock.install()
+  await page.evaluate(() => {
+    const play = YT.Player.prototype.playVideo
+    window.lent = true
+    YT.Player.prototype.playVideo = function () { if (lent && this.id === 'video0') return this.state(3); return play.call(this) }
+    p.playList(list.slice(0, 1))
+  })
+  for (let i = 0; i < 40; i++) await page.clock.runFor(500)
+  assert.deepEqual(await page.evaluate(() => [events.filter(v => v === 'video0').length, p.loading.value, p.mode.value]), [1, true, 'yt'])
+  await page.evaluate(() => { lent = false; active().playVideo() })
+  for (let i = 0; i < 20 && !await page.evaluate(() => p.playing.value); i++) await page.clock.runFor(250)
+  // Un autre titre est demandé, puis le lecteur de l'ancien a une erreur.
+  await page.evaluate(() => {
+    const play = YT.Player.prototype.playVideo
+    window.lent = true
+    YT.Player.prototype.playVideo = function () { if (lent && this.id === 'video4') return this.state(3); return play.call(this) }
+    p.playNow(list[4])
+  })
+  await page.clock.runFor(1000)
+  assert.equal(await page.evaluate(() => p.pendingTrack.value?.id), 'dz:4')
+  await page.evaluate(() => { active().events.onError({ data: 5 }) })
+  await page.clock.runFor(200)
+  await page.evaluate(() => { lent = false; active().playVideo() })
+  for (let i = 0; i < 20 && !await page.evaluate(() => p.playing.value); i++) await page.clock.runFor(250)
+  assert.deepEqual(await page.evaluate(() => [p.current.value.id, active().id, p.playing.value, events.filter(v => v === 'video0').length]), ['dz:4', 'video4', true, 1])
 })

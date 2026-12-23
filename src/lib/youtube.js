@@ -679,6 +679,11 @@ function sampleStartup(sl, request) {
   setTimeout(read, 270)
 }
 
+// Téléphone, démarrage sans nouvelles. « Je charge » (3) avec la bonne vidéo : YouTube va répondre, le laisser
+// finir. Moins longtemps sur iPhone, où Safari peut rester bloqué sur « je charge » pour toujours.
+// « Pas démarré » (-1) : un peu moins longtemps. Sinon, le lecteur est bloqué.
+const startLimit = (x) => ytContent.value || x.vid !== expected ? 5000 : x.st === 3 ? (isIOS() ? 10000 : STALL_MAX) : x.st === -1 ? 10000 : 5000
+
 function monitor() {
   const paused = confirmed && ytContent.value && !ytAd.value && P()?.getPlayerState?.() === 2
   if (!expected || userPaused || paused) {
@@ -709,7 +714,7 @@ function monitor() {
   // d’un titre prêt. Une horloge immobile au démarrage ne prouve pas une pub.
   const adNow = A().extAd || sig.length > 0 || (confirmed && ytContent.value && !seeking && stuck >= 4)
   if (mobile && (!ytContent.value || x.st === 3) && !ytNeedsTap.value && !document.hidden &&
-      !adNow && !ytAd.value && Date.now() - lastMove > 5000) {
+      !adNow && !ytAd.value && Date.now() - lastMove > startLimit(x)) {
     logEvent('démarrage bloqué, état ' + x.st)
     handlers.error?.('timeout')
     return
@@ -789,7 +794,9 @@ export function warmAdFailed(id) {
 }
 // Sans pub aussi, YouTube met parfois 6 à 9 s à envoyer le son (mesuré dans Brave le 23/12/2026).
 // À 4,5 s, le titre était jugé en panne : la musique se coupait et tout repartait de zéro.
-const STALL_MAX = 12000
+// Et jusqu'à 18,7 s pour « Get Lucky » : relancer à 12 s remettait l'attente à zéro, puis Boum abandonnait.
+// La musique en cours continue pendant ce temps, donc patienter ne coûte rien.
+const STALL_MAX = 25000
 
 // Une fois la pub coupée par le script, YouTube retient le morceau pendant la durée minimale de la
 // pub : 4 à 5 s en général, 16 s mesurées avec deux pubs, sans doute 30 s au pire. Le lecteur est
@@ -923,6 +930,20 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
     w.prev = x
     if (x.moved) w.lastMove = now
     logDiag(x, w.role === 'hover' ? 'H' : 'R')
+    // Téléphone sans passe-pubs : même règle que pour le lecteur principal, une longue pub ouvre un lecteur neuf.
+    if (mobile && privateHost && !sl.extOrigin && !sl.extAd && x.adLen > 10 && (x.raw ?? x.t) < x.adLen - 6 && (w.reopen || 0) < 3) {
+      w.adAt ||= now
+      if (now - w.adAt > (scriptless ? 400 : 2000)) {
+        scriptless = true
+        logEvent('pub de ' + Math.round(x.adLen) + ' s : lecteur neuf pour ' + id)
+        clearTimeout(w.timer)
+        sl.warm = null
+        resetPlayer(sl)
+        ytWarm(id, start, dur, w.role, true)
+        if (sl.warm) sl.warm.reopen = (w.reopen || 0) + 1
+        return
+      }
+    }
     if (x.sig.length || sl.extAd) { w.ok = 0; w.hadAd = true }
     else if (x.st === 1 && x.vid === id && x.d && x.moved) {
       // Après la fin signalée par le script, deux mesures du bon morceau
