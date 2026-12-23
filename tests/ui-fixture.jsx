@@ -13,9 +13,11 @@ export function mountControls() {
   render(<><SoundPrompt /><TransferBox /></>, document.body.appendChild(document.createElement('div')))
 }
 
-export function openBackground() {
+// Les options secondaires sont repliées : les ouvrir, sauf pour tester l'écran simple.
+export function openBackground(simple = false) {
   render(<Overlays />, document.body.appendChild(document.createElement('div')))
   openSheet('background')
+  if (!simple) setTimeout(() => document.querySelectorAll('.bg-more, .queue-handoff details').forEach(d => { d.open = true }), 50)
 }
 
 export function mountOverlays() {

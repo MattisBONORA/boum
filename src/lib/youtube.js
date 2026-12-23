@@ -885,7 +885,7 @@ export function prioritizeVideo(id) {
 }
 
 export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = false) {
-  if (!id || id === expected || document.hidden || (directAudio(id) && (!ytShowVideo() || backgroundAudio.value))) return
+  if (!id || id === expected || (mobile && document.hidden) || (directAudio(id) && (!ytShowVideo() || backgroundAudio.value))) return
   const has = warmOf(id)
   if (!requested && has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < 30000) return
   if (has && has.warm.state !== 'failed') {

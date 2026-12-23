@@ -755,9 +755,12 @@ function cancelDefer() {
   deferId = null
   pendingTrack.value = null
 }
+// Téléphone en veille ou dans une autre app : ne rien charger. Sur ordinateur, Boum passe sa vie derrière
+// d'autres fenêtres : sans préparation, chaque titre y repartait avec sa pub entière (5 à 15 s).
+const asleep = () => document.hidden && isHandheld()
 function deferUntilReady(t, run) {
   cancelDefer()
-  if (!t || document.hidden || !playing.value || loading.value || !navigator.onLine || !yt.fullPlayback()) return false
+  if (!t || asleep() || !playing.value || loading.value || !navigator.onLine || !yt.fullPlayback()) return false
   if (!goesToYt(t) || localId(t)) return false
   const known = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
   if (known === '-' || (known && ((directAudio(known) && preferPhoneAudio()) || yt.warmState(known) === 'ready'))) return false
@@ -784,7 +787,7 @@ function deferUntilReady(t, run) {
       if (deferId !== token || yt.warmState(id) === 'loading') return
       if (yt.warmAdFailed(id) && playing.value) {
         // Une seule reprise sur un lecteur neuf, sans nouvelle recherche.
-        if (!retried && !document.hidden) {
+        if (!retried && !asleep()) {
           retried = true
           prepare()
           if (yt.warmState(id) === 'loading') return
@@ -1234,7 +1237,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     savePosition()
     cancelHoverRequest()
-    const keepNext = isHandheld() && playing.value && !navigator.connection?.saveData
+    const keepNext = playing.value && !navigator.connection?.saveData
     if (isHandheld() && playing.value && !deferId && !stale && engine === 'yt' && yt.ytContent.value && !yt.pipActive.value) {
       usePhoneAudio()
     }
@@ -1332,7 +1335,7 @@ const ecoWindow = computed(() => yt.energySaver.value && dur.value > 0 && dur.va
 
 // Attendre la fin de la bascule avant de rendre la priorité aux relais.
 function resumePreparations() {
-  if (deferId || !playing.value || loading.value || document.hidden) return
+  if (deferId || !playing.value || loading.value || asleep()) return
   if (yt.energySaver.value && !ecoWindow.value) yt.releaseWarm(true)
   else yt.prioritizeVideo(null)
 }
@@ -1357,7 +1360,7 @@ effect(() => {
 // toutes les 700 ms. L’action de l’utilisateur prime sur la préparation automatique.
 function scheduleNext(ms = 90) {
   clearTimeout(nextTimer)
-  if (!playing.value || loading.value || document.hidden || deferId) return
+  if (!playing.value || loading.value || asleep() || deferId) return
   nextTimer = setTimeout(prepareNext, ms)
 }
 // Suivant en échec : nouvel essai un peu plus tard, sinon il faudrait attendre sa pub au changement de titre.
@@ -1397,7 +1400,7 @@ export function pagePrep(t) {
 }
 
 function prepareNext() {
-  if (document.hidden || deferId || !playing.value || loading.value) return
+  if (asleep() || deferId || !playing.value || loading.value) return
   // Le suivant se prépare aussi quand le titre en cours n'est pas YouTube (Audius, fichier, Jamendo…).
   if (!playing.value || loading.value || (engine === 'yt' && !yt.ytContent.value) || yt.ytAd.value || !yt.fullPlayback() || !navigator.onLine) return
   const [ni] = following(1)

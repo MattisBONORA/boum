@@ -10,6 +10,7 @@ import {
   audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
+import { onAudius, useAudius } from '../lib/audius-find.js'
 import { energySaver, setEnergySaver, ytSlot, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
 import { asleep, sleepScreen } from '../lib/night.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
@@ -85,6 +86,12 @@ export function SoundPrompt() {
   return <button class="btn btn-fill sound-prompt" onClick={resumeSound}>
     <Icon name="speaker-high-fill" size={20} />Activer le son
   </button>
+}
+
+// Reste affiché tant que le titre joue par YouTube : le message, lui, disparaît au bout de 9 s.
+function AudiusPill({ t }) {
+  if (pendingTrack.value || !onAudius(t)) return null
+  return <button class="mode-pill audius-pill" onClick={() => useAudius(t)} title="Passer à la version publiée par l’artiste sur Audius">Sur Audius, sans pub</button>
 }
 
 // L'attente vient de YouTube : le dire évite de croire à une panne.
@@ -591,7 +598,7 @@ function EcoPlayer({ track, swipe }) {
     </div>
     <div class="np-scrub">
       <Scrub>{(time, duration) => <div class="np-times">
-        <span>{fmtTime(time)}</span><ModePill /><span>−{fmtTime(Math.max(0, (duration || track.duration || 0) - time))}</span>
+        <span>{fmtTime(time)}</span><span class="np-mid"><ModePill /><AudiusPill t={track} /></span><span>−{fmtTime(Math.max(0, (duration || track.duration || 0) - time))}</span>
       </div>}</Scrub>
     </div>
     <div class="np-controls">
@@ -680,7 +687,7 @@ export function NowPlaying() {
             </div>
             <div class="np-scrub">
               <Scrub>{(time, duration) =>
-              <div class="np-times"><span>{fmtTime(time)}</span><span class="np-mid"><ModePill />{!pendingTrack.value && mode.value === 'yt' && t.src !== 'youtube' && <button class="bad-ver" onClick={() => reportBad(t)} title="Remix, live, fausse version… : Boum passe à une autre version de ce titre">Mauvaise version ?</button>}</span><span>-{fmtTime(pendingTrack.value ? t.duration : Math.max(0, duration - time))}</span></div>}
+              <div class="np-times"><span>{fmtTime(time)}</span><span class="np-mid"><ModePill /><AudiusPill t={t} />{!pendingTrack.value && mode.value === 'yt' && t.src !== 'youtube' && <button class="bad-ver" onClick={() => reportBad(t)} title="Remix, live, fausse version… : Boum passe à une autre version de ce titre">Mauvaise version ?</button>}</span><span>-{fmtTime(pendingTrack.value ? t.duration : Math.max(0, duration - time))}</span></div>}
               </Scrub>
             </div>
             <div class="np-controls">

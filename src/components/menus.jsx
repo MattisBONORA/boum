@@ -8,7 +8,7 @@ import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Icon, Artwork } from './ui.jsx'
 import { toasts, toast, closeToast } from './toast.js'
-import { go, href } from '../lib/router.js'
+import { go, href, href as routeHref } from '../lib/router.js'
 import { nowOpen, playNext, addToQueue, playList, playNow, removeFromQueue, current, pendingTrack, replay } from '../lib/player.js'
 import { ytExtVer, pipActive, pipAvailable, showMiniPlayerButton, ytContent, ytEnabled, searchesOut, searchVideos, pickVideo, reportBadVersion, undoBadVersion } from '../lib/youtube.js'
 import {
@@ -236,14 +236,16 @@ function LockedListening() {
   useEffect(() => { loadFree() }, [])
   const mine = lockedTracks().length
   const free = freeTracks.value.length
-  return <>
-    <button class="openin-btn locked-btn" disabled={!mine && !free} onClick={() => { if (playLocked()) { closeSheet(); toast('Tu peux verrouiller ton écran', { icon: 'lock' }) } }}>
-      <Icon name="lock" size={20} /><span>Écouter écran verrouillé</span>
-    </button>
-    <p class="dim small">{mine ? `Tes ${mine} titre${mine > 1 ? 's' : ''} en fichier ou en musique libre${mine < 25 ? ', puis des titres libres d’Audius' : ''}.` : 'Des titres libres d’Audius, car tu n’as pas encore de fichier ici.'} Pour y retrouver tes chansons, importe tes MP3 dans <a class="link" href={href('library')} onClick={() => { closeSheet(); nowOpen.value = false }}>Bibliothèque</a> : Boum les reconnaît et les lit à la place de YouTube.</p>
-  </>
+  return <button class="openin-btn bg-choice" disabled={!mine && !free} onClick={() => { if (playLocked()) { closeSheet(); toast('Tu peux verrouiller ton écran', { icon: 'lock' }) } }}>
+    <Icon name="lock" size={22} /><span><b>Écouter sans YouTube</b><small>{mine ? `Tes ${mine} titre${mine > 1 ? 's' : ''} en fichier ou libre${mine > 1 ? 's' : ''}${mine < 25 ? ', puis Audius' : ''}` : 'Des titres libres d’Audius'}. Rien à installer.</small></span>
+  </button>
 }
 
+function BackgroundState({ ok, children }) {
+  return <p class={'bg-state' + (ok ? ' ok' : '')}><Icon name={ok ? 'check-circle-fill' : 'warning'} size={24} /><span>{children}</span></p>
+}
+
+// Trois idées seulement : est-ce que ça continue, sinon que toucher, et le reste replié.
 function Background({ embedded }) {
   const t = current.value
   const [results, setResults] = useState(null)
@@ -254,6 +256,7 @@ function Background({ embedded }) {
   const local = localId(t)
   const match = audioMatch(t)
   const direct = ['file', 'stream', 'native'].includes(mode.value) || hasDirectAudio(t)
+  const phone = isHandheld()
   const canSwitch = mode.value === 'yt' && !!directAudio(id)
   const lookup = async () => {
     setBusy(true)
@@ -270,30 +273,33 @@ function Background({ embedded }) {
   return <>
     {!embedded && <><h3 class="sheet-title">Arrière-plan</h3>
     <div class="sheet-track"><Artwork src={t.artwork} size={48} /><div><div class="b ellipsis">{t.title}</div><div class="dim ellipsis">{t.artist}</div></div></div></>}
-    <p class={'dim sheet-text' + (embedded ? ' ts-text' : '')}>{!isHandheld()
-      ? 'Sur ordinateur, la musique continue quand Boum est réduit, dans un autre onglet ou derrière une autre fenêtre. Garde seulement la page ouverte.'
-      : canSwitch
-      ? 'Une piste audio est disponible. Tu peux reprendre au même endroit et verrouiller ton écran.'
-      : direct ? 'Le lecteur audio du téléphone est actif. Tu peux changer d’app ou verrouiller ton écran. Audio seul saute les titres sans piste audio disponible.'
-      : 'Le téléphone peut interrompre ce lecteur au verrouillage. Tu peux associer un fichier ou chercher le titre sur Audius.'}</p>
-    <div class="openin">
-      {isHandheld() && <QueueHandoff />}
-      {isHandheld() && <LockedListening />}
-      {isHandheld() && <button class="openin-btn" aria-pressed={backgroundAudio.value} onClick={() => setBackgroundAudio(!backgroundAudio.value)}>
+    <BackgroundState ok={!phone || direct}>{!phone
+      ? <><b>Rien à faire.</b> La musique continue derrière tes autres fenêtres. Garde juste Boum ouvert.</>
+      : direct ? <><b>Ce titre continue écran éteint.</b> Rien à faire.</>
+      : canSwitch ? <><b>Ce titre peut continuer écran éteint.</b> Touche le premier bouton.</>
+      : <><b>Ce titre s’arrête quand tu éteins l’écran.</b> Le téléphone coupe les vidéos YouTube.</>}</BackgroundState>
+    {phone && <div class="openin bg-choices">
+      {canSwitch && <button class="openin-btn bg-choice" onClick={() => { usePhoneAudio(); closeSheet() }}><Icon name="speaker-high" size={22} /><span><b>Continuer en audio à {fmtTime(time)}</b><small>Ce titre seulement. Écran éteint possible.</small></span></button>}
+      <h4>{direct || canSwitch ? 'Pour toute ta file' : 'Pour écouter écran éteint, choisis'}</h4>
+      <QueueHandoff />
+      <LockedListening />
+    </div>}
+    <details class="bg-more"><summary>Autres options</summary><div class="openin">
+      {phone && <button class="openin-btn" aria-pressed={backgroundAudio.value} onClick={() => setBackgroundAudio(!backgroundAudio.value)}>
         <Icon name={backgroundAudio.value ? 'check-circle-fill' : 'speaker-high'} size={20} />
         <span>Priorité à l’arrière-plan · {backgroundAudio.value ? 'activée' : 'désactivée'}</span>
       </button>}
-      {isHandheld() && <p class="dim small">Garde toute la file et privilégie le lecteur du téléphone sans égaliseur. En l’absence de piste séparée, un flux MP4 peut utiliser plus de données. Le mode éco exclut ce flux.</p>}
-      {isHandheld() && !local && href && <MobileHandoff key={t.id} track={t} url={href} />}
+      {phone && <p class="dim small">Boum choisit le lecteur audio du téléphone dès qu’il le peut, sans égaliseur.</p>}
+      {phone && !local && href && <MobileHandoff key={t.id} track={t} url={href} />}
       {mode.value === 'yt' && pipAvailable.value && ytContent.value && !pipActive.value && <>
         <button class="openin-btn" onClick={() => { showMiniPlayerButton(); closeSheet() }}><Icon name="play-circle-fill" size={20} /><span>Utiliser la mini-fenêtre</span></button>
         <p class="dim small">Touche ensuite « Mini-fenêtre » en haut de l’écran pour changer d’app. Le verrouillage peut interrompre la vidéo.</p>
       </>}
-      {canSwitch && <button class="openin-btn" onClick={() => { usePhoneAudio(); closeSheet() }}><Icon name="speaker-high" size={20} /><span>Continuer en audio à {fmtTime(time)}</span></button>}
       {direct && <button class="openin-btn" onClick={() => { toggleAudioOnly(); closeSheet() }}><Icon name="speaker-high" size={20} /><span>{audioOnly.value ? 'Quitter le mode Audio seul' : 'Enchaîner en audio seul'}</span></button>}
       {local && <LocalFileLink key={local} id={local} track={t} />}
       {!local && ['deezer', 'youtube', 'soundcloud'].includes(t.src) && <>
         <button class="openin-btn" onClick={() => { closeSheet(); chooseFile(t) }}><Icon name="upload-simple" size={20} /><span>Associer mon fichier audio</span></button>
+        {phone && <p class="dim small">Tu as des MP3 ? Importe-les dans <a class="link" href={routeHref('library')} onClick={() => { closeSheet(); nowOpen.value = false }}>Bibliothèque</a> : Boum les lit à la place de YouTube.</p>}
         {match
           ? <button class="openin-btn" onClick={() => { selectAudioMatch(t, null); closeSheet() }}>Retirer la version Audius</button>
           : <button class="openin-btn" disabled={busy} onClick={lookup}><Icon name="magnifying-glass" size={20} /><span>{busy ? 'Recherche…' : 'Chercher sur Audius · sans crédit'}</span></button>}
@@ -306,12 +312,12 @@ function Background({ embedded }) {
         </>}
       </>}
       {!local && <>
-        <p class="dim small">{!isHandheld() ? 'Tu peux aussi continuer dans une autre app.' : <>Dans une autre app, relance la lecture si nécessaire. L’écoute écran verrouillé dépend de ton abonnement, notamment Premium sur YouTube.</>}</p>
+        <p class="dim small">Continuer ce titre dans une autre app :</p>
         {href && <a class="openin-btn youtube" href={href} target="_blank" rel="noopener noreferrer" onClick={leave}><Icon name="youtube-logo" size={20} /><span>Ouvrir sur YouTube{time > 0 ? ' à ' + fmtTime(time) : ''}</span></a>}
         {links.filter((l) => ['apple', 'spotify', 'youtube', 'deezer'].includes(l.id) || (t.src === 'soundcloud' && l.id === 'soundcloud')).map((l) =>
           <a class={`openin-btn ${l.id}`} key={l.id} href={l.url} target="_blank" rel="noopener noreferrer" onClick={leave}><Icon name={l.icon} size={20} /><span>{l.url.includes('/search') ? 'Chercher dans ' : 'Ouvrir dans '}{l.name}</span></a>)}
       </>}
-    </div>
+    </div></details>
   </>
 }
 

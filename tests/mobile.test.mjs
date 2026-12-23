@@ -1475,7 +1475,7 @@ test('Réglages du morceau, mixage et arrière-plan depuis le grand lecteur', as
     await page.getByRole('button', { name: 'Techno' }).click()
     assert.equal(await page.evaluate(() => localStorage.getItem('boum-eq-profile')), 'techno')
     await page.getByRole('tab', { name: 'Arrière-plan' }).click()
-    await page.getByText(desktop ? /Sur ordinateur, la musique continue/ : /Priorité à l’arrière-plan/).first().waitFor()
+    await page.getByText(desktop ? /Garde juste Boum ouvert/ : /Continuer ma file dans Brave|Écouter sans YouTube/).first().waitFor()
     await page.getByRole('button', { name: 'Fermer' }).last().click()
     if (!desktop) {
       await page.locator('.np-background').click()
@@ -2014,8 +2014,8 @@ test('Toute la file en un seul lien, dans l’ordre, complétée sans recherche'
     url: 'https://www.youtube.com/watch_videos?video_ids=Exemple0001,Exemple0002,Exemple0004' })
   await page.evaluate(async () => { p.queue.value = list.slice(0, 3); p.qi.value = 0; (await import('/tests/ui-fixture.jsx')).openBackground() })
   const go = page.locator('.queue-go').first()
-  assert.match(await go.innerText(), /Toute la file .* 3 titres/)
-  assert.ok(decodeURIComponent(await go.getAttribute('href')).endsWith('video_ids=Exemple0000,Exemple0001,Exemple0002'))
+  assert.match(await go.innerText(), /Continuer ma file dans Brave\s+3 titres/)
+  assert.ok(decodeURIComponent(await go.getAttribute('href')).includes('youtube.com/watch_videos?video_ids=Exemple0000,Exemple0001,Exemple0002'))
   assert.equal(requests.length, 0)
 })
 
@@ -2730,4 +2730,60 @@ test('Téléphone : un démarrage lent n’est pas relancé, et une erreur de l�
   await page.evaluate(() => { lent = false; active().playVideo() })
   for (let i = 0; i < 20 && !await page.evaluate(() => p.playing.value); i++) await page.clock.runFor(250)
   assert.deepEqual(await page.evaluate(() => [p.current.value.id, active().id, p.playing.value, events.filter(v => v === 'video0').length]), ['dz:4', 'video4', true, 1])
+})
+
+test('Arrière-plan : un état clair, deux choix, le reste replié', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const lock = await import('/src/lib/lockscreen.js')
+    lock.freeTracks.value = [{ id: 'au:libre1', src: 'audius', artist: 'Libre', title: 'Son', duration: 200 }]
+    list.forEach((x, i) => { x.yt = 'Exemple000' + i })
+    p.playList(list.slice(0, 3))
+  })
+  await page.waitForFunction(() => p.playing.value)
+  await page.evaluate(async () => { (await import('/tests/ui-fixture.jsx')).openBackground(true) })
+  await page.getByText('Ce titre s’arrête quand tu éteins l’écran.').waitFor()
+  assert.equal(await page.locator('.sheet .openin-btn:visible').count(), 2)
+  const box = await page.locator('.sheet').evaluate(el => [el.scrollWidth - el.clientWidth, el.innerText.split(/\s+/).length])
+  assert.ok(box[0] <= 0 && box[1] < 75, JSON.stringify(box))
+  if (process.env.BOUM_CAPTURES) { await page.waitForTimeout(500); await page.screenshot({ path: process.env.BOUM_CAPTURES + '/fond.png' }) }
+  await page.getByText('Autres options').click()
+  await page.getByText('Priorité à l’arrière-plan').waitFor()
+})
+
+test('Ordinateur : le suivant se prépare aussi quand Boum est caché, jamais sur téléphone', async (t) => {
+  for (const desktop of [true, false]) {
+    const page = await setup(t, desktop)
+    await page.evaluate(() => {
+      const load = YT.Player.prototype.loadVideoById
+      window.queueLater = list.slice(0, 3)
+      p.playList(list.slice(0, 1))
+    })
+    await page.waitForFunction(() => p.playing.value)
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      p.queue.value = queueLater
+    })
+    if (desktop) await page.waitForFunction(() => yt.warmState('video1') === 'ready')
+    else { await page.waitForTimeout(1500); assert.equal(await page.evaluate(() => yt.warmState('video1')), null) }
+  }
+})
+
+test('Audius : le message revient à la visite suivante, et la pastille reste affichée', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    localStorage.setItem('boum-audius-vus2', JSON.stringify({ 'dz:0': ['au:BON', Date.now()] }))
+    yt.setEnergySaver(false)
+    await import('/src/lib/audius-find.js')
+    const f = await import('/tests/ui-fixture.jsx')
+    p.nowOpen.value = true
+    f.mountPlayer(); f.mountOverlays()
+    p.playList(list.slice(0, 1))
+  })
+  await page.getByText('Ce son est sur Audius, sans pub').waitFor({ timeout: 11000 })
+  const pill = page.getByRole('button', { name: 'Sur Audius, sans pub' }).first()
+  await pill.waitFor()
+  await pill.click()
+  await page.waitForFunction(() => p.audioMatch(p.current.value) === 'au:BON')
 })

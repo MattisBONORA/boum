@@ -398,3 +398,7 @@
 .night-txt b { font: 300 46px/1.1 var(--font); color: #5e5e5e; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
 .night-txt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .night p { position: absolute; left: 32px; right: 32px; bottom: calc(var(--sb) + 40px); font-size: 13px; line-height: 1.45; color: #6a6a6a; }
+
+/* Version Audius disponible */
+.mode-pill.audius-pill, .np .np-times .mode-pill.audius-pill { background: var(--accent); color: #fff; font-weight: 700; cursor: pointer; position: relative; }
+.audius-pill::after { content: ''; position: absolute; inset: -14px -6px; }

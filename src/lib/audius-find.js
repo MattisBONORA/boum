@@ -1,13 +1,13 @@
 import { effect, signal } from '@preact/signals'
 import { search, sameTrack } from './sources/audius.js'
 import { current, playing, mode, audioMatch, selectAudioMatch, localId } from './player.js'
-import { energySaver } from './mobile-audio.js'
 import { toast } from '../components/toast.js'
 
 // « Ce son est sur Audius » : Audius n'a pas de pub et démarre tout de suite.
-// Une seule petite recherche par titre, après 8 s d'écoute, puis la réponse est gardée 30 jours.
-// Boum ne change jamais de version tout seul.
-const KEY = 'boum-audius-vus', KEEP = 30 * 86400000, MAX = 600, WAIT = 8000
+// Une seule petite recherche par titre, après 4 s d'écoute. Trouvé : gardé 30 jours. Rien trouvé : 7 jours,
+// car des artistes arrivent sur Audius. Boum ne change jamais de version tout seul.
+const DAY = 86400000
+const KEY = 'boum-audius-vus2', KEEP = 30 * DAY, MISS = 7 * DAY, MAX = 600, WAIT = 4000
 let seen = {}
 try { seen = JSON.parse(localStorage.getItem(KEY)) || {} } catch {}
 const found = signal(seen)
@@ -18,7 +18,15 @@ function remember(id, au) {
   found.value = Object.fromEntries(list.sort((a, b) => b[1][1] - a[1][1]).slice(0, MAX))
   try { localStorage.setItem(KEY, JSON.stringify(found.value)) } catch {}
 }
-const fresh = (id) => { const v = found.value[id]; return v && Date.now() - v[1] < KEEP ? v : null }
+const fresh = (id) => { const v = found.value[id]; return v && Date.now() - v[1] < (v[0] ? KEEP : MISS) ? v : null }
+
+// Le message revient à chaque écoute d'un titre trouvé, mais une seule fois par visite.
+const told = new Set()
+function tell(t) {
+  if (told.has(t.id) || current.value?.id !== t.id || !onAudius(t)) return
+  told.add(t.id)
+  toast('Ce son est sur Audius, sans pub', { icon: 'music-notes', ms: 9000, action: { label: 'Écouter', run: () => useAudius(t) } })
+}
 
 // Version Audius connue de ce titre, si on ne l'écoute pas déjà. Sert aussi au menu « … ».
 export const onAudius = (t) => (t?.src === 'deezer' && !audioMatch(t) && !localId(t) && fresh(t.id)?.[0]) || null
@@ -31,17 +39,21 @@ export function useAudius(t) {
 }
 
 async function look(t) {
-  if (!navigator.onLine || localId(t) || audioMatch(t) || fresh(t.id)) return
-  let hit
-  try { hit = sameTrack(t, await search(t.artist + ' ' + t.title, 6)) } catch { return } // réessayé à la prochaine écoute
-  remember(t.id, hit?.id)
-  if (hit && current.value?.id === t.id) toast('Ce son est sur Audius, sans pub', { icon: 'music-notes', ms: 9000, action: { label: 'Écouter', run: () => useAudius(t) } })
+  if (!navigator.onLine || localId(t) || audioMatch(t)) return
+  if (!fresh(t.id)) {
+    let hit
+    // Sans les parenthèses ni les invités, qui font échouer la recherche d'Audius.
+    const title = t.title.replace(/\s*[([](feat|ft|with|avec|from)\b[^)\]]*[)\]]/gi, '').trim()
+    try { hit = sameTrack(t, await search(t.artist + ' ' + (title || t.title), 12)) } catch { return } // réessayé à la prochaine écoute
+    remember(t.id, hit?.id)
+  }
+  tell(t)
 }
 
 let timer = 0
 effect(() => {
   const t = current.value
   clearTimeout(timer)
-  if (t?.src !== 'deezer' || !playing.value || energySaver.value || !['yt', 'preview'].includes(mode.value)) return
+  if (t?.src !== 'deezer' || !playing.value || !['yt', 'preview'].includes(mode.value)) return
   timer = setTimeout(() => look(t), WAIT)
 })

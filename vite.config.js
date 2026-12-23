@@ -6,6 +6,11 @@ import { VitePWA } from 'vite-plugin-pwa'
 const stamp = new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const BUILD = stamp + (process.env.GITHUB_SHA ? ' · ' + process.env.GITHUB_SHA.slice(0, 7) : ' · local')
 
+// Le même code sert à la version principale et à test 3. En ligne, les versions test se construisent dans
+// un dossier « test…-src » (voir .github/workflows/deploy.yml) : c'est ce qui les distingue.
+const DIR = /(test\d?)-src$/.exec(process.cwd())?.[1]
+const NAME = DIR === 'test3' ? 'Boum 3' : 'Boum'
+
 export default defineConfig({
   base: './',
   define: { __BUILD__: JSON.stringify(BUILD) },
@@ -16,8 +21,8 @@ export default defineConfig({
       includeAssets: ['icons/*.png', 'icons/*.svg'],
       manifest: {
         // Nom propre à test 3, pour la reconnaître une fois installée.
-        name: 'Boum 3',
-        short_name: 'Boum 3',
+        name: NAME,
+        short_name: NAME,
         description: 'Ta musique, toute ta musique. Gratuit.',
         lang: 'fr',
         start_url: './',
@@ -34,7 +39,8 @@ export default defineConfig({
       workbox: {
         // Les gestionnaires de scripts doivent recevoir le fichier du réseau.
         globIgnores: ['**/*.user.js'],
-        navigateFallbackDenylist: [/\.user\.js(?:\?|$)/],
+        // La version principale ne doit pas répondre à la place des versions test, rangées dans ses sous-dossiers.
+        navigateFallbackDenylist: [/\.user\.js(?:\?|$)/, ...(DIR ? [] : [/\/test[23]?\//])],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',

@@ -280,3 +280,14 @@ a.section-title:hover .ic { transform: translateX(3px); color: var(--text-2); }
 .trow-sw.l { left: 100%; justify-content: flex-end; }
 .trow-sw.r.armed { background: var(--accent); }
 .trow-sw.l.armed { background: #5e5ce6; }
+
+/* Arrière-plan : l'état, deux choix, le reste replié */
+.bg-state { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 18px; font-size: 16px; line-height: 1.45; }
+.bg-state .ic { flex: none; color: #ff9f0a; }
+.bg-state.ok .ic { color: #30d158; }
+.bg-choices h4 { margin: 4px 0 2px; font: 700 17px/1.3 var(--font-d); }
+.openin-btn.bg-choice { height: auto; min-height: 66px; padding-block: 11px; }
+.bg-choice b { display: block; font-size: 16px; }
+.bg-choice small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.35; font-weight: 400; opacity: .8; }
+.bg-more { margin-top: 18px; border-top: 1px solid var(--sep-strong); }
+.bg-more > summary { padding: 14px 0; font-weight: 600; cursor: pointer; }

@@ -40,11 +40,12 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 | Test 2 | `test-2` (partie de la version test le 22/12/2026) | /boum/test2/ |
 | Test 3 | `test-3` (partie de test 2 le 23/12/2026) : Boum installé comme application depuis **Brave** | /boum/test3/ |
 
+**Depuis le 23/12/2026, `main` contient le code de test 3**, à la demande du propriétaire. L'ancienne version principale est gardée dans la branche `sauvegarde-main-2026-12-23`. Le même code sert aux deux : `vite.config.js` reconnaît le dossier de construction (`test3-src`) pour le nom de l'app et le cache, et `index.html` reconnaît l'adresse. Pour publier : tester sur `test-3`, puis fusionner dans `main`.
+
 - `.github/workflows/deploy.yml` construit **les trois** à chaque push sur l'une des branches, mais le workflow tourne depuis `main`. Pousser sur `main` republie donc tout. Un commit vide sur `main` republie les versions test. Si test 2 ne se construit pas, les deux autres sont publiées quand même.
 - La version test est isolée : ses clés localStorage sont préfixées `test:` et ses bases IndexedDB s'appellent `test-boum…` (`test2:` et `test2-boum…` pour test 2). Les données du compte (bibliothèque, playlists, écoutes) restent synchronisées par Firestore.
 - Les lecteurs ne sont pas les mêmes :
-  - `main` prépare plusieurs titres à l'avance (jusqu'à 7 sur PC, 3 sur iOS) et attend 8 s au plus.
-  - La version test utilise un système de « relais » (voir plus bas).
+  - `main` et test 3 utilisent le même système de « relais » que la version test (voir plus bas).
 - Une correction d'interface ou de bibliothèque se fait en général **sur les deux branches**.
 
 ## Arborescence
@@ -79,6 +80,8 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - Vérification rapide (`quickConfirm`, ordinateur seulement) : à l'événement « lecture », bonne vidéo et bonne durée suffisent. Mesuré dans Brave le 23/12/2026 sur 8 titres : son à 0,9 s au lieu de 1,8 s. Le téléphone garde les deux mesures (`sampleStartup`).
   - À l'ouverture sur ordinateur, le titre laissé en attente se prépare tout seul (`prepCurrent`).
   - Un titre sans nouvelles pendant 25 s (`STALL_MAX`, pub ou non) est réessayé une fois sur un lecteur neuf, sans couper la musique en cours. Ne pas redescendre : dans Brave, « Get Lucky » a mis jusqu'à 18,7 s, et relancer à 12 s remettait l'attente à zéro jusqu'à « Réessayer ». Sur téléphone, le lecteur principal suit `startLimit` (s'il annonce « je charge » : 25 s sur Android, 10 s sur iPhone car Safari peut y rester bloqué pour toujours ; 5 s s'il est vraiment bloqué).
+  - Sur ordinateur, le suivant se prépare aussi quand Boum est caché derrière une autre fenêtre (`asleep` ne vaut que pour le téléphone). Sans cela, mesuré dans Chrome : 17,8 s et 5,4 s d'attente au lieu de 0,4 s.
+  - Un lecteur neuf pour chaque titre ne réduit pas les pubs (essayé le 23/12/2026) : YouTube décide par visite.
   - Un suivant en échec est réessayé au bout de 31 s.
   - Sur téléphone, il y a 1 seul relais, pour la batterie.
   - Un titre choisi pendant l'écoute attend que sa pub soit passée avant de couper le titre en cours.
@@ -90,7 +93,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - Mesuré le 23/12/2026 sur Windows, en fenêtre d'application : Brave retire `adPlacements` et `adSlots` du lecteur intégré (0 pub prévue sur 4 titres, contre 1 par titre dans Chrome).
 - Un lecteur YouTube ouvert avant l'arrivée des listes de Brave (juste après son installation) garde ses pubs jusqu'au rechargement de la page. `src/lib/brave-ads.js` propose alors de recharger.
 - L'extension reste utile dans Brave pour le gain et le mixage des vidéos YouTube. Elle n'entre pas dans les lecteurs déjà ouverts : il faut recharger Boum après l'installation.
-- `src/lib/audius-find.js` : « Ce son est sur Audius ». Une recherche par titre après 8 s d'écoute (jamais en mode éco), réponse gardée 30 jours. `sameTrack` est strict : compte de l'artiste, même titre, durée à 4 s près. Jamais de changement de version sans un geste.
+- `src/lib/audius-find.js` : « Ce son est sur Audius ». Une recherche par titre après 4 s d'écoute, réponse gardée 30 jours (7 jours si rien). Le message revient à chaque visite et la pastille « Sur Audius, sans pub » reste dans le lecteur. Peu de tubes y sont : 5 titres sur 66 essayés. `sameTrack` est strict : compte de l'artiste, même titre, durée à 4 s près. Jamais de changement de version sans un geste.
 - iPhone : une icône d'écran d'accueil tourne avec le moteur de Safari, jamais avec Brave. Depuis iOS 26, « Ouvrir comme app web » laisse choisir : éteint = Safari avec le passe-pubs, allumé = plein écran sans passe-pubs.
 - Android : l'icône créée **depuis Brave** tourne dans Brave. Depuis Brave 1.101 (fin 2026), elle ouvre le site en plein écran (ticket brave-browser 59791) ; avant, la barre d'adresse pouvait rester (56133). Une icône créée depuis Chrome reste dans Chrome, avec les pubs. Pas encore essayé sur un vrai téléphone.
 
@@ -113,6 +116,8 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - Une recherche « artiste titre » sans aucun résultat est refaite une fois avec « titre - artiste audio ».
 - `src/lib/queue-link.js` et `queue-handoff.jsx` : « Toute la file dans Brave » envoie jusqu’à 50 vidéos en un seul lien `watch_videos`. YouTube en fait une playlist, et le navigateur choisi enchaîne.
 - `src/lib/lockscreen.js` : « Écouter écran verrouillé », uniquement des fichiers et de la musique libre.
+
+- Écran « Arrière-plan » (`Background` dans `menus.jsx`) : un état, deux choix au plus, tout le reste dans « Autres options ». Ne pas y rajouter de texte visible.
 
 ## Mode économie d'énergie (téléphone)
 - L'interface pèse peu : ce qui coûte, c'est **l'écran allumé** et **la vidéo YouTube décodée** alors qu'elle est cachée.
