@@ -958,12 +958,15 @@ test('Écouter écran verrouillé, fichiers et musique libre sans jamais de titr
     const lock = await import('/src/lib/lockscreen.js')
     const free = (i) => ({ id: 'au:libre' + i, src: 'audius', artist: 'Libre ' + i, title: 'Son ' + i, duration: 200 })
     store.addToLibrary([list[0], list[1], free(1)])
-    lock.freeTracks.value = [free(1), free(2), free(3)]
+    lock.freeTracks.value = { Pop: [free(2), free(3)], Electronic: [free(4)] }
     const mine = lock.lockedTracks().map(x => x.id)
     const ok = lock.playLocked()
-    return { mine, ok, file: p.queue.value.map(x => x.id).sort(), seul: p.audioOnly.value, videos: events.length }
+    const file = p.queue.value.map(x => x.id), seul = p.audioOnly.value
+    lock.playLocked('Pop')
+    return { mine, ok, file, seul, pop: p.queue.value.map(x => x.id).sort(), videos: events.length }
   })
-  assert.deepEqual(got, { mine: ['au:libre1'], ok: true, file: ['au:libre1', 'au:libre2', 'au:libre3'], seul: true, videos: 0 })
+  // Rien n'est ajouté aux titres de la personne ; un style choisi ne donne que ce style.
+  assert.deepEqual(got, { mine: ['au:libre1'], ok: true, file: ['au:libre1'], seul: true, pop: ['au:libre2', 'au:libre3'], videos: 0 })
 })
 
 test('Mix du jour compact sur l’accueil, liste complète au clic sur son nom', async (t) => {
@@ -2736,13 +2739,19 @@ test('Arrière-plan : un état clair, deux choix, le reste replié', async (t) =
   const page = await setup(t)
   await page.evaluate(async () => {
     const lock = await import('/src/lib/lockscreen.js')
-    lock.freeTracks.value = [{ id: 'au:libre1', src: 'audius', artist: 'Libre', title: 'Son', duration: 200 }]
+    const one = (i) => [{ id: 'au:libre' + i, src: 'audius', artist: 'Libre', title: 'Son', duration: 200 }]
+    lock.freeTracks.value = Object.fromEntries(lock.STYLES.map(([, g], i) => [g, one(i)]))
     list.forEach((x, i) => { x.yt = 'Exemple000' + i })
     p.playList(list.slice(0, 3))
   })
   await page.waitForFunction(() => p.playing.value)
   await page.evaluate(async () => { (await import('/tests/ui-fixture.jsx')).openBackground(true) })
   await page.getByText('Ce titre s’arrête quand tu éteins l’écran.').waitFor()
+  assert.equal(await page.locator('.sheet .openin-btn:visible').count(), 1)
+  assert.equal(await page.locator('.sheet .style-pick:visible .chip').count(), 7)
+  if (process.env.BOUM_CAPTURES) { await page.waitForTimeout(500); await page.screenshot({ path: process.env.BOUM_CAPTURES + '/fond-style.png' }) }
+  await page.evaluate(() => store.addToLibrary([{ id: 'au:amoi', src: 'audius', artist: 'Moi', title: 'Gardé', duration: 200 }]))
+  await page.getByText('Écouter mes titres sans YouTube').waitFor()
   assert.equal(await page.locator('.sheet .openin-btn:visible').count(), 2)
   const box = await page.locator('.sheet').evaluate(el => [el.scrollWidth - el.clientWidth, el.innerText.split(/\s+/).length])
   assert.ok(box[0] <= 0 && box[1] < 75, JSON.stringify(box))

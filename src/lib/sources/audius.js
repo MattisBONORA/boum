@@ -43,7 +43,7 @@ export const mapUser = (u) => ({
 
 export const search = (q, limit = 24) => au('/tracks/search', { query: q, limit }).then((d) => d.filter(ok).map(mapTrack))
 export const searchUsers = (q) => au('/users/search', { query: q, limit: 10 }).then((d) => d.map(mapUser))
-export const trending = (genre, time = 'week') => au('/tracks/trending', { genre, time, limit: 40 }).then((d) => d.filter(ok).map(mapTrack))
+export const trending = (genre, time = 'week', limit = 40) => au('/tracks/trending', { genre, time, limit }).then((d) => d.filter(ok).map(mapTrack))
 export const user = (id) => au('/users/' + id.replace(/^au:/, '')).then(mapUser)
 export const userTracks = (id) => au(`/users/${id.replace(/^au:/, '')}/tracks`, { limit: 50, sort: 'plays' }).then((d) => d.filter(ok).map(mapTrack))
 export const streamUrl = (id) => `${API}/tracks/${id.replace(/^au:/, '')}/stream?app_name=${APP}`

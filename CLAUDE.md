@@ -115,7 +115,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - Le script coupe la pub en 0,3 à 1,2 s, mais YouTube retient ensuite le morceau pendant la durée minimale de la pub : 4 à 5 s pour une pub que l'on peut ignorer, toute sa durée sinon (16,5 s mesurées, sans doute deux pubs). Mesuré le 23/12/2026 dans un vrai journal : couper la pub plus vite ne fait rien gagner. **Ne jamais recharger la vidéo pendant cette attente** : une nouvelle série de pubs repart (`held` dans `youtube.js`). Le seul moyen de ne pas attendre est de préparer le titre à l'avance.
 - Une recherche « artiste titre » sans aucun résultat est refaite une fois avec « titre - artiste audio ».
 - `src/lib/queue-link.js` et `queue-handoff.jsx` : « Toute la file dans Brave » envoie jusqu’à 50 vidéos en un seul lien `watch_videos`. YouTube en fait une playlist, et le navigateur choisi enchaîne.
-- `src/lib/lockscreen.js` : « Écouter écran verrouillé », uniquement des fichiers et de la musique libre.
+- `src/lib/lockscreen.js` : « Écouter écran verrouillé », uniquement des fichiers et de la musique libre. Seulement les titres de la personne : ne jamais compléter avec les tendances d'Audius, surtout du dubstep et de l'électro (refusé par le propriétaire). Sans titre à soi, elle choisit un style (`STYLES`).
 
 - Écran « Arrière-plan » (`Background` dans `menus.jsx`) : un état, deux choix au plus, tout le reste dans « Autres options ». Ne pas y rajouter de texte visible.
 
