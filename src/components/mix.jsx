@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { version as scriptVersion } from '../../extension/manifest.json'
 import { Icon, Artwork } from './ui.jsx'
-import { bands, profiles, profile, boost, boostDb, chooseMix, mixActive, tuneMix, readLevels, MAX_DB } from '../lib/equalizer.js'
+import { bands, profiles, profile, boost, boostDb, chooseMix, mixActive, tuneMix, readLevels, MAX_DB, BOOSTS } from '../lib/equalizer.js'
 import { curvePath, xOf } from '../lib/eq-curve.js'
 import { backgroundAudio, mode, playing, displayedTrack, toggle } from '../lib/player.js'
-import { energySaver, ytExtVer, ytGain, ytEq, ytMix, setYtMix } from '../lib/youtube.js'
+import { energySaver, ytExtVer, ytGain, ytEq, ytMix, setYtMix, strongScript } from '../lib/youtube.js'
 import { isHandheld } from '../lib/util.js'
 
 // Mixage audio : le même bloc dans les Réglages et dans les réglages du morceau.
@@ -110,6 +110,8 @@ export function MixSettings({ compact }) {
   const room = mix.room || 0
   // Avant la 1.16, le passe-pubs joue Night sans sa résonance.
   const dryScript = room > 0 && onYt && !!ytExtVer.value && ytExtVer.value.localeCompare('1.16', 'en', { numeric: true }) < 0
+  // Avant la 1.17, il s'arrête à +5 dB, et à 6 dB par réglage.
+  const softScript = onYt && !!ytExtVer.value && !strongScript(ytExtVer.value) && ((extra && boostDb.value > 5) || mix.db.some((x) => Math.abs(x) > 6))
   const install = import.meta.env.BASE_URL + (phone ? 'boum-' + scriptVersion + '.user.js' : 'boum-extension.zip')
   return <div class="set-group mix">
     {!compact && <h3>Mixage audio</h3>}
@@ -141,13 +143,14 @@ export function MixSettings({ compact }) {
       <div class="dj-pads" role="group" aria-label="Profil sonore">
         {Object.entries(profiles).map(([id, p]) =>
           <button key={id} class="dj-pad" style={{ '--pad': COLORS[id] }} aria-label={p.name} aria-pressed={key === id} onClick={() => chooseMix(id)}>
-            <svg viewBox="0 0 44 22" aria-hidden="true"><path d={curvePath(id, 44, 22, 6, 24)} /></svg>
+            <svg viewBox="0 0 44 22" aria-hidden="true"><path d={curvePath(id, 44, 22, MAX_DB, 24)} /></svg>
             <b>{p.name}</b>
           </button>)}
       </div>
     </div>
-    {dryScript && <div class="mix-need">
-      <p>La résonance sur YouTube demande la version {scriptVersion} du passe-pubs. Avec la {ytExtVer.value}, tu entends déjà les basses et les aigus du mix.</p>
+    {(dryScript || softScript) && <div class="mix-need">
+      <p>{dryScript ? `La résonance sur YouTube demande la version ${scriptVersion} du passe-pubs. Avec la ${ytExtVer.value}, tu entends déjà les basses et les aigus du mix.`
+        : `Sur YouTube, ce mix joue moins fort que prévu avec la version ${ytExtVer.value} du passe-pubs. Installe la ${scriptVersion} pour l’avoir en entier.`}</p>
       <a class="btn btn-tinted btn-sm" href={install}>Installer la version {scriptVersion}</a>
     </div>}
     {key !== 'original' && <div class="set-card mix-boost">
@@ -156,7 +159,7 @@ export function MixSettings({ compact }) {
         <Switch checked={boost.value} onChange={on => chooseMix(key, on)} label="Gain supplémentaire" />
       </Line>
       {extra && <div class="mix-level"><div class="segmented" role="group" aria-label="Niveau du gain">
-        {[3, 5].map(db => <button key={db} class={boostDb.value === db ? 'on' : ''} aria-pressed={boostDb.value === db} onClick={() => chooseMix(key, true, db)}>+{db} dB</button>)}
+        {BOOSTS.map(db => <button key={db} class={boostDb.value === db ? 'on' : ''} aria-pressed={boostDb.value === db} onClick={() => chooseMix(key, true, db)}>+{db} dB</button>)}
       </div></div>}
     </div>}
     {phone && key !== 'original' && <div class="set-card mix-boost">

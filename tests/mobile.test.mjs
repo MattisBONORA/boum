@@ -539,7 +539,8 @@ test('Extrait expiré, renouvellement Deezer et aucune avance automatique', asyn
     p.playList(list)
   })
   await page.waitForFunction(() => __boum.audio.currentTime > 0.1 && p.playing.value)
-  assert.deepEqual(await page.evaluate(() => [p.qi.value, __boum.audio.src === preview, events]), [0, true, []])
+  assert.deepEqual(await page.evaluate(() => [p.qi.value, __boum.audio.src === preview, p.mode.value,
+    events.filter(x => x !== 'video1')]), [0, true, 'preview', []]) // le suivant peut déjà se préparer
   assert.equal(calls, 1)
 })
 
@@ -577,7 +578,7 @@ test('Le bouton Actif exige la réponse du script dans la bonne iframe et dispar
   assert.equal(await activeBtn.count(), 0)
   await page.evaluate(() => p.playList(list))
   await activeBtn.waitFor()
-  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.16')
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.17')
   await page.route('https://www.youtube.com/embed/empty', (route) => route.fulfill({ contentType: 'text/html', body: '<body></body>' }))
   await page.evaluate(() => new Promise(resolve => {
     const frame = active().frame
@@ -1248,15 +1249,15 @@ test('Safari bloqué en mémoire tampon, le même titre repart sans recherche', 
 test('Un ancien script propose la mise à jour vers le fichier mobile versionné', async t => {
   const page = await setup(t)
   await page.route('https://www.youtube.com/embed/**', route => route.fulfill({
-    contentType: 'text/html', body: embed.replace("const VER = '1.16'", "const VER = '1.6'")
+    contentType: 'text/html', body: embed.replace("const VER = '1.17'", "const VER = '1.6'")
   }))
   await page.evaluate(async () => {
     await (await import('/tests/ui-fixture.jsx')).mountExtension()
     p.playList(list.slice(0, 1))
   })
   await page.getByRole('button', { name: 'Mettre à jour le passe-pubs mobile' }).waitFor()
-  const link = page.getByRole('link', { name: 'Installer la version 1.16' })
-  assert.match(await link.getAttribute('href'), /boum-1\.16\.user\.js$/)
+  const link = page.getByRole('link', { name: 'Installer la version 1.17' })
+  assert.match(await link.getAttribute('href'), /boum-1\.17\.user\.js$/)
   assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.6')
 })
 
@@ -1492,7 +1493,7 @@ test('Mixage, réponse du grave et des voix, plafond et stéréo sur un signal f
   const page = await setup(t)
   const results = await page.evaluate(async () => {
     const { makeMix, chooseMix } = await import('/src/lib/equalizer.js')
-    chooseMix('techno', true, 5)
+    chooseMix('techno', true, 8)
     const results = {}
     for (const key of ['original','balanced','techno','vocal']) {
       const rate = 48000
@@ -1568,27 +1569,27 @@ test('Console de mixage : un curseur crée « Perso », gardé après rechargeme
   await bass.focus()
   await page.keyboard.press('ArrowDown')
   const mix = () => page.evaluate(() => [localStorage.getItem('boum-eq-profile'), JSON.parse(localStorage.getItem('boum-eq-custom'))])
-  assert.deepEqual(await mix(), ['custom', { db: [5.5, -1.4, 0.4, -2.6], room: 0.42 }])
+  assert.deepEqual(await mix(), ['custom', { db: [9, -2.5, 0, -6], room: 0.5 }])
   await page.keyboard.press('End')
   await page.keyboard.press('ArrowUp')
-  assert.equal(await bass.getAttribute('aria-valuenow'), '6')
+  assert.equal(await bass.getAttribute('aria-valuenow'), '10')
   await page.getByRole('slider', { name: 'Résonance' }).fill('40')
-  assert.deepEqual((await mix())[1], { db: [6, -1.4, 0.4, -2.6], room: 0.4 })
+  assert.deepEqual((await mix())[1], { db: [10, -2.5, 0, -6], room: 0.4 })
   await page.getByRole('button', { name: 'Techno' }).click()
   await page.getByRole('button', { name: 'Perso' }).click()
-  assert.equal(await bass.getAttribute('aria-valuenow'), '6')
+  assert.equal(await bass.getAttribute('aria-valuenow'), '10')
   // Ce que Boum envoie au passe-pubs.
   await page.evaluate(() => { p.playList(list.slice(0, 1)) })
   await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
   const sent = async () => (await Promise.all(page.frames().slice(1).map(f => f.evaluate(() => window.gains || [])))).flat().filter(g => g.eq)
   for (let i = 0; i < 20 && !(await sent()).length; i++) await page.waitForTimeout(100)
   const last = (await sent()).pop()
-  assert.deepEqual([last.eq, last.room], [[6, -1.4, 0.4, -2.6], 0.4])
+  assert.deepEqual([last.eq, last.room], [[10, -2.5, 0, -6], 0.4])
   await page.reload()
   assert.deepEqual(await page.evaluate(async () => {
     const eq = await import('/src/lib/equalizer.js')
     return [eq.profile.value, eq.profiles.custom.db, eq.profiles.custom.room]
-  }), ['custom', [6, -1.4, 0.4, -2.6], 0.4])
+  }), ['custom', [10, -2.5, 0, -6], 0.4])
 })
 
 test('Swipe : un appui met en pause, deux appuis aiment sans couper le son, la barre avance l’extrait', async t => {
@@ -2452,9 +2453,9 @@ test('Passe-pubs, démarre même si YouTube refuse le script dans sa page', { sk
   const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: id, worldName: 'gestionnaire' })
   const run = () => cdp.send('Runtime.evaluate', { expression: script, contextId: executionContextId })
   assert.equal((await run()).exceptionDetails, undefined)
-  assert.equal(await frame.evaluate(() => document.documentElement.getAttribute('data-boum-pubs')), '1.16')
+  assert.equal(await frame.evaluate(() => document.documentElement.getAttribute('data-boum-pubs')), '1.17')
   await run()
-  await page.waitForFunction(() => yt.ytExtVer.value === '1.16')
+  await page.waitForFunction(() => yt.ytExtVer.value === '1.17')
   // Vrai média de 10 s : les valeurs simulées de la page sont invisibles depuis l'espace isolé.
   const wav = await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(preview)).arrayBuffer())))
   const started = Date.now()
@@ -2472,7 +2473,7 @@ test('Passe-pubs, démarre même si YouTube refuse le script dans sa page', { sk
   await page.waitForFunction(() => yt.ytAd.value)
 })
 
-test('Gain YouTube, +5 dB mesurés dans le cadre actif, crêtes contenues et retour au son original', async t => {
+test('Gain YouTube, +8 dB mesurés dans le cadre actif, crêtes contenues et retour au son original', async t => {
   const page = await setup(t)
   // Vrai graphe Web Audio rendu hors ligne. Seules la vidéo et sa source sont simulées.
   const body = embed.replace('const v = document.querySelector', `
@@ -2503,32 +2504,32 @@ test('Gain YouTube, +5 dB mesurés dans le cadre actif, crêtes contenues et ret
   await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
   await page.evaluate(() => localStorage.setItem('boum-mix', '{"day":"test"}'))
   await page.getByRole('checkbox', {name:'Gain supplémentaire'}).check()
-  await page.getByRole('button', {name:'+5 dB'}).click()
+  await page.getByRole('button', {name:'+8 dB'}).click()
   const frame = page.frames().find(f => f.url().startsWith('https://www.youtube.com/embed/'))
   assert.equal(await frame.evaluate(() => !!window.offline), false)
   await frame.evaluate(() => {
     window.compatible = true
     document.querySelector('video').dispatchEvent(new Event('playing'))
   })
-  await page.getByText('YouTube · mix actif · +5 dB').waitFor()
+  await page.getByText('YouTube · mix actif · +8 dB').waitFor()
   const [db, peak] = await frame.evaluate(async () => {
     const pcm = (await offline.startRendering()).getChannelData(0)
     return [20 * Math.log10(pcm[11000] / 0.1), pcm[22000]]
   })
   t.diagnostic('Gain ' + db.toFixed(2) + ' dB, crête ' + peak.toFixed(3))
-  // Profil Équilibré sur un signal continu : +2,6 dB de grave, +5 dB de gain.
-  assert.ok(Math.abs(db - 7.6) < 0.1)
+  // Profil Équilibré sur un signal continu : +4,5 dB de grave, +8 dB de gain. Le limiteur en garde un peu sous le coude.
+  assert.ok(db > 11.5 && db < 12.6)
   assert.ok(peak <= 0.891 && peak > 0.7)
   assert.equal(await page.evaluate(() => localStorage.getItem('boum-mix')), '{"day":"test"}')
   await page.evaluate(() => yt.setEnergySaver(true))
   await page.waitForFunction(() => yt.ytGain.value === 0)
   await page.evaluate(() => yt.setEnergySaver(false))
-  await page.waitForFunction(() => yt.ytGain.value === 5)
+  await page.waitForFunction(() => yt.ytGain.value === 8)
   await page.evaluate(() => __boumAd(true))
   await page.waitForFunction(() => yt.ytGain.value === 0)
   await page.getByRole('button', { name: 'Original' }).click()
   await page.waitForFunction(() => yt.ytGain.value === 0)
-  assert.deepEqual(await page.evaluate(() => [p.volume.value, events, localStorage.getItem('boum-mix-db')]), [0, ['video0'], '5'])
+  assert.deepEqual(await page.evaluate(() => [p.volume.value, events, localStorage.getItem('boum-mix-gain')]), [0, ['video0'], '8'])
 })
 
 test('Gain sur ordinateur, vidéo locale réelle à volume nul et retour sans rechargement', async t => {
@@ -2557,10 +2558,10 @@ test('Gain sur ordinateur, vidéo locale réelle à volume nul et retour sans re
     await video.play()
   })
   await page.getByRole('checkbox', { name: 'Gain supplémentaire' }).check()
-  await page.getByRole('button', { name: '+5 dB' }).click()
-  await page.waitForFunction(() => yt.ytGain.value === 5 && yt.ytEq.value, null, {timeout: 3500})
-  await page.getByRole('button', {name: '+3 dB'}).click()
-  await page.waitForFunction(() => yt.ytGain.value === 3)
+  await page.getByRole('button', { name: '+8 dB' }).click()
+  await page.waitForFunction(() => yt.ytGain.value === 8 && yt.ytEq.value, null, {timeout: 3500})
+  await page.getByRole('button', {name: '+5 dB'}).click()
+  await page.waitForFunction(() => yt.ytGain.value === 5)
   await page.getByRole('checkbox', { name: 'Gain supplémentaire' }).uncheck()
   await page.waitForFunction(() => yt.ytGain.value === 0 && yt.ytEq.value)
   await page.getByText('YouTube · mix actif', { exact: true }).waitFor()
@@ -3389,7 +3390,7 @@ test('Le mix se branche pendant la préparation et le titre part de sa toute pre
         mix.push(!!e.data.eq)
         if (known) parent.postMessage({ source: 'boum-pubs', type: 'gain', db: e.data.db, eq: !!e.data.eq, request: e.data.request }, '*')
       })
-      parent.postMessage({ source: 'boum-pubs', v: 2, type: 'hello', ver: '1.16' }, '*')
+      parent.postMessage({ source: 'boum-pubs', v: 2, type: 'hello', ver: '1.17' }, '*')
     }, known)
     await page.evaluate(() => p.playNow(list[0]))
     await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
@@ -3460,4 +3461,94 @@ test('Boum rechargé derrière une autre fenêtre : les lecteurs s’ouvrent au 
   assert.equal(await n(), 0)
   await see(false)
   await page.waitForFunction(() => document.querySelectorAll('iframe').length >= 4)
+})
+
+test('Vidéo bien trop courte : remplacée pendant la préparation et pendant l’écoute, sauf choix à la main', async (t) => {
+  const page = await setup(t, true)
+  const calls = []
+  const videos = { court: ['Titre 1 partie 1', 44], court3: ['Titre 3 partie 1', 44], court5: ['Titre 5', 44], bonne1: ['Boum - Titre 1', 200], bonne3: ['Boum - Titre 3', 200] }
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const url = new URL(route.request().url()), kind = url.pathname.split('/').pop(), q = url.searchParams
+    calls.push(kind + ' ' + (q.get('q') || q.get('id') || ''))
+    if (kind === 'search') {
+      const n = /Titre (\d)/.exec(q.get('q'))?.[1]
+      const ids = { 1: ['court', 'bonne1'], 3: ['court3', 'bonne3'] }[n] || []
+      return route.fulfill({ json: { items: ids.map(id => ({ id: { videoId: id }, snippet: { title: videos[id][0], channelTitle: 'Boum', liveBroadcastContent: 'none' } })) } })
+    }
+    if (kind !== 'videos') return route.fulfill({ json: { items: [] } })
+    return route.fulfill({ json: { items: q.get('id').split(',').filter(id => videos[id]).map(id => ({ id, snippet: { title: videos[id][0], channelTitle: 'Boum' }, status: { embeddable: true }, contentDetails: { duration: 'PT' + videos[id][1] + 'S' } })) } })
+  })
+  await page.evaluate(() => {
+    const Player = YT.Player
+    YT.Player = class extends Player { getDuration() { return /^court/.test(this.id) ? 44 : 200 } }
+    list[1].yt = 'court'; list[3].yt = 'court3'
+    p.playList([list[0], list[1], list[2], list[3], list[4]])
+  })
+  // Le prochain titre est prêt avec la bonne vidéo, sans toucher à celui qui joue.
+  await page.waitForFunction(() => yt.warmState('bonne1') === 'ready')
+  assert.deepEqual(await page.evaluate(() => [yt.knownVideo(list[1]), active().id, p.playing.value]), ['bonne1', 'video0', true])
+  assert.equal(calls.filter(x => x === 'videos court').length, 1) // une seule vérification
+  // Titre lancé directement : il ne reste pas muet, et le suivant se prépare derrière.
+  await page.evaluate(() => p.playNow(list[3]))
+  await page.waitForFunction(() => p.current.value.id === 'dz:3' && active().id === 'bonne3' && p.playing.value && yt.ytContent.value)
+  await page.waitForFunction(() => yt.warmState(yt.knownVideo(p.queue.value[p.qi.value + 1])) === 'ready')
+  // Une version choisie à la main reste, même courte.
+  await page.evaluate(() => { store.addToLibrary([{ ...list[5], yt: 'court5', ytPick: true }]); p.hoverPrep(store.tracks.value['dz:5']) })
+  await page.waitForFunction(() => yt.warmState('court5') === 'loading')
+  await page.waitForTimeout(900)
+  assert.equal(await page.evaluate(() => yt.knownVideo(store.tracks.value['dz:5'])), 'court5')
+})
+
+test('Prochain titre : préparé dès la bascule, et cherché de nouveau après un échec', async (t) => {
+  const page = await setup(t, true)
+  let tries = 0
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const url = new URL(route.request().url()), kind = url.pathname.split('/').pop()
+    if (kind === 'search') {
+      if (++tries === 1) return route.abort()
+      return route.fulfill({ json: { items: [{ id: { videoId: 'trouvee' }, snippet: { title: 'Boum - Titre 3', channelTitle: 'Boum', liveBroadcastContent: 'none' } }] } })
+    }
+    if (kind !== 'videos') return route.fulfill({ json: { items: [] } })
+    return route.fulfill({ json: { items: [{ id: 'trouvee', snippet: { title: 'Boum - Titre 3', channelTitle: 'Boum' }, status: { embeddable: true }, contentDetails: { duration: 'PT200S' } }] } })
+  })
+  await page.evaluate(() => {
+    const later = window.setTimeout
+    window.setTimeout = (fn, ms, ...x) => later(fn, ms === 20000 ? 400 : ms, ...x)
+    const Player = YT.Player
+    // Le nouveau lecteur tarde à confirmer le son : le suivant ne doit pas l'attendre.
+    YT.Player = class extends Player { getPlayerState() { return window.lent && this.id === 'video1' ? 3 : super.getPlayerState() } }
+    delete list[3].yt
+    p.playList(list.slice(0, 4))
+  })
+  await page.waitForFunction(() => yt.warmState('video1') === 'ready')
+  await page.evaluate(() => { window.lent = true; p.next() })
+  await page.waitForFunction(() => yt.warmState('video2'), null, { timeout: 1500 })
+  assert.equal(await page.evaluate(() => yt.ytContent.value), false)
+  await page.evaluate(() => { window.lent = false; active().state(1) }) // YouTube annonce toujours « lecture »
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value && yt.warmState('video2') === 'ready')
+  // « Titre 3 » n'a pas de vidéo connue, et la première recherche échoue.
+  await page.evaluate(() => p.next())
+  await page.waitForFunction(() => yt.warmState('trouvee') === 'ready')
+  assert.ok(tries >= 2)
+})
+
+test('Gain : +3 devient +5, +5 devient +8, et un passe-pubs d’avant la 1.17 ne reçoit que ce qu’il connaît', async (t) => {
+  for (const [old, want] of [['3', 5], ['5', 8], [null, 5]]) {
+    const page = await setup(t, true)
+    await page.evaluate(old => { localStorage.setItem('boum-eq-profile', 'techno'); localStorage.setItem('boum-mix-boost', '1'); if (old) localStorage.setItem('boum-mix-db', old) }, old)
+    await page.reload()
+    assert.equal(await page.evaluate(async () => (await import('/src/lib/equalizer.js')).boostDb.value), want)
+  }
+  const page = await setup(t, true)
+  await page.route('https://www.youtube.com/embed/**', route => route.fulfill({ contentType: 'text/html', body: embed.replace("const VER = '1.17'", "const VER = '1.16'") }))
+  await page.addInitScript(() => { window.gains = []; addEventListener('message', e => { if (e.data?.type === 'gain') gains.push(e.data) }) })
+  await page.evaluate(async () => {
+    await (await import('/tests/ui-fixture.jsx')).mountMix()
+    ;(await import('/src/lib/equalizer.js')).chooseMix('techno', true, 8)
+    p.playList(list.slice(0, 1))
+  })
+  await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+  assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.16')
+  const sent = (await Promise.all(page.frames().slice(1).map(f => f.evaluate(() => window.gains || [])))).flat().filter(g => g.eq)
+  assert.ok(sent.length && sent.every(g => g.db === 5))
 })
