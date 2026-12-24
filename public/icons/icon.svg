@@ -1,14 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6b3d"/><stop offset="1" stop-color="#7c5cff"/></linearGradient>
-    <radialGradient id="h" cx="0.25" cy="0.15" r="0.9"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient>
-  </defs>
-  <rect width="512" height="512" fill="url(#g)"/>
-  <rect width="512" height="512" fill="url(#h)"/>
-  <g fill="#fff">
-    <rect x="112" y="208" width="48" height="96" rx="24"/>
-    <rect x="192" y="140" width="48" height="232" rx="24"/>
-    <rect x="272" y="92" width="48" height="328" rx="24"/>
-    <rect x="352" y="172" width="48" height="168" rx="24"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs>
+<linearGradient id="fond" x1=".2" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#2f313b"/><stop offset="1" stop-color="#0b0c10"/></linearGradient>
+<linearGradient id="coque" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#f6f7f9"/><stop offset="1" stop-color="#cfd4dc"/></linearGradient>
+<linearGradient id="disque" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3c46"/><stop offset="1" stop-color="#0e0f14"/></linearGradient>
+<linearGradient id="metal"><stop offset="0" stop-color="#9aa1ad"/><stop offset=".4" stop-color="#f4f6f9"/><stop offset="1" stop-color="#8b929e"/></linearGradient>
+<filter id="flou" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.300"/></filter>
+</defs><rect class="f" width="64" height="64" rx="0" fill="url(#fond)"/><g transform="translate(32 32) scale(1) translate(-31 -32)"><path d="M14.500 13.750A4.750 4.750 0 0 1 24 13.750V19.410A3 3 0 0 0 27.615 22.350A16.500 16.500 0 1 1 14.500 38.500Z" transform="translate(0 1.400)" opacity=".6" filter="url(#flou)"/>
+<path d="M14.500 13.750A4.750 4.750 0 0 1 24 13.750V19.410A3 3 0 0 0 27.615 22.350A16.500 16.500 0 1 1 14.500 38.500Z" fill="url(#coque)"/>
+<rect x="14.500" y="14.400" width="9.500" height="1.700" fill="url(#metal)"/><rect x="17.600" y="18.800" width="3.300" height="6.800" rx="1.650"/>
+<circle cx="31" cy="38.500" r="12.600" fill="url(#disque)"/>
+<g fill="none" stroke="#fff"><g stroke-width=".7" opacity=".2"><circle cx="31" cy="38.500" r="10.460"/><circle cx="31" cy="38.500" r="8.440"/></g>
+<g stroke-width="1.700" stroke-linecap="round"><path d="M20.900 36.300A10.300 10.300 0 0 1 28.300 28.600" opacity=".5"/><path d="M41.100 40.700A10.300 10.300 0 0 1 33.700 48.400" opacity=".28"/></g></g>
+<circle cx="31" cy="38.500" r="4.910" fill="#ff3d55"/><circle cx="31" cy="38.500" r="1.150" fill="#fff"/></g></svg>

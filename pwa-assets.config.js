@@ -1,3 +1,4 @@
+// Ne plus lancer cet outil : les icônes viennent de scripts/gen-logo.mjs, il les écraserait.
 import { defineConfig } from '@vite-pwa/assets-generator/config'
 export default defineConfig({
   preset: {
