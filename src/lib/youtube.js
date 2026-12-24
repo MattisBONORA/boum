@@ -274,7 +274,8 @@ const relays = () => slots.filter((s) => s !== A())
 const warmOf = (id) => relays().find((s) => s.warm && s.warm.id === id && s.warm.state !== 'failed') || relays().find((s) => s.warm && s.warm.id === id)
 // Le relais à utiliser pour un rôle : celui qui a déjà ce rôle, sinon un libre, sinon le moins utile.
 let wanted = null // vidéo que l'utilisateur vient de demander : personne ne prend son lecteur
-// `spare` : deux lecteurs de secours (8 Go et plus), ouverts seulement si tous les autres sont dans une pub.
+// `spare` : deux lecteurs de secours (8 Go et plus), utilisés seulement si tous les autres servent. Les prendre avant de
+// jeter un titre prêt : sa pub repartait quand on y revenait (journal réel du 24/12/2026 : 4,5 s au lieu de 0,4 s).
 function relayFor(role, asked = false) {
   if (relays().length === 1) return relays()[0]
   let rs = relays().filter(s => !wanted || s.warm?.id !== wanted)
@@ -293,7 +294,7 @@ function relayFor(role, asked = false) {
     // laissait ensuite le titre bloqué plus de 20 s (journal réel du 23/12/2026).
     const failed = hovered.find(s => s.warm.state === 'failed')
     const loading = hovered.filter(s => s.warm.state === 'loading')
-    const free = failed || rs.find(s => !s.warm && !s.previous && !s.spare) || (loading.length && rs.find(s => !s.warm && !s.spare))
+    const free = failed || rs.find(s => !s.warm && !s.previous && !s.spare) || rs.find(s => !s.warm && !s.previous) || (loading.length && rs.find(s => !s.warm && !s.spare))
     // Seul un titre à peine frôlé par la souris peut être jeté. Les autres ont leur « Pub en cours » affiché :
     // sans lecteur libre, le nouveau survol attend son tour (hoverWait dans player.js).
     return free || pageReady || loading.find(s => !s.warm.seen) || hovered.find(s => s.warm.state === 'ready') || rs.find(s => !s.warm) || page || (asked && loading[0]) || null
@@ -301,6 +302,8 @@ function relayFor(role, asked = false) {
   return rs.find(s => s.warm?.role === role) || rs.find(s => !s.warm && !s.previous) ||
     pageReady || hovered.find(s => s.warm.state !== 'loading' || !s.warm.seen) || rs.find(s => !s.warm) || page || hovered[0] || null
 }
+// Un lecteur vide est-il libre ? Sinon, préparer un titre en ferait oublier un autre.
+export const hasRoom = () => relays().some(s => (!s.warm || s.warm.state === 'failed') && !s.previous)
 // Y a-t-il un lecteur pour préparer cette vidéo sans jeter une pub en cours ?
 export const canWarm = (id) => (warmOf(id)?.warm?.state || 'failed') !== 'failed' || !!relayFor('hover')
 // La souris est restée une seconde, ou le titre a été demandé : sa préparation est affichée, donc gardée.
@@ -502,6 +505,18 @@ export async function openPlayers() {
   for (const sl of [A(), ...relays()]) {
     if (!sl.readyP && !sl.spare) try { await ensurePlayer(sl) } catch { return } // le clic réessaiera
   }
+  clearTimeout(spareTimer)
+  spareTimer = setTimeout(openSpares, 2500)
+}
+// Les lecteurs de secours s'ouvrent ensuite, un par un et seulement quand rien ne charge. Ouverts au moment du
+// survol, ils ralentissaient ce titre : 1,5 s au lieu de 0,7 s (mesuré le 24/12/2026).
+let spareTimer
+async function openSpares() {
+  const sl = relays().find(s => s.spare && !s.readyP)
+  if (!sl || !navigator.onLine || !fullPlayback()) return
+  const busy = document.hidden || (expected && !confirmed) || relays().some(s => s.warm?.state === 'loading')
+  if (!busy) try { await ensurePlayer(sl) } catch { return }
+  spareTimer = setTimeout(openSpares, 1000)
 }
 
 // Boum caché derrière une autre fenêtre (ordinateur) : Chrome ne démarre pas une vidéo en sourdine tant qu'on
@@ -1478,13 +1493,15 @@ async function details(ids, timeout) {
   return out
 }
 
+const channelName = (c) => norm(c.replace(/ - Topic$/, '').replace(/\s*vevo$/i, ''))
+const isOfficial = (channel, artist) => { const ch = channelName(channel); return !!artist && (ch === artist || ch.replace(/ /g, '') === artist.replace(/ /g, '') || ch === artist + ' officiel' || ch === artist + ' official') }
 // Note d'une vidéo pour un titre : la version studio officielle gagne, les fausses versions perdent.
 function rate(c, t, i = 0) {
   const want = norm(t.title), artist = norm(String(t.artist || '').split(',')[0])
   const vt = norm(c.title)
   const topic = / - Topic$/.test(c.channel)
-  const ch = norm(c.channel.replace(/ - Topic$/, '').replace(/\s*vevo$/i, ''))
-  const official = !!artist && (ch === artist || ch.replace(/ /g, '') === artist.replace(/ /g, '') || ch === artist + ' officiel' || ch === artist + ' official')
+  const ch = channelName(c.channel)
+  const official = isOfficial(c.channel, artist)
   const fake = (!BAD.test(`${t.title} ${t.version || ''}`) && BAD.test(c.title)) || (!official && FAN_CH.test(c.channel))
   const exp = t.duration || 0
   const gap = exp && c.dur ? Math.abs(c.dur - exp) : null
@@ -1514,10 +1531,51 @@ const usable = (c) => !c.fake && !c.blocked && c.titleOk
 export async function searchVideos(t, fast = false) {
   if (!ytKey()) throw new Error('Ajoute ta clé YouTube dans Réglages')
   const artist = String(t.artist || '').split(',')[0]
-  // YouTube répond parfois « aucun résultat » à « artiste titre » alors que la vidéo existe
-  // (vu le 23/12/2026). Une seule autre formulation, uniquement dans ce cas.
   const list = await searchWith(t, `${artist} ${t.title}`, fast)
-  return list.length || searchesOut() ? list : searchWith(t, `${t.title} - ${artist} audio`, fast)
+  if (list.some(usable) || searchesOut()) return list
+  // YouTube répond parfois « aucun résultat » à « artiste titre » alors que la vidéo existe : « Ninho Putana » en
+  // donne 0, « Ninho Putana clip officiel » 10 (vu le 24/12/2026). D'abord la chaîne de l'artiste, qui ne coûte
+  // presque rien, puis deux autres formulations, uniquement si YouTube n'a rien répondu du tout.
+  const own = await channelVideos(t).catch(() => [])
+  if (own.length || list.length) return [...own, ...list.filter((c) => !own.some((o) => o.id === c.id))]
+  for (const q of [`${artist} ${t.title} clip officiel`, `${t.title} - ${artist} audio`]) {
+    const more = searchesOut() ? [] : await searchWith(t, q, fast)
+    if (more.length) return more
+  }
+  return list
+}
+
+// Le titre cherché sur la chaîne officielle de l'artiste, repérée grâce à ses vidéos déjà connues de Boum.
+// 1 unité de quota par page de 50 vidéos, au lieu de 100 par recherche. Les pages lues sont gardées jusqu'à la fermeture.
+const uploads = new Map()
+async function channelVideos(t) {
+  const lead = (x) => norm(String(x.artist || '').split(',')[0])
+  const artist = lead(t), want = norm(t.title)
+  if (!artist || !want) return []
+  const ids = [...new Set(Object.values(tracks.value).filter((x) => x.src === 'deezer' && x.id !== t.id && lead(x) === artist).map(knownVideo).filter(Boolean))].slice(0, 25)
+  if (!ids.length) return []
+  const seen = await api('videos', { part: 'snippet', id: ids.join(','), fields: 'items(snippet(channelId,channelTitle))' }, 4000)
+  const channels = [...new Set((seen.items || []).filter((v) => isOfficial(v.snippet?.channelTitle || '', artist)).map((v) => v.snippet.channelId))].slice(0, 2)
+  for (const id of channels) {
+    const c = uploads.get(id) || { items: [], page: '', pages: 0 }
+    uploads.set(id, c)
+    for (;;) {
+      const hits = c.items.map((v) => rate(v, t)).filter(usable).slice(0, 10)
+      if (hits.length) {
+        const det = await details(hits.map((v) => v.id), 4000)
+        // Ici, pas d'autres résultats à comparer : le nom doit être exactement celui du titre, ou la durée correspondre.
+        const good = hits.map((v) => det[v.id] && rate(det[v.id], t)).filter((v) => v && usable(v) &&
+          ([want, artist + ' ' + want].includes(norm(v.title)) || (v.gap != null && v.gap <= 6)))
+        if (good.length) return good.sort((a, b) => b.s - a.s)
+      }
+      if (c.page == null || c.pages >= 6) break
+      const r = await api('playlistItems', { part: 'snippet', maxResults: '50', playlistId: 'UU' + id.slice(2), ...(c.page && { pageToken: c.page }), fields: 'nextPageToken,items(snippet(title,videoOwnerChannelTitle,resourceId/videoId))' }, 4000)
+      c.pages++
+      c.page = r.nextPageToken || null
+      c.items.push(...(r.items || []).map((v) => ({ id: v.snippet?.resourceId?.videoId, title: v.snippet?.title || '', channel: v.snippet?.videoOwnerChannelTitle || '' })).filter((v) => v.id))
+    }
+  }
+  return []
 }
 async function searchWith(t, q, fast) {
   const params = { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' }
@@ -1641,6 +1699,7 @@ async function lookupVideo(t) {
   const alt = list.slice(1, 5).map((c) => c.id).join(',') || undefined
   if (!best) {
     misses.set(missKey(t), Date.now() + 30 * 60e3)
+    logEvent('introuvable ' + t.artist + ' - ' + t.title)
     return null
   }
   remember(t, { yt: best.id, ytv: MATCH_V, ytAlt: alt })
