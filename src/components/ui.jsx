@@ -4,7 +4,7 @@ import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime, isHandheld } from '../lib/util.js'
 import { current, playing, playNow, drawFirst, excerptOnly, hoverEnd, hoverPrep, hoverSeen, pagePrep, prepState } from '../lib/player.js'
-import { knownVideo, energySaver, hasRoom } from '../lib/youtube.js'
+import { knownVideo, energySaver, hasRoom, quickFind } from '../lib/youtube.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
 import { toast } from './toast.js'
@@ -215,8 +215,7 @@ function moveRing(e) {
 // prepMs : quand commencer à préparer au plus tard ; plus tôt (60 ms) si la souris s'est arrêtée sur le titre et
 // qu'un lecteur est vide. Sinon, un titre à peine frôlé faisait oublier un titre déjà prêt.
 // L'anneau, lui, n'apparaît qu'au bout de 1 s.
-// Avant 1 s, seuls les titres dont la vidéo est déjà connue sont préparés : traverser la file
-// à la souris ne doit pas lancer de recherches YouTube (quota).
+// Avant 1 s, jamais de recherche YouTube (quota) : la vidéo est déjà connue, ou trouvée sans recherche (quickFind).
 function startHover(e, t, prepMs) {
   if (e.pointerType !== 'mouse' || e.buttons || isHandheld()) return
   stopHover()
@@ -226,14 +225,19 @@ function startHover(e, t, prepMs) {
   addEventListener('pointermove', moveRing, { passive: true })
   const here = () => target?.isConnected && target.dataset.prepId === t.id && !document.hidden
   let started = false
-  if (prepMs < 1000 && (t.src === 'youtube' || knownVideo(t))) {
+  if (prepMs < 1000 && (t.src === 'youtube' || t.src === 'deezer' || knownVideo(t))) {
     const from = performance.now()
     const look = () => {
       if (!here()) return stopHover()
       const now = performance.now()
       if (now - from < prepMs - 5 && (now - movedAt < 50 || !hasRoom())) { early = setTimeout(look, 25); return }
-      started = true
-      hoverPrep(t)
+      if (t.src === 'youtube' || knownVideo(t)) { started = true; hoverPrep(t); return }
+      // Titre jamais lancé : sa vidéo se cherche dans la famille et sur la chaîne de l'artiste, sans dépenser de recherche YouTube.
+      quickFind(t).then((id) => {
+        if (!id || started || !here()) return
+        started = true
+        hoverPrep(t, seen)
+      })
     }
     early = setTimeout(look, 60)
   }

@@ -1503,6 +1503,7 @@ function deskPrep(t) {
   if (!t?.src || t.id === current.value?.id || document.hidden || audioOnly.value || yt.energySaver.value || !navigator.onLine || !yt.fullPlayback() ||
       navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType) || !goesToYt(t) || localId(t)) return
   const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+  if (!id) yt.quickFind(t) // la page ouverte trouve déjà la vidéo de son premier titre, et la liste de l'artiste
   if (!id || id === '-') return
   const c = current.value
   const first = stale && c && goesToYt(c) && !localId(c) && (c.src === 'youtube' ? c.yt : yt.knownVideo(c))
