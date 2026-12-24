@@ -3,7 +3,7 @@ import { effect } from '@preact/signals'
 import ICONS from '../lib/icons.js'
 import { href, go } from '../lib/router.js'
 import { fmtTime, isHandheld } from '../lib/util.js'
-import { current, playing, playNow, excerptOnly, hoverEnd, hoverPrep, hoverSeen, pagePrep, prepState } from '../lib/player.js'
+import { current, playing, playNow, drawFirst, excerptOnly, hoverEnd, hoverPrep, hoverSeen, pagePrep, prepState } from '../lib/player.js'
 import { knownVideo, energySaver } from '../lib/youtube.js'
 import { likes, offline } from '../lib/store.js'
 import { playNext, addToQueue } from '../lib/player.js'
@@ -29,20 +29,24 @@ export function IconBtn({ icon, size = 22, label, tip, onClick, class: cls = '',
 }
 
 // prep : titre lancé par ce bouton. Le survoler prépare ce titre, comme pour une ligne.
-// Téléphone : une page restée ouverte 0,8 s prépare le titre de son bouton « Lire ».
+// Une page restée ouverte 0,8 s prépare le titre de son bouton « Lire ». Ordinateur : si un autre titre
+// charge à ce moment-là (busy), réessayer tant que la page est ouverte.
 export function usePagePrep(t) {
   useEffect(() => {
-    if (!t?.id || !isHandheld()) return
-    const wait = setTimeout(() => pagePrep(t), 800)
+    if (!t?.id) return
+    let wait, tries = 0
+    const run = () => { if (pagePrep(t) === 'busy' && ++tries < 30) wait = setTimeout(run, 1500) }
+    wait = setTimeout(run, 800)
     return () => clearTimeout(wait)
   }, [t?.id])
 }
 
-export function Btn({ icon, children, onClick, kind = 'fill', class: cls = '', disabled, href: h, prep }) {
+// shuffle : liste lancée par « Aléatoire ». Le survoler tire l'ordre et prépare le premier titre.
+export function Btn({ icon, children, onClick, kind = 'fill', class: cls = '', disabled, href: h, prep, shuffle }) {
   usePagePrep(prep)
   const inner = (<>{icon && <Icon name={icon} size={18} />}{children && <span>{children}</span>}</>)
   if (h) return <a class={`btn btn-${kind} ${cls}`} href={h} target="_blank" rel="noopener">{inner}</a>
-  return <button type="button" class={`btn btn-${kind} ${cls}`} {...hoverProps(prep)} onClick={onClick} disabled={disabled}>{inner}</button>
+  return <button type="button" class={`btn btn-${kind} ${cls}`} {...(shuffle ? shuffleProps(shuffle) : hoverProps(prep))} onClick={onClick} disabled={disabled}>{inner}</button>
 }
 
 // Pochettes Deezer à la bonne taille : une vignette de 46 px n'a pas besoin d'une image de 1000 px.
@@ -249,6 +253,18 @@ export function hoverProps(t, prepMs = 200) {
   }
 }
 
+function shuffleProps(list) {
+  return {
+    onPointerEnter: e => {
+      const t = !isHandheld() && e.pointerType === 'mouse' && drawFirst(list)
+      if (!t?.src) return
+      e.currentTarget.dataset.prepId = t.id
+      startHover(e, t, 200)
+    },
+    onPointerLeave: e => { if (target === e.currentTarget) stopHover() }
+  }
+}
+
 // Balayage d'une ligne (écran tactile) : vers la droite « Lire ensuite », vers la gauche « À la fin de la file ».
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches
 const SWIPE_AT = 72
@@ -369,7 +385,7 @@ export function Card({ item, to, onPlay, sub, kind, wide, recent }) {
       <div class="card-art">
         {item.tracks && !item.artwork ? <Mosaic tracks={item.tracks} /> : <Artwork src={item.artwork} icon={kind === 'playlist' ? 'playlist' : 'vinyl-record'} />}
         {onPlay && (
-          <button class="card-play" aria-label="Lire" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onPlay() }}>
+          <button class="card-play" aria-label="Lire" {...hoverProps(isTrack ? null : item.tracks?.[0])} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onPlay() }}>
             <Icon name="play-fill" size={18} />
           </button>
         )}

@@ -31,7 +31,7 @@ export function CollHeader({ kind, title, art, artTracks, artist, artistId, meta
           {desc && <div class="coll-desc">{desc}</div>}
           <div class="coll-actions">
             <Btn icon="play-fill" prep={list[0]} kind="tinted" onClick={() => playList(list, 0)} disabled={!list.length}>Lire</Btn>
-            <Btn icon="shuffle" kind="tinted" onClick={() => playList(list, 0, { shuffle: true, random: true })} disabled={!list.length}>Aléatoire</Btn>
+            <Btn icon="shuffle" shuffle={list} kind="tinted" onClick={() => playList(list, 0, { shuffle: true, random: true })} disabled={!list.length}>Aléatoire</Btn>
             <div class="coll-more">{actions.map((a) => <IconBtn icon={a.icon} label={a.label} onClick={a.run} active={a.active} />)}</div>
           </div>
           {extra}
@@ -250,7 +250,7 @@ export function Liked() {
           <div class="coll-meta">{plural(list.length, 'titre', 'titres')}</div>
           <div class="coll-actions">
             <Btn icon="play-fill" prep={list[0]} kind="tinted" onClick={() => playList(list, 0)} disabled={!list.length}>Lire</Btn>
-            <Btn icon="shuffle" kind="tinted" onClick={() => playList(list, 0, { shuffle: true, random: true })} disabled={!list.length}>Aléatoire</Btn>
+            <Btn icon="shuffle" shuffle={list} kind="tinted" onClick={() => playList(list, 0, { shuffle: true, random: true })} disabled={!list.length}>Aléatoire</Btn>
           </div>
         </div>
       </div>

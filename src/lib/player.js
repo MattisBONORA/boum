@@ -892,17 +892,30 @@ function trackEnded() {
 }
 
 // ---------- Commandes ----------
+// « Aléatoire » : le tirage se fait dès le survol du bouton, pour préparer son premier titre. Le clic garde ce tirage.
+let draw = null
+export function drawFirst(list) {
+  if (!list?.length) return null
+  const same = draw && Date.now() - draw.at < 600000 && draw.from.length === list.length && draw.from.every((t, i) => t.id === list[i].id)
+  if (!same) draw = { from: list, order: smartShuffle(list, { session: heardNow.value }), at: Date.now() }
+  return draw.order[0]
+}
+
 export function playList(list, start = 0, opts = {}) {
   if (!list?.length) return
-  const target = !opts.shuffle || !opts.random ? list[start] : null
-  if (!opts.now && target && target.id !== current.value?.id && deferUntilReady(target, requestedAt => playList(list, start, { ...opts, now: true, requestedAt }))) return
+  let order = opts.shuffle && opts.random ? opts.order : null
+  if (opts.shuffle && opts.random && !order) { drawFirst(list); order = draw.order }
+  // Téléphone : « Aléatoire » part tout de suite, comme avant.
+  const target = !order ? list[start] : isHandheld() ? null : order[0]
+  if (!opts.now && target && target.id !== current.value?.id && deferUntilReady(target, requestedAt => playList(list, start, { ...opts, order, now: true, requestedAt }))) return
   cancelDefer()
   audioOnly.value = !!opts.audioOnly
   let l = list.slice()
   let i = start
   if (opts.shuffle) {
     const first = l[start] && !opts.random ? l[start] : null
-    l = first ? [first, ...smartShuffle(l.filter((x) => x !== first), { before: first, session: heardNow.value })] : smartShuffle(l, { session: heardNow.value })
+    l = first ? [first, ...smartShuffle(l.filter((x) => x !== first), { before: first, session: heardNow.value })] : order ? order.slice() : smartShuffle(l, { session: heardNow.value })
+    if (draw?.order === order) draw = null // le prochain « Aléatoire » refait un tirage
     i = 0
     shuffleOn.value = true
     origOrder = list.slice()
@@ -1475,11 +1488,27 @@ export function prepCurrent(auto) {
 // Téléphone : pas de survol possible. Ouvrir un album, une playlist ou un artiste prépare donc le titre
 // de son bouton « Lire » : la pub passe pendant que l'on regarde la page. Jamais pendant l'écoute (le seul
 // relais sert au suivant), jamais en mode éco, et jamais de recherche YouTube (quota).
+// Ordinateur : pareil, même pendant l'écoute, mais avec un lecteur qui ne sert à rien (pageWarm). Le titre demandé,
+// le suivant et le titre laissé en attente passent d'abord : 'busy' demande de réessayer un peu plus tard.
 export function pagePrep(t) {
-  if (!isHandheld() || !t?.src || t.id === current.value?.id || playing.value || loading.value || deferId || document.hidden || audioOnly.value ||
+  if (!isHandheld()) return deskPrep(t)
+  if (!t?.src || t.id === current.value?.id || playing.value || loading.value || deferId || document.hidden || audioOnly.value ||
       yt.energySaver.value || !navigator.onLine || !yt.fullPlayback() || navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType) ||
       (nativeFor(t) && preferPhoneAudio())) return
   warmTrack(t, 'hover')
+}
+
+function deskPrep(t) {
+  if (!t?.src || t.id === current.value?.id || document.hidden || audioOnly.value || yt.energySaver.value || !navigator.onLine || !yt.fullPlayback() ||
+      navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType) || !goesToYt(t) || localId(t)) return
+  const id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
+  if (!id || id === '-') return
+  const c = current.value
+  const first = stale && c && goesToYt(c) && !localId(c) && (c.src === 'youtube' ? c.yt : yt.knownVideo(c))
+  if (loading.value || deferId || hoverWait.value.length || yt.warmSig.value.some(x => x.role === 'next' && x.state === 'loading') ||
+      (first && first !== '-' && !['ready', 'failed'].includes(yt.warmState(first)))) return 'busy'
+  const g = knownGaps(id)
+  yt.pageWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
 }
 
 function prepareNext() {

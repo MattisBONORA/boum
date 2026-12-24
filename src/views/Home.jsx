@@ -1,4 +1,4 @@
-import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, hoverProps, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
+import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, hoverProps, usePagePrep, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
 import { SafariCard } from '../components/safari.jsx'
 import { BraveCard } from '../components/brave.jsx'
 import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks, settings } from '../lib/store.js'
@@ -6,7 +6,7 @@ import { useEffect } from 'preact/hooks'
 import { playNow, playList, current } from '../lib/player.js'
 import { dailyMix, loadMix } from '../lib/mix.js'
 import { href } from '../lib/router.js'
-import { greeting } from '../lib/util.js'
+import { greeting, isHandheld } from '../lib/util.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
 import { pickFiles } from './Library.jsx'
@@ -73,6 +73,7 @@ function ForYou() {
 function DailyMix() {
   useEffect(() => { loadMix() }, [])
   const m = dailyMix.value
+  usePagePrep(isHandheld() ? null : m?.tracks?.[0])
   if (!m?.tracks?.length) return null
   return (
     <div class="quick mix-quick">

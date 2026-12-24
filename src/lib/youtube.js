@@ -305,6 +305,18 @@ export function markSeen(id) {
   const w = warmOf(id)?.warm
   if (w && !w.seen) { w.seen = true; setWarmSig() }
 }
+// Ordinateur : une page ouverte prépare son premier titre, sans survol. Elle ne prend jamais le dernier lecteur
+// libre (gardé pour la souris) ni une préparation en cours : au plus, elle remplace le titre prêt d'une page d'avant.
+export function pageWarm(id, start, dur) {
+  if (warmState(id) && warmState(id) !== 'failed') return
+  const free = relays().filter(s => !s.warm && !s.previous && !s.spare).length
+  const old = relays().find(s => s.warm?.page && s.warm.state === 'ready' && s.warm.role === 'hover' && !s.warm.seen)
+  if (free < 2 && !(free && old)) return
+  if (free < 2) stopWarm(old)
+  ytWarm(id, start, dur, 'hover')
+  const w = warmOf(id)?.warm
+  if (w) w.page = true
+}
 // La file a changé : l'ancien suivant garde son lecteur, comme un titre survolé.
 export function setWarmRoles(next) {
   let changed = false
