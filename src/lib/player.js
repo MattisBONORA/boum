@@ -431,7 +431,23 @@ function startVideo(t, id, start = 0) {
   if (startNative(id, start)) return
   if (isPrimer()) stopAudio()
   engine = 'yt'
+  const swap = !isHandheld() && yt.warmState(id) === 'ready'
   yt.ytLoad(id, start, t.duration, { track: t, fade: true })
+  // Juste après la première note : au même instant, le nouveau lecteur retardait le son de 0,1 s (mesuré).
+  const token = loadToken
+  if (swap) setTimeout(() => { if (token === loadToken) nextNow() }, 200)
+}
+// Ordinateur : le titre prêt vient de prendre la main, le prochain se prépare dans la foulée. Attendre la
+// confirmation du son coûtait 0,5 à 1,1 s à chaque passage (journal réel du 24/12/2026).
+function nextNow() {
+  if (stale || deferId || audioOnly.value || yt.energySaver.value || navigator.connection?.saveData || !navigator.onLine) return
+  const n = queue.value[following(1)[0]]
+  if (!n || !goesToYt(n) || localId(n)) return
+  const id = n.src === 'youtube' ? n.yt : yt.knownVideo(n)
+  if (!id) return findNext(n)
+  if (id === '-') return
+  yt.setWarmRoles(id)
+  warmTrack(n, 'next')
 }
 
 // Garder le lecteur intégré en pause pendant le démarrage du flux.
@@ -1374,7 +1390,10 @@ function shareWait() {
   const t = pendingTrack.peek() || current.peek()
   yt.prioritizeVideo(t.src === 'youtube' ? t.yt : yt.knownVideo(t), true)
   const n = nextAfter()
-  if (n && !audioOnly.value && !yt.energySaver.value && !navigator.connection?.saveData) { warmTrack(n, 'hover'); hoverSeen(n) }
+  if (n && !audioOnly.value && !yt.energySaver.value && !navigator.connection?.saveData) {
+    if (goesToYt(n) && !localId(n) && !yt.knownVideo(n)) findNext(n)
+    else { warmTrack(n, 'hover'); hoverSeen(n) }
+  }
   const list = hoverWait.peek()
   for (const x of list) {
     const id = yt.knownVideo(x.t)
@@ -1513,6 +1532,44 @@ function deskPrep(t) {
   return yt.pageWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
 }
 
+// Trouver la vidéo du prochain titre. Ordinateur : aussi pendant que YouTube retient le titre demandé.
+const nextFails = new Map()
+function findNext(t) {
+  const paid = yt.searchesLeft() > 10
+  if (searchedNext.has(t.id) || !yt.ytKey() || (!paid && isHandheld())) return
+  searchedNext.add(t.id)
+  nextSearch.value = t.id
+  // Sur ordinateur, la famille et la chaîne de l'artiste d'abord : elles ne dépensent pas de recherche.
+  const find = isHandheld() ? yt.findVideo(t) : yt.quickFind(t).then((id) => id || (paid ? yt.findVideo(t) : null))
+  find.then(() => {
+    // Relire la file dès la réponse, sans attendre une seconde temporisation.
+    clearTimeout(nextTimer)
+    if (spareTime()) shareWait()
+    else prepareNext()
+  }, () => {
+    // Réseau coupé ou YouTube muet : réessayer, trois fois au plus. Avant, ce titre n'était plus jamais préparé.
+    const n = (nextFails.get(t.id) || 0) + 1
+    nextFails.set(t.id, n)
+    if (n < 4) setTimeout(() => { searchedNext.delete(t.id); scheduleNext() }, 20000)
+  }).finally(() => {
+    if (nextSearch.value === t.id) nextSearch.value = null
+  })
+}
+
+// Vidéo trop courte pour être le titre : en chercher une autre, et préparer ou relancer ce qui l'attendait.
+function replaceShort(id) {
+  const c = current.value, asked = pendingTrack.value
+  const list = new Map([...Object.values(tracks.value), ...queue.value, asked].filter(Boolean).map((t) => [t.id, t]))
+  const dropped = [...list.values()].filter((t) => yt.dropShort(t, id)).map((t) => t.id)
+  if (!dropped.length) return
+  for (const x of dropped) searchedNext.delete(x)
+  if (asked && dropped.includes(asked.id)) { cancelDefer(); yt.forgetWarm(id); playNow(asked); return }
+  yt.forgetWarm(id)
+  if (c && dropped.includes(c.id) && curVideo.value === id && !stale) load()
+  else scheduleNext()
+}
+yt.wrongVideo.subscribe((w) => { if (w) queueMicrotask(() => replaceShort(w.id)) })
+
 function prepareNext() {
   if (asleep() || deferId || !playing.value || loading.value) return
   // Le suivant se prépare aussi quand le titre en cours n'est pas YouTube (Audius, fichier, Jamendo…).
@@ -1529,21 +1586,16 @@ function prepareNext() {
   if (!t || audioOnly.value || !goesToYt(t) || localId(t) || (nativeFor(t) && preferPhoneAudio())) return
   if ((yt.energySaver.value && !ecoWindow.value) || navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType)) return
   let id = t.src === 'youtube' ? t.yt : yt.knownVideo(t)
-  if (!id && !searchedNext.has(t.id) && yt.ytKey() && yt.searchesLeft() > 10) {
-    searchedNext.add(t.id)
-    nextSearch.value = t.id
-    yt.findVideo(t).then(() => {
-      // Relire la file dès la réponse, sans attendre une seconde temporisation.
-      clearTimeout(nextTimer)
-      prepareNext()
-    }, () => {}).finally(() => {
-      if (nextSearch.value === t.id) nextSearch.value = null
-    })
-    return
-  }
-  if (!id || id === '-') return
+  if (!id) return findNext(t)
+  if (id === '-') return
   if (!isHandheld()) yt.setWarmRoles(id)
   warmTrack(t, 'next')
+  // Ordinateur : trouver aussi la vidéo des deux titres d'après, sans dépenser de recherche ni ouvrir de lecteur.
+  // Passer plusieurs titres d'affilée ne perd plus le temps de la recherche.
+  if (!isHandheld()) for (const i of following(3).slice(1)) {
+    const x = queue.value[i]
+    if (goesToYt(x) && !localId(x) && !yt.knownVideo(x)) yt.quickFind(x)
+  }
 }
 
 effect(() => {

@@ -109,13 +109,15 @@ function askForAudio(sl) {
 // Le passe-pubs oublie le mix à chaque pub : le renvoyer à sa fin.
 const mixWanted = () => !energySaver.peek() && !backgroundAudio.peek() && profile.peek() !== 'original'
 const mixAhead = (sl) => !mobile && !!sl.extOrigin && !sl.mixed && mixWanted()
+export const strongScript = (ver) => !!ver && ver.localeCompare('1.17', 'en', { numeric: true }) >= 0
 function sendGain(sl) {
   const active = sl === A()
   if (active) { ytGain.value = 0; ytEq.value = false }
   if (!sl.extOrigin) return
-  const db = boost.peek() ? boostDb.peek() : 0
+  // Avant la 1.17, le passe-pubs ne connaît que +5 dB et s'arrête à 6 dB par réglage.
+  const want = boost.peek() ? boostDb.peek() : 0, db = strongScript(sl.version) ? want : Math.min(want, 5)
   const on = mixWanted() &&
-    (!mobile || (active && expected && ytContent.peek() && !ytAd.peek() && !sl.extAd && (ytMix.peek() || db === 5)))
+    (!mobile || (active && expected && ytContent.peek() && !ytAd.peek() && !sl.extAd && (ytMix.peek() || want === 8)))
   const p = profiles[profile.peek()]
   sl.gainRequest = (sl.gainRequest || 0) + 1
   sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
@@ -164,7 +166,7 @@ addEventListener('message', (e) => {
   if (d.type === 'gain') {
     if (d.db > 0 || d.eq === true) { sl.mixed = true; sl.warm?.mixed?.() }
     if (sl === A() && d.request === sl.gainRequest && expected && ytContent.value && !ytAd.value) {
-      ytGain.value = d.db === 5 || d.db === 3 ? d.db : 0
+      ytGain.value = d.db === 5 || d.db === 8 ? d.db : 0
       ytEq.value = d.eq === true
     }
     return
@@ -802,6 +804,7 @@ function monitor() {
   if (mobile && !ytContent.value && confirmed && !adNow && !ytAd.value && x.st === 2 &&
       Date.now() - lastMove > 1500) ytNeedsTap.value = true
   if (adNow) {
+    if (!A().extAd) checkLength(expected, expectedDur, x)
     okTicks = 0
     adTicks++
     // Indice sûr (autre vidéo, barre de pub) : on masque tout de suite ; sinon on attend une confirmation.
@@ -1051,6 +1054,7 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
         return
       }
     }
+    if (!sl.extAd) checkLength(id, dur, x)
     if (x.sig.length || sl.extAd) { w.ok = 0; w.hadAd = true }
     else if (x.st === 1 && x.vid === id && x.d && x.moved) {
       // Après la fin signalée par le script, deux mesures du bon morceau
@@ -1564,9 +1568,37 @@ function rate(c, t, i = 0) {
   else if (/official (music )?video|clip officiel/i.test(c.title)) s += 6
   if (gap != null) s += gap <= 2 ? 30 : gap <= 6 ? 18 : gap <= 15 ? 4 : gap <= 60 ? -12 : -30
   if (fake) s -= 60
-  return { ...c, s, fake, official, titleOk, durOk: gap != null && gap <= 3, gap }
+  return { ...c, s, fake, official, titleOk, durOk: gap != null && gap <= 3, gap, short: tooShort(c.dur, exp) }
 }
-const usable = (c) => !c.fake && !c.blocked && c.titleOk
+const usable = (c) => !c.fake && !c.blocked && c.titleOk && !c.short
+
+// Vidéo bien plus courte que le titre : un extrait mis en ligne par quelqu'un. Boum la prenait pour une pub : 37 s
+// sans son, et le prochain titre jamais préparé (« Cœur brisé », 44 s au lieu de 168, journal réel du 24/12/2026).
+function tooShort(dur, exp) { return dur > 0 && exp > 90 && dur < Math.max(75, exp * 0.55) }
+// Une vidéo déjà choisie semble trop courte : demander sa vraie durée (1 unité, une seule fois), car une pub courte
+// donne la même mesure. player.js écarte alors la vidéo et en cherche une autre.
+const lengths = new Map()
+export const wrongVideo = signal(null)
+function checkLength(id, want, x) {
+  if (x.sig.length !== 1 || x.sig[0] !== 'dur' || x.vid !== id || !want || lengths.has(id) || !ytKey()) return
+  lengths.set(id, 0)
+  details([id], 4000).then((r) => {
+    const dur = r[id]?.dur || 0
+    lengths.set(id, dur)
+    if (!tooShort(dur, want)) return
+    logEvent('vidéo trop courte ' + id + ' (' + dur + ' s au lieu de ' + Math.round(want) + ')')
+    wrongVideo.value = { id }
+  }, () => setTimeout(() => lengths.delete(id), 30000)) // réseau coupé : pas un nouvel essai à chaque mesure
+}
+// Écarter cette vidéo pour ce titre. Un choix fait à la main n'est jamais remis en cause.
+export function dropShort(t, id) {
+  const s = tracks.value[t.id] || t
+  if (t.src !== 'deezer' || knownVideo(t) !== id || pickedVideo(t) || s.ytPick || t.ytPick || !tooShort(lengths.get(id), t.duration)) return false
+  reportBadVersion(t)
+  quickFinds.delete(t.id)
+  return true
+}
+export function forgetWarm(id) { const sl = warmOf(id); if (sl) stopWarm(sl) }
 
 // Les vidéos candidates pour un titre, de la meilleure à la moins bonne (recherche : 100 unités).
 export async function searchVideos(t, fast = false) {
@@ -1578,7 +1610,8 @@ export async function searchVideos(t, fast = false) {
   // donne 0, « Ninho Putana clip officiel » 10 (vu le 24/12/2026). D'abord la chaîne de l'artiste, qui ne coûte
   // presque rien, puis deux autres formulations, uniquement si YouTube n'a rien répondu du tout.
   const own = await channelVideos(t).catch(() => [])
-  if (own.length || list.length) return [...own, ...list.filter((c) => !own.some((o) => o.id === c.id))]
+  // Seulement des extraits trop courts : les autres formulations trouvent souvent le vrai titre.
+  if (own.length || (list.length && !list.some((c) => c.short && c.titleOk && !c.fake))) return [...own, ...list.filter((c) => !own.some((o) => o.id === c.id))]
   for (const q of [`${artist} ${t.title} clip officiel`, `${t.title} - ${artist} audio`]) {
     const more = searchesOut() ? [] : await searchWith(t, q, fast)
     if (more.length) return more

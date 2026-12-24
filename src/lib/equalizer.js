@@ -2,19 +2,20 @@ import { signal } from '@preact/signals'
 import limiterURL from './peak-limiter.js?url&no-inline'
 
 // Le mix « Perso » : ce que donnent les curseurs de la console.
-export const MAX_DB = 6
+// Au-delà de 6 dB, YouTube demande le passe-pubs 1.17 (readMix) : les versions d'avant s'arrêtent à 6.
+export const MAX_DB = 10
 export const customMix = signal({ db: [0, 0, 0, 0], room: 0 })
 
 // Fréquences fixes, corrections larges en dB. Pas de modification des fichiers.
 // room : part de résonance, de 0 à 0,6.
 export const profiles = {
   original: { name: 'Original', hint: 'Sans correction ni gain.', db: [0, 0, 0, 0], trim: 0 },
-  balanced: { name: 'Équilibré', hint: 'Grave rond, voix légèrement en avant et aigus doux.', db: [2.6, -1.4, 1.5, 1.8], trim: 0 },
-  techno: { name: 'Techno', hint: 'Kick et sous-grave renforcés, bas médiums allégés.', db: [6, -3, 1, 3], trim: 0 },
-  vocal: { name: 'Voix', hint: 'Rap et chant plus présents, sans pousser les sifflantes.', db: [0.5, -2, 5, 1.6], trim: 0 },
-  rap: { name: 'Rap', hint: 'Basse ronde qui tape, voix bien devant.', db: [5.4, -2.6, 2.8, 1.8], trim: 0 },
-  bass: { name: 'Basses', hint: 'Le grave à fond, sans noyer le reste.', db: [6, 1, -1, 0], trim: 0 },
-  night: { name: 'Night', hint: 'Basse profonde, aigus feutrés, et le son qui résonne autour de toi.', db: [6, -1.4, 0.4, -2.6], trim: 0, room: 0.42 },
+  balanced: { name: 'Équilibré', hint: 'Grave rond, voix légèrement en avant et aigus doux.', db: [4.5, -2.5, 3, 4], trim: 0 },
+  techno: { name: 'Techno', hint: 'Kick et sous-grave renforcés, bas médiums allégés.', db: [9, -5, 2, 6], trim: 0 },
+  vocal: { name: 'Voix', hint: 'Rap et chant plus présents, sans pousser les sifflantes.', db: [-2, -4, 8, 4], trim: 0 },
+  rap: { name: 'Rap', hint: 'Basse ronde qui tape, voix bien devant.', db: [8.5, -4.5, 5, 3.5], trim: 0 },
+  bass: { name: 'Basses', hint: 'Le grave à fond, sans noyer le reste.', db: [10, 2, -2.5, -1.5], trim: 0 },
+  night: { name: 'Night', hint: 'Basse profonde, aigus feutrés, et le son qui résonne autour de toi.', db: [9.5, -2.5, 0, -6], trim: 0, room: 0.5 },
   custom: {
     name: 'Perso', hint: 'Ton mix à toi : bouge les curseurs.',
     get db() { return customMix.value.db },
@@ -25,7 +26,8 @@ export const profiles = {
 export const bands = [['lowshelf', 96], ['peaking', 290, 0.85], ['peaking', 2350, 0.8], ['highshelf', 7800]]
 export const profile = signal('balanced')
 export const boost = signal(false)
-export const boostDb = signal(3)
+export const BOOSTS = [5, 8]
+export const boostDb = signal(BOOSTS[0])
 export const mixActive = signal(false)
 try {
   const mine = JSON.parse(localStorage.getItem('boum-eq-custom') || 'null')
@@ -40,7 +42,8 @@ try {
     profile.value = saved
     if (!localStorage.getItem('boum-eq-profile')) localStorage.setItem('boum-eq-profile', saved)
   }
-  if (localStorage.getItem('boum-mix-db') === '5') boostDb.value = 5
+  // Le 24/12/2026, +3 est devenu +5 et +5 est devenu +8 (demande du propriétaire) : l'ancien choix suit.
+  if ((localStorage.getItem('boum-mix-gain') || (localStorage.getItem('boum-mix-db') === '5' ? '8' : '')) === '8') boostDb.value = 8
   boost.value = localStorage.getItem('boum-mix-boost') === '1'
 } catch {}
 
@@ -113,12 +116,12 @@ let ctx, graph, scope, pending, idle, failed = false
 export function chooseMix(key, extra = boost.value, db = boostDb.value) {
   if (!Object.hasOwn(profiles, key)) return
   profile.value = key
-  boostDb.value = db === 5 ? 5 : 3
+  boostDb.value = db === 8 ? 8 : 5
   boost.value = !!extra
   graph?.apply(key, boost.value)
   try {
     localStorage.setItem('boum-eq-profile', key)
-    localStorage.setItem('boum-mix-db', String(boostDb.value))
+    localStorage.setItem('boum-mix-gain', String(boostDb.value))
     localStorage.setItem('boum-mix-boost', extra ? '1' : '0')
   } catch {}
 }

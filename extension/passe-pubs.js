@@ -1,4 +1,4 @@
-// Boum · passe-pubs 1.16
+// Boum · passe-pubs 1.17
 // Tourne uniquement dans le lecteur YouTube intégré à Boum (sur tout autre site, ne fait rien).
 // Pendant une pub, elle l'avance jusqu'au bout :
 // - par petits sauts, jusqu'où YouTube l'a déjà chargée (sauter d'un coup à la toute fin laissait
@@ -11,7 +11,7 @@
 // sa façon de faire (pour les tests) ou la recharger quand ses fichiers ont été mis à jour.
 ;(() => {
   if (window.top === window) return
-  const VER = '1.16'
+  const VER = '1.17'
   const BOUM = ['https://mattisbonora.github.io', 'http://localhost:5173']
   const parent = (location.ancestorOrigins && location.ancestorOrigins[0]) || document.referrer || ''
   let boum
@@ -180,7 +180,7 @@
   // Le lecteur intégré limite son volume à 100 %. Travailler dans son
   // document, uniquement sur une source de même origine déjà en lecture.
   // Une source distante sans CORS deviendrait muette une fois connectée.
-  // Mixage demandé par Boum : gain (0, 3 ou 5 dB) et profil (quatre corrections en dB).
+  // Mixage demandé par Boum : gain (8 dB au plus) et profil (quatre corrections, 10 dB au plus chacune).
   // Mêmes filtres que src/lib/equalizer.js, pour un son identique dans tous les lecteurs.
   let context, curve, gainRequest, mix = null
   const graphs = new WeakMap()
@@ -199,8 +199,8 @@
   }
   function readMix(d) {
     const clamp = (x, a, b) => Math.max(a, Math.min(b, Number.isFinite(x) ? x : 0))
-    const db = d.db === 5 || d.db === 3 ? d.db : 0
-    const eq = Array.isArray(d.eq) && d.eq.length === BANDS.length ? d.eq.map((x) => clamp(x, -6, 6)) : null
+    const db = clamp(d.db, 0, 8)
+    const eq = Array.isArray(d.eq) && d.eq.length === BANDS.length ? d.eq.map((x) => clamp(x, -10, 10)) : null
     return db || eq ? { db, eq, trim: eq ? clamp(d.trim, -6, 0) : 0, room: eq ? clamp(d.room, 0, 0.6) : 0 } : null
   }
   // Résonance (mix Night) : une pièce fabriquée par calcul, qui s'assombrit en s'éteignant.
