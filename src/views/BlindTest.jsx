@@ -200,7 +200,7 @@ function Results({ result, onReplay, onThemes, onHome }) {
       </div>
       {result.history.length > 0 && (
         <section class="bt-section">
-          <div class="bt-section-head"><h2>Les titres de la partie</h2><button class="btn btn-plain btn-sm" onClick={() => playList(tracksPlayed, 0)}><Icon name="play-fill" size={14} />Tout écouter</button></div>
+          <div class="bt-section-head"><h2>Les titres de la partie</h2><button class="btn btn-plain btn-sm" {...hoverProps(tracksPlayed[0])} onClick={() => playList(tracksPlayed, 0)}><Icon name="play-fill" size={14} />Tout écouter</button></div>
           <div class="bt-hist">
             {result.history.map((h, i) => {
               const liked = !!likes.value[h.track.id]

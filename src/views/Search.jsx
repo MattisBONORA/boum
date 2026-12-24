@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Section, Shelf, Card, ArtistCard, TrackList, Icon, Artwork, useAsync, ErrorBox, Spinner, Segmented, Empty, Btn, hoverProps } from '../components/ui.jsx'
+import { Section, Shelf, Card, ArtistCard, TrackList, Icon, Artwork, useAsync, ErrorBox, Spinner, Segmented, Empty, Btn, hoverProps, usePagePrep } from '../components/ui.jsx'
 import { route, href, go, replace } from '../lib/router.js'
 import { libraryTracks, playlistList, addToLibrary, upsertTrack } from '../lib/store.js'
 import { playNow } from '../lib/player.js'
-import { norm } from '../lib/util.js'
+import { norm, isHandheld } from '../lib/util.js'
 import { db } from '../lib/db.js'
 import * as deezer from '../lib/sources/deezer.js'
 import * as audius from '../lib/sources/audius.js'
@@ -90,6 +90,7 @@ const YtMore = ({ go }) => go ? <div class="yt-more"><Btn kind="gray" icon="yout
 
 function CatalogResults({ q, onYoutube }) {
   const { data, error, loading, reload } = useAsync(() => deezer.search(q), [q])
+  usePagePrep(isHandheld() ? null : data?.tracks[0]) // ordinateur : le premier résultat se prépare tout seul
   if (error) return <ErrorBox error={error} retry={reload} />
   if (loading && !data) return <div class="loading-page"><Spinner /></div>
   if (!data) return null

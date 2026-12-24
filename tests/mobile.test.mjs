@@ -3060,6 +3060,51 @@ test('Survol : passer sur un autre titre ne jette pas la préparation en cours',
   assert.deepEqual(await page.evaluate(() => [events.filter(x => x === 'video4').length, events.filter(x => x === 'video5').length, yt.warmState('video1')]), [1, 1, 'ready'])
 })
 
+test('Ordinateur : une page ouverte prépare son premier titre, sans gêner le suivant ni la souris', async (t) => {
+  const page = await setup(t, true)
+  // Rien ne joue : prêt sans survol, puis lancé sans recharger la vidéo.
+  await page.evaluate(() => p.pagePrep(list[3]))
+  await page.waitForFunction(() => yt.warmState('video3') === 'ready')
+  assert.equal(await page.evaluate(() => p.playing.value), false)
+  await page.evaluate(() => p.playList(list.slice(3, 5)))
+  // Pendant qu'un titre charge, la page attend son tour.
+  await page.waitForFunction(() => p.playing.value && p.current.value.id === 'dz:3' && yt.warmState('video4') === 'ready')
+  assert.equal(await page.evaluate(() => events.filter(x => x === 'video3').length), 1)
+  assert.equal(await page.evaluate(() => { p.loading.value = true; const r = p.pagePrep(list[0]); p.loading.value = false; return r + ' ' + yt.warmState('video0') }), 'busy null')
+  // Pages ouvertes à la suite pendant l'écoute : le suivant reste prêt et il reste un lecteur pour la souris.
+  for (const i of [0, 1, 2]) { await page.evaluate(i => p.pagePrep(list[i]), i); await page.waitForTimeout(700) }
+  const state = await page.evaluate(async () => {
+    const n = yt.warmSig.value.length
+    p.hoverPrep(list[5])
+    await new Promise(r => setTimeout(r, 50))
+    return [yt.warmState('video4'), yt.warmState('video5') != null, yt.warmSig.value.length === n + 1]
+  })
+  assert.deepEqual(state, ['ready', true, true])
+})
+
+test('« Aléatoire » : le survol prépare le titre tiré, le clic le lance, le tirage suivant est neuf', async (t) => {
+  const page = await setup(t, true)
+  await page.evaluate(async () => {
+    const { mountAlbum } = await import('/tests/hover-fixture.jsx')
+    store.addToLibrary(list.map((t, i) => ({ ...t, album: 'Album', trackNo: i + 1 })))
+    mountAlbum()
+  })
+  const btn = page.locator('.coll-actions .btn', { hasText: 'Aléatoire' })
+  await btn.hover()
+  const id = await btn.getAttribute('data-prep-id')
+  const video = 'video' + id.split(':')[1]
+  await page.waitForFunction(v => yt.warmState(v) === 'ready', video)
+  await btn.click()
+  await page.waitForFunction(id => p.playing.value && p.current.value.id === id, id)
+  assert.deepEqual(await page.evaluate(v => [events.filter(x => x === v).length, p.shuffleOn.value, new Set(p.queue.value.map(x => x.id)).size === list.length], video), [1, true, true])
+  // Nouveau tirage à chaque lancement : sur 12 essais, le premier titre change.
+  assert.equal(await page.evaluate(() => {
+    const firsts = new Set()
+    for (let i = 0; i < 12; i++) { firsts.add(p.drawFirst(store.libraryTracks.value).id); p.playList(store.libraryTracks.value, 0, { shuffle: true, random: true, now: true }) }
+    return firsts.size > 1
+  }), true)
+})
+
 test('Survols à la suite : aucun « Pub en cours » ne disparaît, le dernier attend un lecteur libre', async (t) => {
   const page = await setup(t, true)
   await page.evaluate(() => {

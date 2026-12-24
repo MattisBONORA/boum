@@ -1,4 +1,4 @@
-import { Icon, TrackList, Section, Shelf, Card, ArtistCard, useAsync, ErrorBox, Loading, Empty, BackBar, Btn, usePagePrep } from '../components/ui.jsx'
+import { Icon, TrackList, Section, Shelf, Card, ArtistCard, useAsync, ErrorBox, Loading, Empty, BackBar, Btn, usePagePrep, hoverProps } from '../components/ui.jsx'
 import { route, href, go } from '../lib/router.js'
 import { playList } from '../lib/player.js'
 import { libraryTracks } from '../lib/store.js'
@@ -16,7 +16,7 @@ function Hero({ name, picture, sub, onPlay, prep }) {
         <h1>{name}</h1>
         {sub && <div class="artist-sub">{sub}</div>}
       </div>
-      {onPlay && <button class="hero-play" onClick={onPlay} aria-label="Lire"><Icon name="play-fill" size={26} /></button>}
+      {onPlay && <button class="hero-play" {...hoverProps(prep)} onClick={onPlay} aria-label="Lire"><Icon name="play-fill" size={26} /></button>}
     </div>
   )
 }
