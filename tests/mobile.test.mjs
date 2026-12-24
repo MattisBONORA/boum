@@ -3060,8 +3060,33 @@ test('Survol : passer sur un autre titre ne jette pas la préparation en cours',
   assert.deepEqual(await page.evaluate(() => [events.filter(x => x === 'video4').length, events.filter(x => x === 'video5').length, yt.warmState('video1')]), [1, 1, 'ready'])
 })
 
+test('Ordinateur : un titre demandé prend la main sans pause ni retour, et attend en pause si l’on annule', async (t) => {
+  const page = await setup(t, true)
+  const calls = await page.evaluate(async () => {
+    const w = ms => new Promise(r => setTimeout(r, ms)), until = async f => { while (!f()) await w(20) }
+    const log = window.moves = []
+    for (const k of ['pauseVideo', 'seekTo']) { const old = YT.Player.prototype[k]; YT.Player.prototype[k] = function (...a) { log.push(k + ' ' + this.id); return old.apply(this, a) } }
+    p.playList(list.slice(0, 1))
+    await until(() => p.playing.value && yt.ytContent.value)
+    p.playNow(list[2]) // demandé pendant l'écoute
+    await until(() => p.current.value.id === 'dz:2' && yt.ytContent.value)
+    const direct = log.includes('pauseVideo video2')
+    p.hoverPrep(list[3]) // seulement survolé
+    await until(() => yt.warmState('video3') === 'ready')
+    // Demandé, puis abandonné : il ne continue pas à jouer en cachette.
+    yt.prioritizeVideo('video4')
+    p.hoverPrep(list[4])
+    await until(() => yt.warmState('video4') === 'ready')
+    const before = log.includes('pauseVideo video4')
+    await w(600)
+    return [direct, log.filter(x => x.endsWith('video3')), before, log.includes('pauseVideo video4')]
+  })
+  assert.deepEqual(calls, [false, ['pauseVideo video3', 'seekTo video3'], false, true])
+})
+
 test('Ordinateur : une page ouverte prépare son premier titre, sans gêner le suivant ni la souris', async (t) => {
   const page = await setup(t, true)
+  if (await page.evaluate(() => navigator.deviceMemory < 8)) return // pas de lecteur de secours
   // Rien ne joue : prêt sans survol, puis lancé sans recharger la vidéo.
   await page.evaluate(() => p.pagePrep(list[3]))
   await page.waitForFunction(() => yt.warmState('video3') === 'ready')

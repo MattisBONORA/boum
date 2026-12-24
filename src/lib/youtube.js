@@ -283,8 +283,11 @@ function relayFor(role, asked = false) {
     const used = rs.filter(s => s.played && (!s.warm || s.warm.role === 'next' || s.warm.state !== 'loading'))
     if (used.length) rs = used
   }
+  // Titre préparé par une page, jamais survolé : il ne compte pas comme un choix, et cède sa place en premier.
+  const page = rs.find(s => s.warm?.page && !s.warm.seen && s.warm.role === 'hover')
+  const pageReady = page?.warm.state === 'ready' ? page : null
   // Il ne réutilise jamais le lecteur réservé au prochain morceau.
-  const hovered = rs.filter(s => s.warm?.role === 'hover').sort((a, b) => a.warm.since - b.warm.since)
+  const hovered = rs.filter(s => s !== page && s.warm?.role === 'hover').sort((a, b) => a.warm.since - b.warm.since)
   if (role === 'hover') {
     // Une préparation en cours n'est jetée qu'en dernier recours : la pub repartait de zéro, et YouTube
     // laissait ensuite le titre bloqué plus de 20 s (journal réel du 23/12/2026).
@@ -293,10 +296,10 @@ function relayFor(role, asked = false) {
     const free = failed || rs.find(s => !s.warm && !s.previous && !s.spare) || (loading.length && rs.find(s => !s.warm && !s.spare))
     // Seul un titre à peine frôlé par la souris peut être jeté. Les autres ont leur « Pub en cours » affiché :
     // sans lecteur libre, le nouveau survol attend son tour (hoverWait dans player.js).
-    return free || loading.find(s => !s.warm.seen) || hovered.find(s => s.warm.state === 'ready') || rs.find(s => !s.warm) || (asked && loading[0]) || null
+    return free || pageReady || loading.find(s => !s.warm.seen) || hovered.find(s => s.warm.state === 'ready') || rs.find(s => !s.warm) || page || (asked && loading[0]) || null
   }
   return rs.find(s => s.warm?.role === role) || rs.find(s => !s.warm && !s.previous) ||
-    hovered.find(s => s.warm.state !== 'loading' || !s.warm.seen) || rs.find(s => !s.warm) || hovered[0] || null
+    pageReady || hovered.find(s => s.warm.state !== 'loading' || !s.warm.seen) || rs.find(s => !s.warm) || page || hovered[0] || null
 }
 // Y a-t-il un lecteur pour préparer cette vidéo sans jeter une pub en cours ?
 export const canWarm = (id) => (warmOf(id)?.warm?.state || 'failed') !== 'failed' || !!relayFor('hover')
@@ -305,17 +308,19 @@ export function markSeen(id) {
   const w = warmOf(id)?.warm
   if (w && !w.seen) { w.seen = true; setWarmSig() }
 }
-// Ordinateur : une page ouverte prépare son premier titre, sans survol. Elle ne prend jamais le dernier lecteur
-// libre (gardé pour la souris) ni une préparation en cours : au plus, elle remplace le titre prêt d'une page d'avant.
+// Ordinateur : une page ouverte prépare son premier titre, sans survol, et seulement dans un lecteur de secours
+// (8 Go et plus). Dans un lecteur ordinaire, elle prenait la place des titres écoutés juste avant, qui restent
+// prêts : les relancer repartait avec la pub, 5 s au lieu de 0,5 s (journal réel du 24/12/2026).
+// Un seul titre de page à la fois : le nouveau remplace l'ancien quand il est prêt, jamais pendant sa pub.
 export function pageWarm(id, start, dur) {
-  if (warmState(id) && warmState(id) !== 'failed') return
-  const free = relays().filter(s => !s.warm && !s.previous && !s.spare).length
-  const old = relays().find(s => s.warm?.page && s.warm.state === 'ready' && s.warm.role === 'hover' && !s.warm.seen)
-  if (free < 2 && !(free && old)) return
-  if (free < 2) stopWarm(old)
-  ytWarm(id, start, dur, 'hover')
-  const w = warmOf(id)?.warm
-  if (w) w.page = true
+  if ((warmState(id) && warmState(id) !== 'failed') || relays().some(s => s.previous === id)) return
+  const old = relays().find(s => s.warm?.page && !s.warm.seen && s.warm.role === 'hover')
+  if (old?.warm.state === 'loading') return 'busy'
+  const sl = (old?.spare && old) || relays().find(s => s.spare && !s.warm && !s.previous)
+  if (!sl) return
+  if (old && old !== sl) old.warm.page = false
+  ytWarm(id, start, dur, 'hover', false, sl)
+  if (sl.warm?.id === id) sl.warm.page = true
 }
 // La file a changé : l'ancien suivant garde son lecteur, comme un titre survolé.
 export function setWarmRoles(next) {
@@ -882,9 +887,15 @@ function failWarm(sl, w) {
 function finishWarm(sl, w, direct = false) {
   if (sl.warm !== w || w.state !== 'loading' || sl === A()) return
   clearTimeout(w.timer)
+  // Ordinateur, titre déjà demandé : il prend la main dans l'instant, donc la vidéo continue. La mettre en pause et
+  // la ramener au début coûtait 0,13 s, parfois 0,64 s (mesuré le 24/12/2026 : 0,03 s sans pause).
+  const park = () => { sl.player.pauseVideo(); if (!direct) sl.player.seekTo(w.start, true) }
   try {
-    sl.player.pauseVideo()
-    if (!direct) sl.player.seekTo(w.start, true)
+    if (!mobile && !direct && wanted === w.id) {
+      if (sl.player.getCurrentTime() - w.start > 0.4) sl.player.seekTo(w.start, true)
+      // Demande annulée entre-temps : il attend en pause, comme les autres.
+      w.timer = setTimeout(() => { if (sl.warm === w && w.state === 'ready' && sl !== A()) try { park() } catch {} }, 400)
+    } else park()
   } catch { if (!direct) { failWarm(sl, w); return } }
   w.state = 'ready'
   w.direct = direct
@@ -941,7 +952,7 @@ export function prioritizeVideo(id, share = false) {
   }
 }
 
-export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = false) {
+export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = false, slot = null) {
   if (!id || id === expected || (mobile && document.hidden) || (directAudio(id) && (!ytShowVideo() || backgroundAudio.value))) return
   const has = warmOf(id)
   if (!requested && has?.warm.state === 'failed' && Date.now() - has.warm.failedAt < (role === 'hover' ? 2000 : 30000)) return
@@ -957,7 +968,7 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
     }
     return
   }
-  const sl = has || relays().find(s => !s.warm && s.previous === id) || relayFor(role, requested)
+  const sl = has || relays().find(s => !s.warm && s.previous === id) || slot || relayFor(role, requested)
   if (!sl) return
   if (fading && sl.player === fading.oldP) finishFade()
   const reuse = sl.previous === id && !sl.extAd

@@ -192,6 +192,9 @@ export function useLongPress(cb, ms = 480) {
 // Une seconde sur la même ligne, y compris dans la file. Le curseur et
 // la pastille orange partagent le même état, sans minuterie de surveillance.
 let ring, target, delay, early, hide, stopWatching, seen = false
+// Dernier mouvement de la souris ou de la page : posée sur un titre, la souris l'a choisi.
+let movedAt = 0, atX = 0, atY = 0
+addEventListener('scroll', () => { movedAt = performance.now() }, { capture: true, passive: true })
 function stopHover() {
   clearTimeout(delay)
   clearTimeout(early)
@@ -205,10 +208,12 @@ function stopHover() {
 }
 function moveRing(e) {
   if (!target?.isConnected || !target.contains(e.target)) return stopHover()
+  if (Math.hypot(e.clientX - atX, e.clientY - atY) > 3) { movedAt = performance.now(); atX = e.clientX; atY = e.clientY }
   ring.style.left = e.clientX + 'px'
   ring.style.top = e.clientY + 'px'
 }
-// prepMs : quand commencer à préparer. L'anneau, lui, n'apparaît qu'au bout de 1 s.
+// prepMs : quand commencer à préparer au plus tard ; plus tôt (60 ms) si la souris s'est arrêtée sur le titre.
+// L'anneau, lui, n'apparaît qu'au bout de 1 s.
 // Avant 1 s, seuls les titres dont la vidéo est déjà connue sont préparés : traverser la file
 // à la souris ne doit pas lancer de recherches YouTube (quota).
 function startHover(e, t, prepMs) {
@@ -220,11 +225,17 @@ function startHover(e, t, prepMs) {
   addEventListener('pointermove', moveRing, { passive: true })
   const here = () => target?.isConnected && target.dataset.prepId === t.id && !document.hidden
   let started = false
-  if (prepMs < 1000 && (t.src === 'youtube' || knownVideo(t))) early = setTimeout(() => {
-    if (!here()) return stopHover()
-    started = true
-    hoverPrep(t)
-  }, prepMs)
+  if (prepMs < 1000 && (t.src === 'youtube' || knownVideo(t))) {
+    const from = performance.now()
+    const look = () => {
+      if (!here()) return stopHover()
+      const now = performance.now()
+      if (now - from < prepMs - 5 && now - movedAt < 50) { early = setTimeout(look, 25); return }
+      started = true
+      hoverPrep(t)
+    }
+    early = setTimeout(look, 60)
+  }
   delay = setTimeout(() => {
     if (!here()) return stopHover()
     seen = true

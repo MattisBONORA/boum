@@ -789,6 +789,7 @@ function deferUntilReady(t, run) {
   cancelHoverRequest()
   const token = { t, at: performance.now() }
   deferId = token
+  yt.logEvent('clic ' + (known || t.title)) // le journal donne ainsi l'attente réelle, du clic au son
   pendingTrack.value = t
   const finish = token.finish = () => {
     if (deferId !== token) return
@@ -1488,7 +1489,7 @@ export function prepCurrent(auto) {
 // Téléphone : pas de survol possible. Ouvrir un album, une playlist ou un artiste prépare donc le titre
 // de son bouton « Lire » : la pub passe pendant que l'on regarde la page. Jamais pendant l'écoute (le seul
 // relais sert au suivant), jamais en mode éco, et jamais de recherche YouTube (quota).
-// Ordinateur : pareil, même pendant l'écoute, mais avec un lecteur qui ne sert à rien (pageWarm). Le titre demandé,
+// Ordinateur : pareil, même pendant l'écoute, mais dans un lecteur de secours (pageWarm). Le titre demandé,
 // le suivant et le titre laissé en attente passent d'abord : 'busy' demande de réessayer un peu plus tard.
 export function pagePrep(t) {
   if (!isHandheld()) return deskPrep(t)
@@ -1508,7 +1509,7 @@ function deskPrep(t) {
   if (loading.value || deferId || hoverWait.value.length || yt.warmSig.value.some(x => x.role === 'next' && x.state === 'loading') ||
       (first && first !== '-' && !['ready', 'failed'].includes(yt.warmState(first)))) return 'busy'
   const g = knownGaps(id)
-  yt.pageWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
+  return yt.pageWarm(id, g && skipIntros() ? introEnd(g) : 0, t.duration)
 }
 
 function prepareNext() {
