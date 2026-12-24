@@ -14,6 +14,8 @@ const busy = () => playing.value || typing() || ['swipe', 'blindtest', 'recap'].
 
 function apply() {
   if (!pending || busy()) return
+  // Laisser finir l'animation de lancement (index.html) au lieu de la couper.
+  if (document.getElementById('lancement')) return addEventListener('boum:lancement-fini', apply, { once: true })
   // Sur téléphone, recharger une page cachée ferait perdre les commandes de l'écran verrouillé.
   if (document.hidden ? isHandheld() : used) return
   pending = false

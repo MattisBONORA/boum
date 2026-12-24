@@ -3200,3 +3200,27 @@ test('Une mise à jour ne recharge jamais Boum pendant l’écoute ni pendant qu
     assert.equal(await n(), 1) // une seule fois, au retour
   }
 })
+
+test('Animation de lancement : une fois par ouverture, passée au toucher, jamais sur un lien ni en animations réduites', async (t) => {
+  const open = async (hash = '', opts = {}) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, ...opts })
+    t.after(() => page.close())
+    // La page seule : l'app n'a pas besoin d'être chargée pour que l'animation joue et disparaisse.
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      return url.origin === origin && url.pathname === '/' ? route.continue() : route.abort()
+    })
+    await page.goto(origin + '/' + hash)
+    return page
+  }
+  const shown = (page) => page.evaluate(() => !!document.getElementById('lancement'))
+  const [seen, tapped, link, still] = await Promise.all([open(), open(), open('#/recap'), open('', { reducedMotion: 'reduce' })])
+  assert.equal(await shown(link), false)
+  assert.equal(await shown(still), false)
+  assert.equal(await shown(tapped), true)
+  await tapped.mouse.click(200, 400)
+  assert.equal(await shown(tapped), false)
+  await seen.locator('#lancement').waitFor({ state: 'detached', timeout: 3500 })
+  await seen.reload()
+  assert.equal(await shown(seen), false)
+})
