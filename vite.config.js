@@ -31,11 +31,11 @@ export default defineConfig({
         display: 'standalone',
         background_color: '#000000',
         theme_color: '#000000',
-        // « ?v=2 » : l'adresse change avec le dessin, sinon les applications déjà installées gardent l'ancienne icône.
+        // « ?v=3 » : l'adresse change avec le dessin, sinon les applications déjà installées gardent l'ancienne icône.
         icons: [
-          { src: 'icons/pwa-192x192.png?v=2', sizes: '192x192', type: 'image/png' },
-          { src: 'icons/pwa-512x512.png?v=2', sizes: '512x512', type: 'image/png' },
-          { src: 'icons/maskable-icon-512x512.png?v=2', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+          { src: 'icons/pwa-192x192.png?v=3', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/pwa-512x512.png?v=3', sizes: '512x512', type: 'image/png' },
+          { src: 'icons/maskable-icon-512x512.png?v=3', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
         ]
       },
       workbox: {
