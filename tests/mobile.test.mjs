@@ -993,7 +993,33 @@ test('Pause sur ordinateur : le suivant et le titre survolé continuent de se pr
   assert.deepEqual(await page.evaluate(() => ['video1', 'video4'].map(id => events.filter(x => x === id).length)), [1, 1])
 })
 
-test('Recherche YouTube vide, une seule autre formulation avant de renoncer', async (t) => {
+test('Recherche vide : la chaîne officielle de l’artiste donne le titre, jamais un autre morceau', async t => {
+  const page = await setup(t)
+  const calls = []
+  const songs = { Jefe1234567: ['Ninho - Jefe (Clip officiel)', 179], Putana12345: ['Ninho - Putana (Clip officiel)', 230], Destin12345: ['Ninho - Le Destin Appelle (Clip Officiel)', 300], LiveLive123: ['Ninho - Zipette (Live)', 180] }
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const url = new URL(route.request().url()), kind = url.pathname.split('/').pop(), q = url.searchParams
+    calls.push(kind === 'search' ? q.get('q') : kind + (q.get('pageToken') || ''))
+    if (kind === 'search') return route.fulfill({ json: { items: [] } })
+    if (kind === 'playlistItems') {
+      assert.equal(q.get('playlistId'), 'UUninho')
+      const page2 = q.get('pageToken'), ids = page2 ? ['Putana12345', 'LiveLive123'] : ['Jefe1234567', 'Destin12345']
+      return route.fulfill({ json: { nextPageToken: page2 ? undefined : 'P2', items: ids.map(id => ({ snippet: { title: songs[id][0], videoOwnerChannelTitle: 'Ninho', resourceId: { videoId: id } } })) } })
+    }
+    return route.fulfill({ json: { items: q.get('id').split(',').map(id => ({ id, snippet: { title: songs[id][0], channelTitle: 'Ninho', channelId: 'UCninho' }, status: { embeddable: true }, contentDetails: { duration: 'PT' + songs[id][1] + 'S' } })) } })
+  })
+  const found = await page.evaluate(async () => {
+    store.addToLibrary([{ id: 'dz:80', src: 'deezer', artist: 'Ninho', title: 'Jefe', duration: 185, yt: 'Jefe1234567' }])
+    const one = (id, title, duration) => yt.findVideo({ id: 'dz:' + id, src: 'deezer', artist: 'Ninho', title, duration })
+    return [await one(81, 'Putana', 184), await one(82, 'Destin', 200), await one(83, 'Zipette', 180)]
+  })
+  assert.deepEqual(found, ['Putana12345', null, null])
+  // Une seule recherche pour « Putana », et la chaîne n'est lue qu'une fois.
+  assert.deepEqual(calls.slice(0, 5), ['Ninho Putana', 'videos', 'playlistItems', 'playlistItemsP2', 'videos'])
+  assert.equal(calls.filter(x => /^playlistItems/.test(x)).length, 2)
+})
+
+test('Recherche YouTube vide, deux autres formulations avant de renoncer', async (t) => {
   const page = await setup(t)
   const queries = []
   await page.route('https://www.googleapis.com/youtube/v3/**', route => {
@@ -1001,7 +1027,7 @@ test('Recherche YouTube vide, une seule autre formulation avant de renoncer', as
     const search = url.pathname.endsWith('/search')
     const q = url.searchParams.get('q')
     if (search) queries.push(q)
-    return route.fulfill({ json: { items: search && (/^Boum /.test(q) || /Introuvable/.test(q)) ? [] : [{
+    return route.fulfill({ json: { items: search && (/^Boum /.test(q) && !/^Boum L’amour clip/.test(q) || /Introuvable/.test(q)) ? [] : [{
       id: search ? { videoId: 'Chanson1234' } : 'Chanson1234',
       snippet: { title: 'L’amour', channelTitle: 'Boum - Topic', liveBroadcastContent: 'none' },
       status: { embeddable: true }, contentDetails: { duration: 'PT3M20S' }
@@ -1012,7 +1038,7 @@ test('Recherche YouTube vide, une seule autre formulation avant de renoncer', as
     return [await yt.findVideo({ ...t, id: 'dz:91', title: 'L’amour' }), await yt.findVideo({ ...t, id: 'dz:92', title: 'Introuvable' })]
   })
   assert.deepEqual(found, ['Chanson1234', null])
-  assert.deepEqual(queries, ['Boum L’amour', 'L’amour - Boum audio', 'Boum Introuvable', 'Introuvable - Boum audio'])
+  assert.deepEqual(queries, ['Boum L’amour', 'Boum L’amour clip officiel', 'Boum Introuvable', 'Boum Introuvable clip officiel', 'Introuvable - Boum audio'])
 })
 
 test('Après une pub coupée, le morceau retenu par YouTube est gardé au lieu d’être rechargé', async (t) => {
@@ -2653,7 +2679,11 @@ test('Ordinateur : lecteurs ouverts vides à l’avance, puis réutilisés sans 
     { video8: 'next ready', video1: 'hover ready' })
   await page.evaluate(() => p.next())
   await page.waitForFunction(() => p.playing.value && active().id === 'video8' && yt.ytContent.value)
-  assert.deepEqual(await page.evaluate(() => [made.length, events.filter(x => x === 'video1').length]), [players, 1])
+  assert.equal(await page.evaluate(() => events.filter(x => x === 'video1').length), 1)
+  // Les deux lecteurs de secours s'ouvrent ensuite, vides, une fois que plus rien ne charge.
+  const total = await page.evaluate(() => navigator.deviceMemory < 8 ? 4 : 7)
+  await page.waitForFunction(n => made.length === n, total)
+  assert.deepEqual(await page.evaluate(() => made), Array(total).fill('vide'))
 })
 
 test('Téléphone : aucun lecteur ouvert avant un choix', async (t) => {
@@ -3082,6 +3112,47 @@ test('Ordinateur : un titre demandé prend la main sans pause ni retour, et atte
     return [direct, log.filter(x => x.endsWith('video3')), before, log.includes('pauseVideo video4')]
   })
   assert.deepEqual(calls, [false, ['pauseVideo video3', 'seekTo video3'], false, true])
+})
+
+test('Ordinateur : un titre préparé est prêt dès « lecture » avec la bonne barre, jamais avec celle d’une pub', async (t) => {
+  const page = await setup(t, true)
+  const r = await page.evaluate(async () => {
+    const T = i => ({ ...list[0], id: 'dz:5' + i, title: 'V' + i, yt: 'vite' + i }), wait = ms => new Promise(r => setTimeout(r, ms))
+    const until = async f => { const t = Date.now(); while (!f() && Date.now() - t < 5000) await wait(10) }
+    p.playList([T(0)])
+    await until(() => p.playing.value && yt.ytContent.value)
+    // Horloge figée : seules la barre de YouTube et l'annonce « lecture » peuvent décider.
+    const essai = async (i, barre) => {
+      p.hoverPrep(T(i))
+      const sl = () => __boumYt.slots.find(s => s.warm?.id === 'vite' + i)
+      await until(() => sl()?.warm.started)
+      const w = sl().warm, pl = sl().player
+      pl.getCurrentTime = () => 0
+      pl.getPlayerState = () => 1
+      Object.defineProperty(pl, 'playerInfo', { configurable: true, get: () => ({ duration: 200, currentTime: 0, progressState: { current: 0, duration: barre } }) })
+      w.burst()
+      await wait(400)
+      return w.state
+    }
+    return [await essai(1, 200), await essai(2, 15)]
+  })
+  assert.deepEqual(r, ['ready', 'loading'])
+})
+
+test('Ordinateur : un titre prêt n’est pas jeté tant qu’un lecteur de secours est libre', async (t) => {
+  const page = await setup(t, true)
+  if (await page.evaluate(() => navigator.deviceMemory < 8)) return // pas de lecteur de secours
+  const loads = await page.evaluate(async () => {
+    const T = i => ({ ...list[0], id: 'dz:6' + i, title: 'G' + i, yt: 'garde' + i }), until = async f => { const t = Date.now(); while (!f() && Date.now() - t < 5000) await new Promise(r => setTimeout(r, 20)) }
+    p.playList([T(0), T(9)])
+    await until(() => p.playing.value && yt.warmState('garde9') === 'ready')
+    for (const i of [1, 2, 3, 4, 5]) { p.hoverPrep(T(i)); await until(() => yt.warmState('garde' + i) === 'ready') }
+    const plein = yt.hasRoom()
+    p.hoverPrep(T(1))
+    await new Promise(r => setTimeout(r, 300))
+    return [events.filter(x => x === 'garde1').length, [1, 2, 3, 4, 5, 9].map(i => yt.warmState('garde' + i)), plein]
+  })
+  assert.deepEqual(loads, [1, Array(6).fill('ready'), false])
 })
 
 test('Ordinateur : une page ouverte prépare son premier titre, sans gêner le suivant ni la souris', async (t) => {
