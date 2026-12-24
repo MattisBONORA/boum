@@ -38,9 +38,75 @@
   <link rel="icon" href="icons/favicon.svg?v=4" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon-180x180.png?v=4">
   <title>Boum</title>
+  <style>
+    /* Animation de lancement : un vinyle tourne, rétrécit, devient le « b » du logo, puis « oum » arrive. 2,1 s.
+       Seulement des transform et opacity : la carte graphique s'en charge pendant que l'app se charge derrière. */
+    #lancement { position: fixed; inset: 0; z-index: 99999; display: grid; place-items: center; overflow: hidden; background: #000; touch-action: none; --u: min(.66vw, 3.6px); animation: l-fin .25s ease-in 1.85s both; }
+    #lancement div { position: absolute; }
+    #lancement svg { display: block; width: 100%; height: 100%; overflow: visible; }
+    #lancement .l-halo { width: 150vmax; height: 150vmax; left: calc(50% - 75vmax); top: calc(50% - 75vmax); background: radial-gradient(circle, rgba(255, 61, 85, .5), rgba(255, 61, 85, .12) 22%, transparent 45%); animation: l-halo .75s ease-out 1.38s both; }
+    #lancement .l-scene { position: relative; width: calc(129 * var(--u)); height: calc(43 * var(--u)); animation: l-sortie .25s ease-in 1.85s both; }
+    #lancement .l-choc { inset: 0; animation: l-choc .32s linear 1.38s both; }
+    #lancement .l-place, #lancement .l-entree, #lancement .l-tour, #lancement .l-coque { left: 0; top: 0; width: calc(33 * var(--u)); height: calc(43 * var(--u)); transform-origin: calc(16.5 * var(--u)) calc(26.5 * var(--u)); }
+    #lancement .l-place { animation: l-place .28s cubic-bezier(.5, 0, .1, 1) .97s both; }
+    #lancement .l-entree { animation: l-entree .22s cubic-bezier(.2, .8, .3, 1) both; }
+    #lancement .l-tour { animation: l-tour 1.15s both; }
+    #lancement .l-disque, #lancement .l-reflet { left: calc(-13.74 * var(--u)); top: calc(-3.74 * var(--u)); width: calc(60.48 * var(--u)); height: calc(60.48 * var(--u)); border-radius: 50%; animation: l-disque .45s cubic-bezier(.5, 0, .2, 1) .5s both; }
+    #lancement .l-reflet { background: conic-gradient(from 20deg, transparent, rgba(255, 255, 255, .2) 8%, transparent 17% 50%, rgba(255, 255, 255, .16) 58%, transparent 67%); animation-name: l-reflet; }
+    #lancement .l-lettre { left: calc(35.4 * var(--u)); top: 0; width: calc(94 * var(--u)); height: calc(43 * var(--u)); animation: l-lettre .22s cubic-bezier(.4, 0, .3, 1) both; }
+    #lancement .l-onde { left: calc(50% - 60 * var(--u)); top: calc(50% - 60 * var(--u)); width: calc(120 * var(--u)); height: calc(120 * var(--u)); border: calc(1.6 * var(--u)) solid #ff3d55; border-radius: 50%; animation: l-onde .6s cubic-bezier(.1, .6, .4, 1) 1.38s both; }
+    #lancement .l-onde + .l-onde { border-color: #fff; animation-delay: 1.45s; }
+    @keyframes l-fin { to { opacity: 0; visibility: hidden; } }
+    @keyframes l-sortie { to { transform: scale(1.18); } }
+    @keyframes l-halo { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes l-choc { 0%, 100% { transform: none; } 15% { transform: translate(-7px, 5px) rotate(-.7deg); } 35% { transform: translate(6px, -4px) rotate(.5deg); } 55% { transform: translate(-4px, -2px); } 78% { transform: translate(2px, 1px); } }
+    @keyframes l-place { from { transform: translate(calc(48 * var(--u)), calc(-5 * var(--u))); } to { transform: none; } }
+    @keyframes l-entree { from { opacity: 0; transform: scale(.5); } to { opacity: 1; transform: none; } }
+    @keyframes l-tour { 0% { transform: rotate(-1080deg); animation-timing-function: linear; } 45% { transform: rotate(-540deg); animation-timing-function: cubic-bezier(.3, .363, .4, 1); } 100% { transform: none; } }
+    @keyframes l-disque { to { transform: scale(.41667); } }
+    @keyframes l-reflet { to { opacity: 0; transform: scale(.41667); } }
+    @keyframes l-lettre { 0% { opacity: 0; transform: scale(2.6); } 65% { opacity: 1; transform: scale(.92); } 100% { opacity: 1; transform: none; } }
+    @keyframes l-onde { 0% { opacity: 0; transform: scale(.25); } 12% { opacity: .9; } 100% { opacity: 0; transform: scale(1.9); } }
+    @media (prefers-reduced-motion: reduce) { #lancement { display: none; } }
+  </style>
 </head>
 <body>
   <div id="app"></div>
+  <div id="lancement" aria-hidden="true">
+    <div class="l-halo"></div>
+    <div class="l-scene"><div class="l-onde"></div><div class="l-onde"></div><div class="l-choc">
+      <div class="l-place"><div class="l-entree">
+        <div class="l-tour">
+          <div class="l-coque"><svg viewBox="14.5 12 33 43"><defs><linearGradient id="l-c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#f6f7f9"/><stop offset="1" stop-color="#cfd4dc"/></linearGradient><linearGradient id="l-m"><stop offset="0" stop-color="#7f8794"/><stop offset=".35" stop-color="#f7f8fa"/><stop offset="1" stop-color="#767e8b"/></linearGradient><clipPath id="l-b"><path d="M14.5 16.75A4.75 4.75 0 0 1 24 16.75V19.41A3 3 0 0 0 27.615 22.35A16.5 16.5 0 1 1 14.5 38.5Z"/></clipPath></defs>
+            <path fill="url(#l-c)" d="M14.5 16.75A4.75 4.75 0 0 1 24 16.75V19.41A3 3 0 0 0 27.615 22.35A16.5 16.5 0 1 1 14.5 38.5Z"/><path clip-path="url(#l-b)" fill="url(#l-m)" d="M14.5 12h9.5v2.6h-9.5z"/><path d="M37.831 25.653A14.55 14.55 0 0 1 43.847 31.669" fill="none" stroke="#111319" stroke-width="2.1" stroke-linecap="round"/></svg></div>
+          <div class="l-disque"><svg viewBox="-12.6 -12.6 25.2 25.2"><defs><linearGradient id="l-d" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3c46"/><stop offset="1" stop-color="#0e0f14"/></linearGradient></defs>
+            <circle r="12.6" fill="url(#l-d)"/><g fill="none" stroke="#fff"><g stroke-width=".25" opacity=".13"><circle r="12.4"/><circle r="11.5"/><circle r="9.5"/><circle r="7.4"/><circle r="6.4"/></g><g stroke-width=".7" opacity=".2"><circle r="10.46"/><circle r="8.44"/></g><g stroke-width="1.7" stroke-linecap="round"><path d="M-10.1-2.2A10.3 10.3 0 0 1-2.7-9.9" opacity=".5"/><path d="M10.1 2.2A10.3 10.3 0 0 1 2.7 9.9" opacity=".28"/></g></g>
+            <circle r="4.91" fill="#ff3d55"/><circle r="1.15" fill="#fff"/></svg></div>
+        </div>
+        <div class="l-reflet"></div>
+      </div></div>
+      <div class="l-lettre" style="transform-origin: calc(13.5 * var(--u)) calc(31.4 * var(--u)); animation-delay: 1.08s"><svg viewBox="0 12 94 43"><path fill="#fff" d="M13.4 55.62Q10 55.6 7.3 54.23Q4.6 52.8 3.1 50.09Q1.6 47.3 1.6 43.32Q1.6 39.2 3.1 36.56Q4.6 33.8 7.3 32.51Q10 31.1 13.4 31.16Q16.9 31.1 19.5 32.53Q22.2 33.9 23.7 36.62Q25.3 39.3 25.3 43.41Q25.3 47.5 23.7 50.25Q22.2 52.9 19.5 54.29Q16.8 55.6 13.4 55.62ZM13.6 50.89Q15.3 50.8 16.5 50.09Q17.7 49.2 18.3 47.68Q18.9 46 18.9 43.77Q18.9 41.3 18.2 39.63Q17.6 37.9 16.4 37.00Q15.1 36 13.2 36.07Q11.6 36 10.4 36.87Q9.2 37.6 8.6 39.25Q8 40.8 8 43.24Q8 46.9 9.5 48.94Q11 50.8 13.6 50.89Z"/></svg></div>
+      <div class="l-lettre" style="transform-origin: calc(39.5 * var(--u)) calc(31.4 * var(--u)); animation-delay: 1.16s"><svg viewBox="0 12 94 43"><path fill="#fff" d="M36.8 55.62Q32.7 55.6 30.6 52.85Q28.6 50 28.6 44.43L28.6 31.78L35 31.78L35 43.68Q35 47 36 48.70Q37 50.3 39.1 50.36Q40.4 50.3 41.3 49.76Q42.2 49.1 42.9 48.03Q43.5 46.9 43.9 45.42Q44.2 43.9 44.3 42.17L44.3 31.78L50.6 31.78L50.6 45.49L50.6 55.00L45.5 55.00L45.5 47.75L44.6 47.75Q44 50.4 43 52.24Q42 53.9 40.4 54.80Q38.9 55.6 36.8 55.62Z"/></svg></div>
+      <div class="l-lettre" style="transform-origin: calc(73.2 * var(--u)) calc(31.4 * var(--u)); animation-delay: 1.24s"><svg viewBox="0 12 94 43"><path fill="#fff" d="M55.6 55.00L55.6 40.14L55.6 31.78L60.7 31.78L60.6 38.72L61.5 38.72Q62.1 36.2 63.1 34.52Q64.1 32.8 65.6 32.00Q67 31.1 69 31.16Q71 31.1 72.4 32.07Q73.7 32.9 74.5 34.65Q75.3 36.3 75.5 38.68L76.2 38.68Q76.9 36.1 78 34.43Q79.1 32.7 80.7 31.96Q82.3 31.1 84.1 31.16Q86.1 31.1 87.5 31.91Q88.9 32.6 89.9 34.17Q90.9 35.6 91.4 37.88Q91.9 40 91.9 43.01L91.9 55.00L85.5 55.00L85.5 43.81Q85.5 41.3 85.1 39.79Q84.7 38.1 83.8 37.40Q83 36.6 81.7 36.60Q80.2 36.6 79.2 37.57Q78.1 38.5 77.5 40.29Q76.9 42 76.8 44.25L76.8 55.00L70.6 55.00L70.6 43.99Q70.6 41.5 70.1 39.90Q69.7 38.2 68.9 37.44Q68 36.6 66.7 36.60Q65.2 36.6 64.2 37.60Q63.1 38.5 62.5 40.36Q62 42.1 61.9 44.30L61.9 55.00Z"/></svg></div>
+    </div></div>
+  </div>
+  <script>
+    // Une seule fois par ouverture : ni au rechargement, ni quand un lien ouvre une page précise. Toucher l'écran la passe.
+    (function () {
+      var l = document.getElementById('lancement'), vu = true
+      try { vu = !!sessionStorage.getItem('boum-lancement'); sessionStorage.setItem('boum-lancement', '1') } catch (e) {}
+      function fin() {
+        if (!l) return
+        l.remove(); l = null
+        removeEventListener('pointerdown', fin, true); removeEventListener('keydown', fin, true)
+        dispatchEvent(new Event('boum:lancement-fini'))
+      }
+      if (vu || location.hash.length > 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return fin()
+      l.addEventListener('animationend', function (e) { if (e.target === l) fin() })
+      addEventListener('pointerdown', fin, true); addEventListener('keydown', fin, true)
+      setTimeout(fin, 4000)
+    })()
+  </script>
   <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>
