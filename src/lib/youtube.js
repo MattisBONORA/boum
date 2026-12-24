@@ -1047,7 +1047,19 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
     const verifying = !x.sig.length && x.st === 1 && x.vid === id && x.d && (x.moved || changed)
     schedule(sl.extAd ? 600 : verifying || now - w.began < 300 ? 75 : now - w.began < 900 ? 115 : 360)
   }
-  w.burst = () => { w.began = Date.now(); schedule(0) }
+  // Ordinateur : même règle que le lecteur principal (quickConfirm). YouTube n'annonce « lecture » que pour le
+  // morceau : avec la bonne vidéo et la bonne durée, il est prêt tout de suite, sans deux mesures de plus.
+  const quick = () => {
+    if (mobile || sl.extAd || !w.started || !alive() || (import.meta.env.DEV && window.__boumAdHold)) return false
+    try {
+      const x = sample(p, id, dur, w.prev)
+      if (x.st !== 1 || x.vid !== id || !x.d || !x.sameBar) return false
+      logDiag(x, w.role === 'hover' ? 'H' : 'R')
+      finishWarm(sl, w)
+      return true
+    } catch { return false }
+  }
+  w.burst = () => { if (quick()) return; w.began = Date.now(); schedule(0) }
   w.begin = () => {
     if (!alive() || w.started) return
     w.started = true

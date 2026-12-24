@@ -3114,6 +3114,31 @@ test('Ordinateur : un titre demandé prend la main sans pause ni retour, et atte
   assert.deepEqual(calls, [false, ['pauseVideo video3', 'seekTo video3'], false, true])
 })
 
+test('Ordinateur : un titre préparé est prêt dès « lecture » avec la bonne barre, jamais avec celle d’une pub', async (t) => {
+  const page = await setup(t, true)
+  const r = await page.evaluate(async () => {
+    const T = i => ({ ...list[0], id: 'dz:5' + i, title: 'V' + i, yt: 'vite' + i }), wait = ms => new Promise(r => setTimeout(r, ms))
+    const until = async f => { const t = Date.now(); while (!f() && Date.now() - t < 5000) await wait(10) }
+    p.playList([T(0)])
+    await until(() => p.playing.value && yt.ytContent.value)
+    // Horloge figée : seules la barre de YouTube et l'annonce « lecture » peuvent décider.
+    const essai = async (i, barre) => {
+      p.hoverPrep(T(i))
+      const sl = () => __boumYt.slots.find(s => s.warm?.id === 'vite' + i)
+      await until(() => sl()?.warm.started)
+      const w = sl().warm, pl = sl().player
+      pl.getCurrentTime = () => 0
+      pl.getPlayerState = () => 1
+      Object.defineProperty(pl, 'playerInfo', { configurable: true, get: () => ({ duration: 200, currentTime: 0, progressState: { current: 0, duration: barre } }) })
+      w.burst()
+      await wait(400)
+      return w.state
+    }
+    return [await essai(1, 200), await essai(2, 15)]
+  })
+  assert.deepEqual(r, ['ready', 'loading'])
+})
+
 test('Ordinateur : un titre prêt n’est pas jeté tant qu’un lecteur de secours est libre', async (t) => {
   const page = await setup(t, true)
   if (await page.evaluate(() => navigator.deviceMemory < 8)) return // pas de lecteur de secours
