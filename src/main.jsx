@@ -14,6 +14,7 @@ import { App } from './app.jsx'
 import { initStore } from './lib/store.js'
 import { initPlayer } from './lib/player.js'
 import { initSync } from './lib/sync.js'
+import { updateReady } from './lib/update.js'
 import { registerSW } from 'virtual:pwa-register'
 
 render(<App />, document.getElementById('app'))
@@ -25,6 +26,7 @@ initStore().then(() => {
 // Mise à jour automatique : on vérifie au lancement, à chaque retour sur l'app et toutes les 30 min.
 if (import.meta.env.PROD) registerSW({
   immediate: true,
+  onNeedReload: () => updateReady(),
   onRegisteredSW(_url, reg) {
     if (!reg) return
     const check = () => { if (navigator.onLine) reg.update().catch(() => {}) }
