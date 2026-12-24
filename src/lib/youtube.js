@@ -66,6 +66,7 @@ function clearProbe() {
 function disconnectScript(sl) {
   if (sl === A() || sl === probeSlot) clearProbe()
   sl.extOrigin = sl.version = null
+  sl.mixed = false
   sl.extAd = false
   sl.extEndAt = 0
 }
@@ -103,14 +104,18 @@ function askForAudio(sl) {
 
 // Le script 1.14 applique le profil et le gain ; un script plus ancien ne connaît que +5 dB.
 // Sur téléphone, le mixage de la vidéo est un choix : il peut gêner l'écoute écran verrouillé.
+// Ordinateur : le mix se branche pendant la préparation, son coupé. Branché après le départ, il coupait le son 0,15 à
+// 0,25 s vers 0,4 s : la première note s'entendait deux fois (enregistré le 24/12/2026).
+// Le passe-pubs oublie le mix à chaque pub : le renvoyer à sa fin.
+const mixWanted = () => !energySaver.peek() && !backgroundAudio.peek() && profile.peek() !== 'original'
+const mixAhead = (sl) => !mobile && !!sl.extOrigin && !sl.mixed && mixWanted()
 function sendGain(sl) {
   const active = sl === A()
   if (active) { ytGain.value = 0; ytEq.value = false }
   if (!sl.extOrigin) return
   const db = boost.peek() ? boostDb.peek() : 0
-  const on = active && expected && ytContent.peek() && !ytAd.peek() && !sl.extAd &&
-    !energySaver.peek() && !backgroundAudio.peek() && profile.peek() !== 'original' &&
-    (!mobile || ytMix.peek() || db === 5)
+  const on = mixWanted() &&
+    (!mobile || (active && expected && ytContent.peek() && !ytAd.peek() && !sl.extAd && (ytMix.peek() || db === 5)))
   const p = profiles[profile.peek()]
   sl.gainRequest = (sl.gainRequest || 0) + 1
   sl.frame.querySelector('iframe')?.contentWindow?.postMessage({
@@ -157,6 +162,7 @@ addEventListener('message', (e) => {
   }
   if (sl.extOrigin !== e.origin) return
   if (d.type === 'gain') {
+    if (d.db > 0 || d.eq === true) { sl.mixed = true; sl.warm?.mixed?.() }
     if (sl === A() && d.request === sl.gainRequest && expected && ytContent.value && !ytAd.value) {
       ytGain.value = d.db === 5 || d.db === 3 ? d.db : 0
       ytEq.value = d.eq === true
@@ -193,7 +199,7 @@ addEventListener('message', (e) => {
   if (d.type === 'end') {
     sl.extAd = false
     sl.extEndAt = Date.now()
-    if (!mobile) adCut.value = { id: sl === A() ? expected : sl.warm?.id }
+    if (!mobile) { sendGain(sl); adCut.value = { id: sl === A() ? expected : sl.warm?.id } }
     if (sl.warm) { sl.warm.prev = null; sl.warm.ok = 0; sl.warm.lastMove = Date.now(); sl.warm.burst?.() }
     else if (sl === A() && expected && !userPaused) {
       prevA = null
@@ -500,8 +506,15 @@ function ensurePlayer(sl, videoId) {
 
 // Ordinateur : ouvrir les lecteurs à l'avance, vides (ni vidéo, ni pub, ni son). Un titre y démarre
 // en 0,6 s environ, contre 1,5 s dans un lecteur neuf (mesuré le 23/12/2026).
+let openLater = false
 export async function openPlayers() {
-  if (mobile || document.hidden || !navigator.onLine || !fullPlayback() || navigator.connection?.saveData) return
+  if (mobile || !navigator.onLine || !fullPlayback() || navigator.connection?.saveData) return
+  // Boum rechargé derrière une autre fenêtre (mise à jour) : les ouvrir au retour. Sans cela, chaque titre ouvrait
+  // son lecteur au moment du clic, 0,5 s de plus à chaque fois (journal réel du 24/12/2026, 15 h 37).
+  if (document.hidden) {
+    if (!openLater) { openLater = true; document.addEventListener('visibilitychange', () => { openLater = false; openPlayers() }, { once: true }) }
+    return
+  }
   for (const sl of [A(), ...relays()]) {
     if (!sl.readyP && !sl.spare) try { await ensurePlayer(sl) } catch { return } // le clic réessaiera
   }
@@ -904,12 +917,19 @@ function finishWarm(sl, w, direct = false) {
   clearTimeout(w.timer)
   // Ordinateur, titre déjà demandé : il prend la main dans l'instant, donc la vidéo continue. La mettre en pause et
   // la ramener au début coûtait 0,13 s, parfois 0,64 s (mesuré le 24/12/2026 : 0,03 s sans pause).
-  const park = () => { sl.player.pauseVideo(); if (!direct) sl.player.seekTo(w.start, true) }
+  const park = () => { w.live = false; sl.player.pauseVideo(); if (!direct) sl.player.seekTo(w.start, true) }
   try {
     if (!mobile && !direct && wanted === w.id) {
-      if (sl.player.getCurrentTime() - w.start > 0.4) sl.player.seekTo(w.start, true)
+      w.live = true
       // Demande annulée entre-temps : il attend en pause, comme les autres.
       w.timer = setTimeout(() => { if (sl.warm === w && w.state === 'ready' && sl !== A()) try { park() } catch {} }, 400)
+    } else if (!direct && mixAhead(sl)) {
+      // Laisser le mix se brancher en silence avant la pause : il ne peut le faire que pendant la lecture.
+      // Pas de réponse : ne plus jamais l'attendre dans ce lecteur.
+      const done = () => { clearTimeout(w.timer); w.mixed = null; sl.mixed = true; if (sl.warm === w && sl !== A()) try { park() } catch {} }
+      w.mixed = done
+      w.live = true
+      w.timer = setTimeout(done, 700)
     } else park()
   } catch { if (!direct) { failWarm(sl, w); return } }
   w.state = 'ready'
@@ -1055,7 +1075,13 @@ export async function ytWarm(id, start = 0, dur = 0, role = 'next', requested = 
       const x = sample(p, id, dur, w.prev)
       if (x.st !== 1 || x.vid !== id || !x.d || !x.sameBar) return false
       logDiag(x, w.role === 'hover' ? 'H' : 'R')
-      finishWarm(sl, w)
+      // Titre attendu, lecteur jamais mixé : un court instant muet pour brancher le mix, puis il part de zéro.
+      if (wanted === id && mixAhead(sl)) {
+        // Sans toucher à w.timer : la surveillance habituelle continue, quoi qu'il arrive.
+        const go = () => { if (w.mixed !== go) return; w.mixed = null; sl.mixed = true; if (alive()) finishWarm(sl, w) }
+        w.mixed = go
+        setTimeout(go, 250)
+      } else finishWarm(sl, w)
       return true
     } catch { return false }
   }
@@ -1109,7 +1135,8 @@ function crossfade(oldP, newP, ms = FADE_MS) {
     i++
     const k = i / steps
     try { oldP?.setVolume(Math.round(vol * (1 - k))) } catch {}
-    try { newP.setVolume(Math.round(vol * k)) } catch {}
+    // Le nouveau est à plein volume en 50 ms : sa première note reste nette.
+    try { newP.setVolume(Math.round(vol * Math.min(1, mobile ? k : k * 3))) } catch {}
     if (i >= steps) finishFade()
   }, ms / steps)
   fading = { timer, oldP, newP }
@@ -1180,7 +1207,9 @@ export async function ytLoad(videoId, start = 0, trackDuration = 0, opts = {}) {
     sendSession(A())
     startMonitor()
     const p = A().player
-    try { if (Math.abs(start - startAt) > 0.5) p.seekTo(start, true) } catch {}
+    // Titre resté en lecture muette (finishWarm) : le ramener au début avant de rendre le son, sinon l'attaque est mangée.
+    // À peine parti (0,12 s), il continue : ce retour coûte 0,1 à 0,25 s (mesuré le 24/12/2026).
+    try { if (Math.abs(start - startAt) > 0.5 || (w.live && p.getCurrentTime() - start > 0.12)) p.seekTo(start, true) } catch {}
     if (fade && oldP) crossfade(oldP, p)
     else {
       try { oldP?.mute(); old.previous ? oldP?.pauseVideo() : oldP?.stopVideo() } catch {}
@@ -1560,15 +1589,32 @@ export async function searchVideos(t, fast = false) {
 // Le titre cherché sur la chaîne officielle de l'artiste, repérée grâce à ses vidéos déjà connues de Boum.
 // 1 unité de quota par page de 50 vidéos, au lieu de 100 par recherche. Les pages lues sont gardées jusqu'à la fermeture.
 const uploads = new Map()
+const artistChannels = new Map()
+const leadOf = (x) => norm(String(x.artist || '').split(',')[0])
+function channelsOf(t) {
+  const artist = leadOf(t)
+  if (artistChannels.has(artist)) return artistChannels.get(artist) // demande en cours ou finie, partagée
+  const ids = [...new Set(Object.values(tracks.value).filter((x) => x.src === 'deezer' && x.id !== t.id && leadOf(x) === artist).map(knownVideo).filter(Boolean))].slice(0, 25)
+  if (!artist || !ids.length) return []
+  const found = api('videos', { part: 'snippet', id: ids.join(','), fields: 'items(snippet(channelId,channelTitle))' }, 4000)
+    .then((r) => [...new Set((r.items || []).filter((v) => isOfficial(v.snippet?.channelTitle || '', artist)).map((v) => v.snippet.channelId))].slice(0, 2))
+  artistChannels.set(artist, found)
+  // Rien trouvé ou réseau coupé : on redemandera, avec les vidéos connues entre-temps.
+  found.then((l) => { if (!l.length) artistChannels.delete(artist) }, () => artistChannels.delete(artist))
+  return found
+}
+function nextUploads(id, c) {
+  return c.busy ||= api('playlistItems', { part: 'snippet', maxResults: '50', playlistId: 'UU' + id.slice(2), ...(c.page && { pageToken: c.page }), fields: 'nextPageToken,items(snippet(title,videoOwnerChannelTitle,resourceId/videoId))' }, 4000)
+    .then((r) => {
+      c.pages++
+      c.page = r.nextPageToken || null
+      c.items.push(...(r.items || []).map((v) => ({ id: v.snippet?.resourceId?.videoId, title: v.snippet?.title || '', channel: v.snippet?.videoOwnerChannelTitle || '' })).filter((v) => v.id))
+    }).catch((e) => { c.page = null; throw e }).finally(() => { c.busy = null })
+}
 async function channelVideos(t) {
-  const lead = (x) => norm(String(x.artist || '').split(',')[0])
-  const artist = lead(t), want = norm(t.title)
+  const artist = leadOf(t), want = norm(t.title)
   if (!artist || !want) return []
-  const ids = [...new Set(Object.values(tracks.value).filter((x) => x.src === 'deezer' && x.id !== t.id && lead(x) === artist).map(knownVideo).filter(Boolean))].slice(0, 25)
-  if (!ids.length) return []
-  const seen = await api('videos', { part: 'snippet', id: ids.join(','), fields: 'items(snippet(channelId,channelTitle))' }, 4000)
-  const channels = [...new Set((seen.items || []).filter((v) => isOfficial(v.snippet?.channelTitle || '', artist)).map((v) => v.snippet.channelId))].slice(0, 2)
-  for (const id of channels) {
+  for (const id of await channelsOf(t)) {
     const c = uploads.get(id) || { items: [], page: '', pages: 0 }
     uploads.set(id, c)
     for (;;) {
@@ -1581,13 +1627,33 @@ async function channelVideos(t) {
         if (good.length) return good.sort((a, b) => b.s - a.s)
       }
       if (c.page == null || c.pages >= 6) break
-      const r = await api('playlistItems', { part: 'snippet', maxResults: '50', playlistId: 'UU' + id.slice(2), ...(c.page && { pageToken: c.page }), fields: 'nextPageToken,items(snippet(title,videoOwnerChannelTitle,resourceId/videoId))' }, 4000)
-      c.pages++
-      c.page = r.nextPageToken || null
-      c.items.push(...(r.items || []).map((v) => ({ id: v.snippet?.resourceId?.videoId, title: v.snippet?.title || '', channel: v.snippet?.videoOwnerChannelTitle || '' })).filter((v) => v.id))
+      try { await nextUploads(id, c) } catch { break } // une chaîne sans liste : essayer l'autre
     }
   }
   return []
+}
+
+// Ordinateur : trouver un titre jamais lancé dès le survol, sans dépenser de recherche. Au clic, la recherche coûtait
+// 0,5 à 0,8 s de plus (journal réel du 24/12/2026). Seulement la version officielle de la même durée que le titre :
+// un clip avec une longue intro laisse la place à la recherche normale.
+const quickFinds = new Map()
+export function quickFind(t) {
+  if (mobile || t?.src !== 'deezer' || !t.duration || !ytKey() || searchesOut() || !navigator.onLine) return Promise.resolve(null)
+  const known = knownVideo(t)
+  if (known) return Promise.resolve(known)
+  if (!quickFinds.has(t.id)) {
+    // Trouvée par la famille, ou sur la chaîne de l'artiste. Les deux en même temps.
+    const family = Promise.race([sharedFind(t), new Promise((resolve) => setTimeout(() => resolve(null), 1500))])
+    quickFinds.set(t.id, Promise.all([channelVideos(t).catch(() => []), family]).then(([l]) => {
+      const bad = new Set(String((tracks.value[t.id] || t).ytBad || '').split(','))
+      const best = l.find((v) => v.durOk && !bad.has(v.id)), now = knownVideo(t)
+      if (now || !best) return now
+      remember(t, { yt: best.id, ytv: MATCH_V })
+      shareVideo(t.id, { yt: best.id, ytAlt: '' })
+      return best.id
+    }).catch(() => null))
+  }
+  return quickFinds.get(t.id)
 }
 async function searchWith(t, q, fast) {
   const params = { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' }
@@ -1598,7 +1664,7 @@ async function searchWith(t, q, fast) {
   // Une seule version studio au nom exact sur la chaîne Topic de
   // l’artiste, déjà filtrée par pays et intégrable. En cas d’ambiguïté
   // garder la comparaison des durées et des licences.
-  if (fast && mobile && !t.version && t.artist && t.title) {
+  if (fast && !t.version && t.artist && t.title) {
     const candidates = items.map((it, i) => rate({ id: it.id.videoId, title: unesc(it.snippet.title), channel: unesc(it.snippet.channelTitle) }, t, i))
     const exact = candidates.filter((c, i) => usable(c) && items[i].snippet.liveBroadcastContent === 'none' &&
       norm(c.channel) === norm(t.artist + ' - Topic') && norm(c.title) === norm(t.title))
@@ -1693,11 +1759,14 @@ async function lookupVideo(t) {
   // encore arrivé, si une recherche a échoué hier ou si le quota est épuisé.
   // Sur téléphone, ne pas bloquer toute la lecture sur une reconnexion
   // Firestore. Une réponse familiale tardive reste prioritaire.
-  const shared = sharedFind(t)
+  // Ordinateur : le survol a déjà pu la demander (quickFind), avec la chaîne de l'artiste.
+  const begun = !mobile && quickFinds.get(t.id)
+  const shared = begun || sharedFind(t)
   let timer
-  const canSearch = mobile && ytKey() && !searchesOut() && !recentMiss(t)
+  const canSearch = ytKey() && !searchesOut() && !recentMiss(t)
+  // Le catalogue familial est suivi en direct (famVideos) : cette relecture n'apporte presque jamais rien.
   const sh = await (canSearch ? Promise.race([shared, new Promise(resolve => {
-    timer = setTimeout(() => resolve(null), 1500)
+    timer = setTimeout(() => resolve(null), mobile ? 1500 : begun ? 400 : 200)
   })]).finally(() => clearTimeout(timer)) : shared)
   if (sh || knownVideo(t)) return sh || knownVideo(t)
   if (!ytKey() || searchesOut() || recentMiss(t)) return null

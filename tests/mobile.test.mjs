@@ -3365,3 +3365,99 @@ test('Animation de lancement : une fois par ouverture, passée au toucher, jamai
   await seen.reload()
   assert.equal(await shown(seen), false)
 })
+
+test('Le mix se branche pendant la préparation et le titre part de sa toute première note', async (t) => {
+  for (const known of [true, false]) { // passe-pubs qui répond, ou script trop ancien pour répondre
+    const page = await setup(t, true)
+    await page.evaluate(async () => {
+      p.setVolume(0.8)
+      const { Player } = YT
+      window.calls = []
+      YT.Player = class extends Player {
+        note(x) { calls.push([this.id, x]) }
+        seekTo(n) { this.note('seek ' + n); super.seekTo(n) }
+        unMute() { this.note('son'); super.unMute() }
+        pauseVideo() { this.note('pause'); super.pauseVideo() }
+      }
+      await yt.openPlayers()
+    })
+    // Le passe-pubs de chaque lecteur : se présente, puis répond à chaque demande de mix.
+    for (const f of page.frames().slice(1)) await f.evaluate((known) => {
+      window.mix = []
+      addEventListener('message', (e) => {
+        if (e.data?.type !== 'gain') return
+        mix.push(!!e.data.eq)
+        if (known) parent.postMessage({ source: 'boum-pubs', type: 'gain', db: e.data.db, eq: !!e.data.eq, request: e.data.request }, '*')
+      })
+      parent.postMessage({ source: 'boum-pubs', v: 2, type: 'hello', ver: '1.16' }, '*')
+    }, known)
+    await page.evaluate(() => p.playNow(list[0]))
+    await page.waitForFunction(() => p.playing.value && yt.ytContent.value)
+    // Titre préparé au survol : son lecteur a reçu le mix alors qu'il est encore muet, puis il attend à zéro.
+    await page.evaluate(() => p.hoverPrep(list[1]))
+    await page.waitForFunction(() => yt.warmState('video1') === 'ready' && calls.some(x => x[0] === 'video1' && x[1] === 'pause'))
+    const mixes = await Promise.all(page.frames().slice(1).map(f => f.evaluate(() => mix.at(-1))))
+    assert.ok(mixes.length >= 4 && mixes.every(Boolean), 'mix reçu par chaque lecteur')
+    assert.deepEqual(await page.evaluate(() => calls.filter(x => x[0] === 'video1').map(x => x[1])), ['pause', 'seek 0'])
+    // Titre demandé tout de suite : retour à zéro avant le son, jamais après.
+    await page.evaluate(() => { calls.length = 0; p.playNow(list[3]) })
+    await page.waitForFunction(() => p.current.value?.id === 'dz:3' && yt.ytContent.value && calls.some(x => x[0] === 'video3' && x[1] === 'son'))
+    await page.waitForTimeout(500)
+    const mine = await page.evaluate(() => calls.filter(x => x[0] === 'video3').map(x => x[1]))
+    assert.equal(mine[0], 'seek 0')
+    assert.equal(mine.filter(x => /^seek/.test(x)).length, 1)
+    assert.ok(!mine.includes('pause'))
+  }
+})
+
+test('Titre jamais lancé : trouvé dès le survol sur la chaîne de l’artiste, sans recherche YouTube', async (t) => {
+  const page = await setup(t, true)
+  const calls = []
+  const songs = { Jefe1234567: ['Ninho - Jefe (Clip officiel)', 179], Putana12345: ['Ninho - Putana (Clip officiel)', 186], Zipette1234: ['Ninho - Zipette (Clip officiel)', 290], Mamacita123: ['Ninho - Mamacita (Clip officiel)', 180] }
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const url = new URL(route.request().url()), kind = url.pathname.split('/').pop(), q = url.searchParams
+    calls.push(kind)
+    if (kind === 'search') return route.fulfill({ json: { items: [] } })
+    if (kind === 'playlistItems') return route.fulfill({ json: { items: Object.keys(songs).map(id => ({ snippet: { title: songs[id][0], videoOwnerChannelTitle: 'Ninho', resourceId: { videoId: id } } })) } })
+    return route.fulfill({ json: { items: q.get('id').split(',').map(id => ({ id, snippet: { title: songs[id][0], channelTitle: 'Ninho', channelId: 'UCninho' }, status: { embeddable: true }, contentDetails: { duration: 'PT' + songs[id][1] + 'S' } })) } })
+  })
+  const found = await page.evaluate(async () => {
+    store.addToLibrary([{ id: 'dz:80', src: 'deezer', artist: 'Ninho', title: 'Jefe', duration: 185, yt: 'Jefe1234567' }])
+    const one = (id, title, duration) => ({ id: 'dz:' + id, src: 'deezer', artist: 'Ninho', title, duration })
+    const a = one(81, 'Putana', 184), b = one(82, 'Zipette', 180)
+    const both = await Promise.all([yt.quickFind(a), yt.quickFind(b), yt.quickFind(a)])
+    return [...both, yt.knownVideo(a), yt.knownVideo(b)]
+  })
+  // « Zipette » : le clip dure 110 s de plus que le titre, la recherche normale choisira.
+  assert.deepEqual(found, ['Putana12345', null, 'Putana12345', 'Putana12345', null])
+  assert.ok(!calls.includes('search'))
+  assert.equal(calls.filter(x => x === 'playlistItems').length, 1) // une seule lecture de la chaîne pour les deux
+  // En vrai : la souris s'arrête 0,4 s sur un titre jamais lancé, il se prépare déjà.
+  await page.evaluate(async () => {
+    const one = (id, title, yt) => ({ id: 'dz:' + id, src: 'deezer', artist: 'Ninho', album: 'Album', title, duration: 180, trackNo: id, yt })
+    store.addToLibrary([one(90, 'Autre', 'Jefe1234567'), one(91, 'Mamacita')])
+    const { mountAlbum } = await import('/tests/hover-fixture.jsx')
+    mountAlbum()
+    const { route } = await import('/src/lib/router.js')
+    route.value = { name: 'album', params: ['lib:Ninho|Album'] }
+    await yt.openPlayers()
+  })
+  await page.locator('.trow').nth(1).hover()
+  // Avant la seconde qui déclenche une vraie recherche.
+  await page.waitForFunction(() => yt.warmState('Mamacita123'), null, { timeout: 900 })
+  assert.ok(!calls.includes('search'))
+})
+
+test('Boum rechargé derrière une autre fenêtre : les lecteurs s’ouvrent au retour', async (t) => {
+  const page = await setup(t, true)
+  const see = (hidden) => page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  const n = () => page.evaluate(() => document.querySelectorAll('iframe').length)
+  await see(true)
+  await page.evaluate(() => yt.openPlayers())
+  assert.equal(await n(), 0)
+  await see(false)
+  await page.waitForFunction(() => document.querySelectorAll('iframe').length >= 4)
+})
