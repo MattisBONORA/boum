@@ -62,12 +62,16 @@ const VIEWS = {
   artist: Artist, explore: Explore, genre: Genre, cat: Category, radio: RadioPage, settings: Settings, blindtest: BlindTest, recap: Recap, stats: Stats, swipe: Swipe, famille: FamilyRecap
 }
 
+// Version sombre du logo (scripts/gen-logo.mjs), sans les détails trop fins. Le disque prend la couleur de l'app.
 function Logo({ size = 30 }) {
   return (
     <svg class="brand-logo" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)" /><stop offset="1" stop-color="var(--accent-2)" /></linearGradient></defs>
-      <rect width="64" height="64" rx="15" fill="url(#lg)" />
-      <g fill="#fff"><rect x="13" y="26" width="6" height="12" rx="3" /><rect x="23" y="17" width="6" height="30" rx="3" /><rect x="33" y="11" width="6" height="42" rx="3" /><rect x="43" y="21" width="6" height="22" rx="3" /></g>
+      <rect x="1" y="1" width="62" height="62" rx="14" fill="#1b1c22" stroke="#fff" stroke-opacity=".16" stroke-width="2" />
+      <g transform="translate(32 32) scale(1.1) translate(-31 -32)">
+        <path d="M14.500 13.750A4.750 4.750 0 0 1 24 13.750V19.410A3 3 0 0 0 27.615 22.350A16.500 16.500 0 1 1 14.500 38.500Z" fill="#fff" />
+        <circle cx="31" cy="38.500" r="12" fill="#16171d" />
+        <circle cx="31" cy="38.500" r="6" fill="var(--accent)" /><circle cx="31" cy="38.500" r="1.600" fill="#fff" />
+      </g>
     </svg>
   )
 }
