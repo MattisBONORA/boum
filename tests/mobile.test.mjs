@@ -3173,3 +3173,30 @@ test('Survol pendant un chargement : préparé dès que possible, sauf si la sou
     else { await page.waitForTimeout(800); assert.equal(await page.evaluate(() => yt.warmState('video4')), null) }
   }
 })
+
+test('Une mise à jour ne recharge jamais Boum pendant l’écoute ni pendant qu’on s’en sert', async (t) => {
+  for (const desktop of [true, false]) {
+    const page = await setup(t, desktop)
+    const n = () => page.evaluate(() => reloads)
+    const see = (hidden) => page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    await page.evaluate(async () => {
+      window.reloads = 0
+      window.up = await import('/src/lib/update.js')
+      p.playing.value = true
+      up.updateReady(() => reloads++)
+    })
+    assert.equal(await n(), 0) // la musique joue
+    await see(true)
+    assert.equal(await n(), 0)
+    await see(false)
+    await page.evaluate(() => { p.playing.value = false; dispatchEvent(new Event('pointerdown')); up.updateReady(() => reloads++) })
+    assert.equal(await n(), 0) // on se sert de Boum
+    await see(true)
+    assert.equal(await n(), desktop ? 1 : 0) // téléphone : l'écran verrouillé garde ses commandes
+    await see(false)
+    assert.equal(await n(), 1) // une seule fois, au retour
+  }
+})

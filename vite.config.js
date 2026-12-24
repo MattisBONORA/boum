@@ -18,7 +18,8 @@ export default defineConfig({
     preact(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/*.png', 'icons/*.svg'],
+      // Les icônes sont déjà dans globPatterns. Les lister deux fois bloquait tout le cache : Boum ne s'ouvrait pas sans réseau.
+      includeManifestIcons: false,
       manifest: {
         // Nom propre à test 3, pour la reconnaître une fois installée.
         name: NAME,
@@ -40,18 +41,16 @@ export default defineConfig({
       workbox: {
         // Les gestionnaires de scripts doivent recevoir le fichier du réseau.
         globIgnores: ['**/*.user.js'],
+        // Seuls les fichiers au nom unique (« index-Ab12Cd34.js ») se passent de numéro de version.
+        // Par défaut, index.html aussi serait gardé pour toujours, sans jamais se mettre à jour.
+        dontCacheBustURLsMatching: /-[\w-]{8}\.(?:js|css|woff2)$/,
+        // Un fichier demandé directement (extension en zip, icône…) n'est pas une page de Boum.
         // La version principale ne doit pas répondre à la place des versions test, rangées dans ses sous-dossiers.
-        navigateFallbackDenylist: [/\.user\.js(?:\?|$)/, ...(DIR ? [] : [/\/test[23]?\//])],
+        navigateFallbackDenylist: [/\.user\.js(?:\?|$)/, /\.(?:zip|svg|png|ico|webmanifest)(?:\?|$)/, ...(DIR ? [] : [/\/test[23]?(?:\/|\?|$)/])],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-        navigateFallback: 'index.html',
-        runtimeCaching: [
-          {
-            urlPattern: ({ url, request }) => request.destination === 'image',
-            handler: 'CacheFirst',
-            options: { cacheName: 'images', expiration: { maxEntries: 1500, maxAgeSeconds: 60 * 60 * 24 * 60 } }
-          }
-        ]
+        // Rien d'autre que les fichiers de l'app : pochettes, YouTube et musique passent en direct, comme avant.
+        navigateFallback: 'index.html'
       }
     })
   ],

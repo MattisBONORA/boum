@@ -49,6 +49,12 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
   - `main` et test 3 utilisent le même système de « relais » que la version test (voir plus bas).
 - Une correction d'interface ou de bibliothèque se fait en général **sur les deux branches**.
 
+## Ouverture sans réseau et mises à jour
+- Corrigé le 24/12/2026 : les icônes étaient listées deux fois (`includeAssets` et `globPatterns`), ce qui bloquait **tout** le cache. Boum ne s'ouvrait pas sans réseau, sans aucun message. `tests/cache.test.mjs` surveille cela.
+- `dontCacheBustURLsMatching` : avec `assetsDir: ''`, la valeur par défaut garde `index.html` pour toujours. Ne pas la retirer, sinon les appareils restent bloqués sur une vieille version.
+- Le cache ne contient que les fichiers de l'app. Pochettes, YouTube et musique passent en direct : ne pas y ajouter de règle sans l'accord du propriétaire, qui ne veut aucun changement de vitesse.
+- `src/lib/update.js` : une nouvelle version recharge la page seulement si rien ne joue et si l'on ne se sert pas de Boum. Sinon, elle sert à la prochaine ouverture.
+
 ## Arborescence
 - `src/app.jsx` : coquille de l'app, onglets, routes. Le routeur à base de hash est dans `src/lib/router.js` (`go('chemin')`, `route.value.query`). Changer de hash recrée la page.
 - `src/lib/`
