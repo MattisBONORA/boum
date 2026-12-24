@@ -66,8 +66,8 @@ const VIEWS = {
 // Le « b » du logo sert de première lettre : « b » dessiné + « oum ».
 function Logo() {
   return (
-    <svg class="brand-logo" viewBox="14.5 9 33 46" aria-hidden="true">
-      <path d="M14.500 13.750A4.750 4.750 0 0 1 24 13.750V19.410A3 3 0 0 0 27.615 22.350A16.500 16.500 0 1 1 14.500 38.500Z" fill="#fff" />
+    <svg class="brand-logo" viewBox="14.5 12 33 43" aria-hidden="true">
+      <path d="M14.500 16.750A4.750 4.750 0 0 1 24 16.750V19.410A3 3 0 0 0 27.615 22.350A16.500 16.500 0 1 1 14.500 38.500Z" fill="#fff" />
       <circle cx="31" cy="38.500" r="12" fill="#16171d" />
       <circle cx="31" cy="38.500" r="6" fill="var(--accent)" /><circle cx="31" cy="38.500" r="1.600" fill="#fff" />
     </svg>
