@@ -63,15 +63,13 @@ const VIEWS = {
 }
 
 // Version sombre du logo (scripts/gen-logo.mjs), sans les détails trop fins. Le disque prend la couleur de l'app.
-function Logo({ size = 30 }) {
+// Le « b » du logo sert de première lettre : « b » dessiné + « oum ».
+function Logo() {
   return (
-    <svg class="brand-logo" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <rect x="1" y="1" width="62" height="62" rx="14" fill="#1b1c22" stroke="#fff" stroke-opacity=".16" stroke-width="2" />
-      <g transform="translate(32 32) scale(1.1) translate(-31 -32)">
-        <path d="M14.500 13.750A4.750 4.750 0 0 1 24 13.750V19.410A3 3 0 0 0 27.615 22.350A16.500 16.500 0 1 1 14.500 38.500Z" fill="#fff" />
-        <circle cx="31" cy="38.500" r="12" fill="#16171d" />
-        <circle cx="31" cy="38.500" r="6" fill="var(--accent)" /><circle cx="31" cy="38.500" r="1.600" fill="#fff" />
-      </g>
+    <svg class="brand-logo" viewBox="14.5 9 33 46" aria-hidden="true">
+      <path d="M14.500 13.750A4.750 4.750 0 0 1 24 13.750V19.410A3 3 0 0 0 27.615 22.350A16.500 16.500 0 1 1 14.500 38.500Z" fill="#fff" />
+      <circle cx="31" cy="38.500" r="12" fill="#16171d" />
+      <circle cx="31" cy="38.500" r="6" fill="var(--accent)" /><circle cx="31" cy="38.500" r="1.600" fill="#fff" />
     </svg>
   )
 }
@@ -91,7 +89,7 @@ function Sidebar() {
   const is = (name, p0) => r.name === name && (p0 === undefined || r.params[0] === p0)
   return (
     <nav class="sidebar">
-      <a class="brand" href={href('')}><Logo />{APP_NAME}</a>
+      <a class="brand" href={href('')} aria-label={APP_NAME}><Logo /><span aria-hidden="true">{APP_NAME.slice(1)}</span></a>
       <form class="side-search" onSubmit={(e) => { e.preventDefault(); const v = e.target.q.value.trim(); go('search' + (v ? '?q=' + encodeURIComponent(v) : '')) }}>
         <Icon name="magnifying-glass" size={16} />
         <input class="input" name="q" type="search" placeholder="Rechercher" onFocus={() => r.name !== 'search' && go('search')} />

@@ -29,7 +29,7 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 ## Stack
 - Vite 8, Preact 11, `@preact/signals` pour l'état, `idb` (IndexedDB), `vite-plugin-pwa`, Firebase (Auth et Firestore).
 - Icônes Phosphor, générées dans `src/lib/icons.js` par `node scripts/gen-icons.mjs`. On n'utilise que les noms déjà présents dans ce fichier.
-- Logo (choisi par le propriétaire le 24/12/2026) : un « b » en forme d'écouteur blanc avec un vinyle dedans, étiquette rouge, fond noir (icône installée et menu). Version claire, l'inverse : écouteur noir sur fond blanc, seulement dans l'onglet d'un navigateur en thème clair. `node scripts/gen-logo.mjs` recrée toutes les icônes ; augmenter alors « ?v= » dans `index.html` et `vite.config.js`. Le logo du menu (`Logo` dans `src/app.jsx`) reprend la couleur de l'app.
+- Logo (choisi par le propriétaire le 24/12/2026) : un « b » en forme d'écouteur blanc avec un vinyle dedans, étiquette rouge, fond noir (icône installée et menu). Version claire, l'inverse : écouteur noir sur fond blanc, seulement dans l'onglet d'un navigateur en thème clair. `node scripts/gen-logo.mjs` recrée toutes les icônes ; augmenter alors « ?v= » dans `index.html` et `vite.config.js`. Dans le menu (`Logo` dans `src/app.jsx`), le « b » dessiné, sans carré, sert de première lettre à « oum » (demande du propriétaire) et reprend la couleur de l'app.
 - Commandes : `npm install`, `npm run dev` (http://localhost:5173) et `npm run build` (produit `dist/`). `prebuild` zippe `extension/` dans `public/boum-extension.zip`.
 - Fins de ligne : la plupart des fichiers sont en CRLF. Il faut garder le format existant.
 
