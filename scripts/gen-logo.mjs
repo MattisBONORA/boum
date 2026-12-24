@@ -37,9 +37,9 @@ const svg = (art, { rx = 0, scale = 1 } = {}) => `<svg xmlns="http://www.w3.org/
 const png = (s, size) => sharp(Buffer.from(s), { density: 72 * size / 64 * 2 }).resize(size, size).png({ compressionLevel: 9 }).toBuffer()
 
 // L'icône installée est la sombre : une app web n'en a qu'une, elle ne suit pas le thème du téléphone.
-const square = night(svg(mark)) // iPhone : il arrondit lui-même
-const round = night(svg(mark, { rx: 14.4 })) // ordinateur : affichée telle quelle
-const safe = night(svg(mark, { scale: 0.84 })) // Android : découpée en rond ou en goutte
+const square = night(svg(mark, { scale: 1.18 })) // iPhone : il arrondit lui-même
+const round = night(svg(mark, { rx: 14.4, scale: 1.18 })) // ordinateur : affichée telle quelle
+const safe = night(svg(mark, { scale: 0.94 })) // Android : découpée en rond ou en goutte
 const tab = svg(tiny, { rx: 14.4, scale: 1.16 })
 
 writeFileSync(OUT + 'icon.svg', square + '\n')
