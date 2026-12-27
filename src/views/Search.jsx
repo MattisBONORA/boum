@@ -6,6 +6,8 @@ import { playNow } from '../lib/player.js'
 import { norm, isHandheld } from '../lib/util.js'
 import { db } from '../lib/db.js'
 import * as deezer from '../lib/sources/deezer.js'
+import { smartSearch } from '../lib/search.js'
+import { matches } from '../lib/search-rank.js'
 import * as audius from '../lib/sources/audius.js'
 import * as jamendo from '../lib/sources/jamendo.js'
 import * as archive from '../lib/sources/archive.js'
@@ -89,15 +91,16 @@ function LinkResult({ link }) {
 const YtMore = ({ go }) => go ? <div class="yt-more"><Btn kind="gray" icon="youtube-logo" onClick={go}>Pas trouvé ? Chercher sur YouTube</Btn></div> : null
 
 function CatalogResults({ q, onYoutube }) {
-  const { data, error, loading, reload } = useAsync(() => deezer.search(q), [q])
+  const { data, error, loading, reload } = useAsync(() => smartSearch(q), [q])
   usePagePrep(isHandheld() ? null : data?.tracks[0]) // ordinateur : le premier résultat se prépare tout seul
   if (error) return <ErrorBox error={error} retry={reload} />
   if (loading && !data) return <div class="loading-page"><Spinner /></div>
   if (!data) return null
-  const top = data.artists[0] && norm(data.artists[0].name) === norm(q) ? { kind: 'artist', item: data.artists[0] } : data.tracks[0] ? { kind: 'track', item: data.tracks[0] } : null
+  const top = data.top
   if (!data.tracks.length && !data.albums.length && !data.artists.length) return <><Empty icon="magnifying-glass" title="Aucun résultat" text={`Rien trouvé pour « ${q} ». Vérifie l’orthographe ou essaie Audius.`} /><YtMore go={onYoutube} /></>
   return (
     <>
+      {data.note && <p class="dim small search-note">Rien d’exact pour « {q} ». Résultats pour « {data.note} ».</p>}
       {top && (
         <Section title="Meilleur résultat">
           <div class="top-result">
@@ -189,8 +192,9 @@ function YoutubeResults({ q }) {
 
 function LibraryResults({ q }) {
   const n = norm(q)
-  const t = libraryTracks.value.filter((x) => norm(`${x.title} ${x.artist} ${x.album}`).includes(n))
-  const p = playlistList.value.filter((x) => norm(x.name).includes(n))
+  const has = (text) => norm(text).includes(n) || matches(q, text)
+  const t = libraryTracks.value.filter((x) => has(`${x.title} ${x.artist} ${x.album}`))
+  const p = playlistList.value.filter((x) => has(x.name))
   if (!t.length && !p.length) return <Empty icon="books" title="Rien dans ta bibliothèque" text="Essaie l’onglet Catalogue pour chercher partout." />
   return (
     <>

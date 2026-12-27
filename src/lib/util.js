@@ -27,7 +27,7 @@ export const plural = (n, one, many) => `${n.toLocaleString('fr-FR')} ${n > 1 ? 
 // Normalise un texte pour comparer (accents, casse, ponctuation, mentions "feat.", "remaster"...)
 export function norm(s = '') {
   return String(s)
-    .toLowerCase()
+    .toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae') // « Cœur » vaut « Coeur »
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/\(.*?\)|\[.*?\]/g, ' ')
     .replace(/\b(feat|ft|featuring)\b.*$/g, ' ')

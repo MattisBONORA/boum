@@ -93,16 +93,41 @@
   <script>
     // Une seule fois par ouverture : ni au rechargement, ni quand un lien ouvre une page précise. Toucher l'écran la passe.
     (function () {
-      var l = document.getElementById('lancement'), vu = true
+      var l = document.getElementById('lancement'), vu = true, couper = function () {}
       try { vu = !!sessionStorage.getItem('boum-lancement'); sessionStorage.setItem('boum-lancement', '1') } catch (e) {}
-      function fin() {
+      // Bruit du lancement (scripts/gen-son.mjs), calé sur l'animation : le vinyle glisse, trois notes pour « o », « u », « m »,
+      // puis « boum ». Un petit fichier lu à part : le fabriquer ici bloquait l'ouverture 0,2 à 0,5 s (mesuré).
+      // Le navigateur décide : l'application installée a le droit de faire du bruit toute seule, un simple onglet pas toujours.
+      // Refusé : silence, sans rattraper plus tard. iPhone : jamais, ce son gênerait celui de la musique.
+      function sonner() {
+        try {
+          if (!l || localStorage.getItem('boum-son-lancement') === '0' || /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)) return
+          // Où en est l'animation, en secondes. Lu en entier d'abord : sinon le navigateur ne sait pas partir du milieu.
+          var passe = function () { var a = l && l.getAnimations()[0]; return a ? a.currentTime / 1000 : 9 }
+          fetch('son-lancement.wav').then(function (r) { return r.ok ? r.blob() : Promise.reject() }).then(function (b) {
+            if (passe() > 1.25) return // trop tard pour le « boum » : silence
+            var s = new Audio(URL.createObjectURL(b))
+            s.currentTime = passe() + .03
+            s.addEventListener('playing', function () {
+              if (passe() > 1.35) s.pause()
+              else if (Math.abs(passe() - s.currentTime) > .05) s.currentTime = passe() + .02
+            }, { once: true })
+            couper = function () { s.pause() }
+            return s.play()
+          }).catch(function () {})
+        } catch (e) {}
+      }
+      function fin(e) {
         if (!l) return
+        if (e && e.isTrusted) couper() // passée d'un toucher : le bruit s'arrête aussi
         l.remove(); l = null
         removeEventListener('pointerdown', fin, true); removeEventListener('keydown', fin, true)
         dispatchEvent(new Event('boum:lancement-fini'))
       }
       if (vu || location.hash.length > 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return fin()
       l.addEventListener('animationend', function (e) { if (e.target === l) fin() })
+      // Jamais avant que l'animation soit affichée : elle démarre à sa première image.
+      l.addEventListener('animationstart', function () { if (sonner) setTimeout(sonner, 120); sonner = null }, { once: true })
       addEventListener('pointerdown', fin, true); addEventListener('keydown', fin, true)
       setTimeout(fin, 4000)
     })()
