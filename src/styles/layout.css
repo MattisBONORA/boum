@@ -25,7 +25,7 @@
 }
 .side-link .ic { color: var(--text-2); }
 .side-link.on .ic { color: var(--accent); }
-.side-link:hover { background: rgba(255, 255, 255, 0.06); }
+@media (hover: hover) and (pointer: fine) { .side-link:hover { background: rgba(255, 255, 255, 0.06); } }
 .side-link.on { background: rgba(255, 255, 255, 0.1); font-weight: 550; }
 .side-link .side-art { width: 24px; height: 24px; border-radius: 5px; }
 .side-link span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -109,7 +109,7 @@
 
 .backbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; height: 52px; margin: 0 calc(var(--pad) * -1); padding: 0 calc(var(--pad) - 10px); }
 .backbar-btn { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--accent); }
-.backbar-btn:hover { background: rgba(255, 255, 255, 0.06); }
+@media (hover: hover) and (pointer: fine) { .backbar-btn:hover { background: rgba(255, 255, 255, 0.06); } }
 .backbar-title { font-weight: 600; opacity: 0; transition: opacity 0.2s; }
 .backbar.titled .backbar-title { opacity: 1; }
 @media (min-width: 900px) { .backbar.stuck { background: rgba(0, 0, 0, .72); backdrop-filter: saturate(1.6) blur(20px); } }

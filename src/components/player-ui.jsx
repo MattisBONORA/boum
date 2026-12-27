@@ -7,11 +7,11 @@ import {
   current, displayedTrack, pendingTrack, playing, pos, dur, loading, mode, modeLabel, shuffleOn, repeat, volume, nowOpen, upNext, queue, qi, prepState, prepQuiet, nextReady,
   heardNow,
   toggle, prepCurrent, playNow, next, prev, seek, setVolume, toggleShuffle, cycleRepeat, jumpTo, removeFromQueue, clearUpNext, moveInQueue,
-  audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, sleepAt, setSleep } from '../lib/player.js'
+  audioOnly, toggleAudioOnly, hasDirectAudio, audioNeedsTap, resumeSound, curGaps, curVideo, excerptOnly, retryFull, sleepAt, setSleep } from '../lib/player.js'
 import { musicTime, videoTime } from '../lib/sources/segments.js'
 import { likes, toggleLike, settings, setSetting, plays, tracks } from '../lib/store.js'
 import { isCopy, onAudius, useAudius } from '../lib/audius-find.js'
-import { energySaver, setEnergySaver, ytSlot, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour } from '../lib/youtube.js'
+import { energySaver, setEnergySaver, ytSlot, ytManual, ytUnlock, ytRetryTap, ytContent, ytNeedsTap, ytVisible, ytAd, quotaOutNow, resetHour, fullPlayback } from '../lib/youtube.js'
 import { asleep, sleepScreen } from '../lib/night.js'
 import { getLyrics } from '../lib/sources/lyrics.js'
 import { fmtTime, isMobile, isHandheld } from '../lib/util.js'
@@ -128,6 +128,7 @@ function ModePill() {
   if (mode.value === 'preview' && quotaOutNow() && current.value && excerptOnly(current.value)) {
     return <span class="mode-pill quota" title={`Recherches YouTube épuisées pour aujourd’hui : ce titre jamais écouté joue en extrait. Il passera en entier après ${resetHour()}.`}>Extrait · en entier après {resetHour()}</span>
   }
+  if (mode.value === 'preview' && fullPlayback() && current.value?.src === 'deezer') return <button class="mode-pill excerpt" title="Ce titre joue en extrait de 30 s. Touche pour chercher encore la version complète." onClick={(e) => { e.stopPropagation(); retryFull() }}>Extrait 30 s · Réessayer</button>
   if (mode.value === 'preview') return <span class="mode-pill excerpt" title="Ce titre joue en extrait de 30 s (pas de version complète trouvée)">Extrait 30 s</span>
   const full = mode.value !== 'preview'
   return <span class={`mode-pill ${full ? 'full' : ''}`}>{modeLabel.value}</span>

@@ -88,11 +88,11 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 .btn:active:not(:disabled) { transform: scale(0.96); }
 .btn-fill { background-color: var(--accent); background-image: var(--grad-soft); color: #fff; }
-.btn-fill:hover { filter: brightness(1.08); }
+@media (hover: hover) and (pointer: fine) { .btn-fill:hover { filter: brightness(1.08); } }
 .btn-tinted { background: var(--surface-2); color: var(--accent); }
-.btn-tinted:hover { background: var(--surface-3); }
+@media (hover: hover) and (pointer: fine) { .btn-tinted:hover { background: var(--surface-3); } }
 .btn-gray { background: var(--surface-2); color: var(--text); }
-.btn-gray:hover { background: var(--surface-3); }
+@media (hover: hover) and (pointer: fine) { .btn-gray:hover { background: var(--surface-3); } }
 .btn-plain { color: var(--accent); padding: 0 8px; }
 .btn-danger { background: var(--danger); color: #fff; }
 .btn-sm { height: 34px; padding: 0 14px; border-radius: 10px; font-size: 14px; }
@@ -101,7 +101,7 @@ h1, h2, h3, h4, p { margin: 0; }
   display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
   color: var(--text); transition: background 0.15s, transform 0.15s var(--ease), color 0.15s;
 }
-.icon-btn:hover { background: rgba(255, 255, 255, 0.08); }
+@media (hover: hover) and (pointer: fine) { .icon-btn:hover { background: rgba(255, 255, 255, 0.08); } }
 .icon-btn:active { transform: scale(0.9); }
 .icon-btn.active { color: var(--accent); }
 

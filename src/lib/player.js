@@ -265,7 +265,7 @@ async function resolve(t, token, bypassAudio) {
   if (t.src === 'soundcloud') return { kind: 'soundcloud', mode: 'soundcloud' }
   if (t.src === 'youtube') return { kind: 'yt', id: t.yt, mode: 'yt' }
   if (yt.fullPlayback()) {
-    if (isHandheld()) yt.prepareApi(true)
+    if (isHandheld()) { yt.prepareApi(true); yt.openMeanwhile() }
     try {
       const id = yt.knownVideo(t) || await yt.findVideo(t)
       if (id) return { kind: 'yt', id, mode: 'yt' }
@@ -282,6 +282,15 @@ async function resolve(t, token, bypassAudio) {
   if (t.src === 'deezer' && !url) url = await deezer.freshPreview(t.id).catch(() => null)
   if (!url) throw new Error(yt.ytFailure.value || 'Aucune source disponible pour ce titre')
   return { kind: 'audio', url, mode: 'preview' }
+}
+
+// « Réessayer » sur un extrait : nouvelle recherche de la version complète. Si elle manque encore, on dit pourquoi.
+export async function retryFull() {
+  const t = current.value
+  if (!t || mode.value !== 'preview') return
+  yt.forgetMiss(t)
+  await load()
+  if (current.value === t && mode.value === 'preview') toast(yt.ytFailure.value || 'Aucune version complète trouvée', { ms: 5000 })
 }
 
 // Reprendre uniquement une demande récente, encore active, au premier plan.
@@ -308,7 +317,8 @@ function resumeNetwork() {
 }
 addEventListener('online', resumeNetwork)
 
-let retriedVideo = false
+let retriedVideo = 0
+let playedTicks = 0
 let replacedVideo = null
 let retriedPreview = false
 let audioAttempt = 0
@@ -329,7 +339,8 @@ async function load(start = 0, bypassAudio = false, requestedAt = performance.no
   const t = current.value
   const token = ++loadToken
   networkWait = null
-  retriedVideo = retriedPreview = false
+  retriedVideo = 0
+  retriedPreview = false
   replacedVideo = null
   yt.ytFailure.value = ''
   timing = { at: requestedAt }
@@ -661,6 +672,8 @@ yt.on({
     if (stale || engine !== 'yt') return
     if (yt.ytContent.value) {
       const t = yt.ytTime()
+      // Téléphone : le titre joue vraiment. Une coupure plus tard ne compte pas comme un second échec du départ.
+      if (retriedVideo && isHandheld() && t - pos.value > 0 && ++playedTicks > 20) retriedVideo = 0
       pos.value = t
       tickListen(t)
       const d = yt.ytDuration()
@@ -695,8 +708,11 @@ yt.on({
     const t = current.value
     const id = curVideo.value
     const transient = [5, 153, 'api', 'timeout'].includes(code)
-    const retry = !retriedVideo && (transient || [2, 100, 101, 150].includes(code))
-    retriedVideo = true
+    // Téléphone : un second échec essaie une autre vidéo déjà connue du titre, sans recherche, avant l'extrait.
+    const again = isHandheld() && retriedVideo === 1
+    const retry = (!retriedVideo || again) && (transient || [2, 100, 101, 150].includes(code))
+    retriedVideo++
+    playedTicks = 0
     engine = 'audio'
     playing.value = false
     loading.value = true
@@ -710,9 +726,9 @@ yt.on({
     if (retry) {
       if (code === 'timeout' && isHandheld()) toast('Chargement bloqué. Nouvelle tentative…')
       let alternative
-      if (transient) alternative = id
+      if (transient && !again) alternative = id
       else {
-        try { alternative = await yt.replacementVideo(t, id) }
+        try { alternative = await yt.replacementVideo(t, id, !again) }
         catch (e) { if (token === loadToken) yt.ytFailure.value += ' · ' + e.message }
       }
       if (token !== loadToken) return
@@ -1539,8 +1555,8 @@ function findNext(t) {
   if (searchedNext.has(t.id) || !yt.ytKey() || (!paid && isHandheld())) return
   searchedNext.add(t.id)
   nextSearch.value = t.id
-  // Sur ordinateur, la famille et la chaîne de l'artiste d'abord : elles ne dépensent pas de recherche.
-  const find = isHandheld() ? yt.findVideo(t) : yt.quickFind(t).then((id) => id || (paid ? yt.findVideo(t) : null))
+  // La famille et la chaîne de l'artiste d'abord : elles ne dépensent pas de recherche.
+  const find = yt.quickFind(t, true).then((id) => id || (paid ? yt.findVideo(t) : null))
   find.then(() => {
     // Relire la file dès la réponse, sans attendre une seconde temporisation.
     clearTimeout(nextTimer)
