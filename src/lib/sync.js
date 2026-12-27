@@ -20,7 +20,19 @@ export const syncError = signal('')
 // Le dernier compte membre de cet appareil est retenu : l'app s'ouvre tout de suite, même hors ligne.
 const MEMBER_KEY = 'boum-member' + (activeApp() ? ':' + activeApp() : '')
 const cachedMember = localStorage.getItem(MEMBER_KEY) || ''
-export const family = signal({ state: syncEnabled ? (cachedMember ? 'member' : 'unknown') : 'member', size: 0, admin: '', ytKey: '' })
+// La clé de recherche de la famille reste sur l'appareil. Avant, elle n'arrivait qu'une fois la connexion rétablie :
+// un titre nouveau touché juste après l'ouverture passait en extrait, surtout sur téléphone.
+const FKEY_KEY = 'boum-family-key' + (activeApp() ? ':' + activeApp() : '')
+const readKey = () => { try { return localStorage.getItem(FKEY_KEY) || '' } catch { return '' } }
+const keepKey = (k) => { try { k ? localStorage.setItem(FKEY_KEY, k) : localStorage.removeItem(FKEY_KEY) } catch {} }
+export const family = signal({ state: syncEnabled ? (cachedMember ? 'member' : 'unknown') : 'member', size: 0, admin: '', ytKey: cachedMember ? readKey() : '' })
+let begun = false, familySeen
+const familyIn = new Promise((resolve) => { familySeen = resolve })
+// Première ouverture d'un membre : laisser le temps à la clé d'arriver, au lieu de renoncer aussitôt.
+export const waitFamily = (ms) => begun && isFamilyMember() ? Promise.race([familyIn, new Promise((resolve) => setTimeout(resolve, ms))]) : Promise.resolve()
+// Vrai dès que le catalogue familial est suivi en direct.
+let catalog = false
+export const catalogLive = () => catalog
 export const familyKey = () => family.value.ytKey || ''
 export const isFamilyMember = () => family.value.state === 'member' || family.value.state === 'admin'
 let unsubFam = null
@@ -56,6 +68,7 @@ const docId = (key) => key.replace(/\//g, '∕')
 
 export async function initSync() {
   if (!syncEnabled) return
+  begun = true
   try {
     const { authM } = await load()
     authM.onAuthStateChanged(auth, (u) => {
@@ -66,6 +79,9 @@ export async function initSync() {
         unsubFam?.(); unsubFam = null
         unsubPl?.(); unsubPl = null
         unsubFV?.(); unsubFV = null
+        catalog = false
+        keepKey('')
+        familySeen()
         setSharedPlaylists([])
         setFamilyPlaylistIO(null)
         syncState.value = 'signedout'
@@ -92,6 +108,8 @@ async function checkFamily(u) {
   } catch (e) { member = false }
   if (!member) {
     localStorage.removeItem(MEMBER_KEY)
+    keepKey('')
+    familySeen()
     family.value = { ...family.value, state: 'none' }
     syncState.value = 'idle'
     return
@@ -101,6 +119,8 @@ async function checkFamily(u) {
   unsubFam = fsM.onSnapshot(fsM.doc(fs, 'family', 'main'), (d) => {
     const v = d.data() || {}
     family.value = { state: v.admin === u.uid ? 'admin' : 'member', size: v.size || 0, admin: v.admin || '', ytKey: v.ytKey || '' }
+    if (d.exists()) keepKey(v.ytKey || '')
+    familySeen()
   }, () => { family.value = { ...family.value, state: 'member' } })
   // Playlists partagées : on les suit en direct et on sait les écrire.
   unsubPl?.()
@@ -128,6 +148,7 @@ async function checkFamily(u) {
   }, () => {})
   unsubFV?.()
   unsubFV = fsM.onSnapshot(fsM.query(fsM.collection(fs, 'family', 'main', 'videos'), fsM.where('at', '>=', Math.max(0, Math.min(Date.now(), fvLast) - 60000))), (s) => {
+    if (!s.metadata?.fromCache) catalog = true
     if (!s.docChanges().length) return
     const m = { ...famVideos.value }
     for (const ch of s.docChanges()) {

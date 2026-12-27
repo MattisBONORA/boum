@@ -4,7 +4,7 @@ import { backgroundAudio, energySaver, canUseCombined, acceptAudio, directAudio 
 import { YT_KEY } from '../config.js'
 import { settings, setSetting, upsertTrack, tracks } from './store.js'
 import { norm, isIOS, isHandheld } from './util.js'
-import { family, familyKey, sharedVideo, shareVideo, famVideos } from './sync.js'
+import { family, familyKey, sharedVideo, shareVideo, famVideos, waitFamily, catalogLive } from './sync.js'
 
 // Le lecteur actif et ses relais restent masqués. Seul un clip confirmé ou une
 // demande explicite d'interaction peut remplacer la pochette.
@@ -40,10 +40,21 @@ export const ytGain = signal(0) // gain confirmé par le script dans le lecteur 
 export const ytEq = signal(false) // profil sonore confirmé par le script dans le lecteur YouTube
 // Sur téléphone : appliquer aussi le mixage à la vidéo YouTube (coupé au départ).
 export const ytMix = signal(false)
-try { ytMix.value = localStorage.getItem('boum-yt-mix') === '1' } catch {}
+// Android : un mix déjà choisi vaut accord. Avant, choisir « Rap » ou +5 dB ne changeait rien aux vidéos, sans le dire
+// (demande du 27/12/2026). iPhone : Safari peut couper un son mixé à l'écran verrouillé, l'interrupteur reste un choix.
+try {
+  const said = localStorage.getItem('boum-yt-mix')
+  ytMix.value = said === '1' || (said == null && isHandheld() && !isIOS() && !!localStorage.getItem('boum-eq-profile'))
+} catch {}
 export function setYtMix(on) {
   ytMix.value = !!on
   try { localStorage.setItem('boum-yt-mix', on ? '1' : '0') } catch {}
+}
+// Un mix vient d'être choisi : il s'applique aussi aux vidéos, sauf si l'interrupteur a déjà été coupé à la main.
+export function followMix() {
+  let said = null
+  try { said = localStorage.getItem('boum-yt-mix') } catch {}
+  if (said == null && isHandheld() && !isIOS()) ytMix.value = true
 }
 export const ytChecking = signal(false)
 export const ytFailure = signal('')
@@ -391,6 +402,12 @@ export function prepareApi(requested = false) {
   loadApi().catch(() => {}) // Le clic pourra réessayer si le réseau revient.
 }
 
+// Android : ouvrir le lecteur pendant que la vidéo se cherche, au lieu d'attendre la réponse. Seulement pour un titre
+// qu'on vient de toucher : rien n'est préparé en plus. Jamais essayé sur un vrai iPhone, donc pas activé là-bas.
+export function openMeanwhile() {
+  if (mobile && !isIOS() && !document.hidden && navigator.onLine && fullPlayback() && !A().readyP) ensurePlayer(A()).catch(() => {})
+}
+
 function ensureHost() {
   if (host) return host
   host = document.createElement('div')
@@ -494,7 +511,7 @@ function ensurePlayer(sl, videoId) {
     })
   }))
   const request = Promise.race([loaded, new Promise((_, reject) => {
-    timeout = setTimeout(() => { privateHost = false; reject(new Error('YouTube ne répond pas')) }, mobile ? 6000 : 12000)
+    timeout = setTimeout(() => { privateHost = false; reject(new Error('YouTube ne répond pas')) }, mobile && isIOS() ? 6000 : 12000)
   })]).catch((e) => {
     if (sl.readyP === request) {
       cancelApi?.()
@@ -764,7 +781,18 @@ function sampleStartup(sl, request) {
 // Téléphone, démarrage sans nouvelles. « Je charge » (3) avec la bonne vidéo : YouTube va répondre, le laisser
 // finir. Moins longtemps sur iPhone, où Safari peut rester bloqué sur « je charge » pour toujours.
 // « Pas démarré » (-1) : un peu moins longtemps. Sinon, le lecteur est bloqué.
-const startLimit = (x) => ytContent.value || x.vid !== expected ? 5000 : x.st === 3 ? (isIOS() ? 10000 : STALL_MAX) : x.st === -1 ? 10000 : 5000
+// Android : plus de patience partout. Mesuré le 27/12/2026 (processeur et réseau ralentis) : le titre partait après 5 à 10 s
+// de chargement, et Boum le jugeait bloqué à cet instant. Tout repartait de zéro (21 s au lieu de 12), puis l'extrait.
+const startLimit = (x) => {
+  const ios = isIOS()
+  if (x.vid !== expected) return ios ? 5000 : 10000
+  if (ytContent.value) return ios ? 5000 : 15000
+  if (x.st === 3) return ios ? 10000 : STALL_MAX
+  return x.st === -1 || !ios ? 10000 : 5000
+}
+// Le lecteur vient de changer d'état (« je charge » → « lecture ») : ce sont des nouvelles, l'attente repart de là.
+// Au-delà de 40 s, seul un titre qui avance vraiment compte.
+let seenState = null, newsAt = 0
 
 function monitor() {
   const paused = confirmed && ytContent.value && !ytAd.value && P()?.getPlayerState?.() === 2
@@ -788,6 +816,10 @@ function monitor() {
     }
   }
   if (!document.hidden && (!energySaver.value || !ytContent.value) && (Date.now() - loadedAt < 150000 || ytAd.value)) logDiag(x, 'A')
+  if (mobile && x.st !== seenState) {
+    seenState = x.st
+    if (Date.now() - loadedAt < 40000) newsAt = Date.now()
+  }
   stuck = x.st === 1 && !x.moved ? stuck + 1 : 0
   // Juste après une avance dans le titre, seuls les signes sûrs (autre vidéo, barre de pub) comptent.
   const seeking = confirmed && Date.now() - seekAt < 3000
@@ -796,7 +828,7 @@ function monitor() {
   // d’un titre prêt. Une horloge immobile au démarrage ne prouve pas une pub.
   const adNow = A().extAd || sig.length > 0 || (confirmed && ytContent.value && !seeking && stuck >= 4)
   if (mobile && (!ytContent.value || x.st === 3) && !ytNeedsTap.value && !document.hidden &&
-      !adNow && !ytAd.value && Date.now() - lastMove > startLimit(x)) {
+      !adNow && !ytAd.value && Date.now() - Math.max(lastMove, newsAt) > startLimit(x)) {
     logEvent('démarrage bloqué, état ' + x.st)
     handlers.error?.('timeout')
     return
@@ -898,7 +930,13 @@ export function adWaiting(id) {
 function warmStalled(id) {
   const sl = warmOf(id)
   const w = sl?.warm
-  return !!w && w.state === 'loading' && !held(sl) && Date.now() - w.lastMove > (w.hadAd ? 5000 : 1600)
+  if (!w || w.state !== 'loading' || held(sl)) return false
+  const idle = Date.now() - w.lastMove
+  // Téléphone : le lecteur charge encore ce titre. Le reprendre tel quel, au lieu de recommencer à zéro.
+  if (mobile && !w.hadAd && idle < (isIOS() ? 5000 : 15000)) {
+    try { if ([1, 3].includes(sl.player?.getPlayerState?.())) return false } catch {}
+  }
+  return idle > (w.hadAd ? 5000 : 1600)
 }
 
 export function canPromote(id) {
@@ -1151,8 +1189,8 @@ function ensureMonitor() {
   if (!monitorTimer) monitorTimer = setInterval(monitor, energySaver.value && ytContent.value ? (document.hidden ? 1500 : 1000) : 400)
 }
 function startMonitor() {
-  stuck = okTicks = adTicks = 0
-  prevA = null
+  stuck = okTicks = adTicks = newsAt = 0
+  prevA = seenState = null
   lastMove = loadedAt = Date.now()
   ensureMonitor()
 }
@@ -1507,7 +1545,8 @@ async function api(path, params, timeout = 10000) {
     }
     err = await r.json().catch(() => ({}))
   } catch (e) {
-    if (controller.signal.aborted) throw new Error('YouTube ne répond pas à la recherche')
+    if (controller.signal.aborted) throw Object.assign(new Error('YouTube ne répond pas à la recherche'), { again: true })
+    if (e instanceof TypeError) e.again = true
     throw e
   } finally { clearTimeout(timer) }
   // Limite « par minute » : elle passe toute seule. La prendre pour celle du jour coupait les recherches jusqu'au lendemain.
@@ -1522,7 +1561,7 @@ async function api(path, params, timeout = 10000) {
   if (/accessNotConfigured|has not been used|disabled/i.test(reason + msg)) throw new Error('Clé YouTube refusée : active « YouTube Data API v3 » dans Google Cloud (Bibliothèque)')
   if (/keyInvalid|API key not valid/i.test(reason + msg)) throw new Error('Clé YouTube invalide : vérifie qu’elle est bien copiée en entier dans Réglages')
   if (/ACCESS_DENIED/.test(JSON.stringify(err || {}))) throw new Error('Google n’a pas reçu la clé YouTube. Ce navigateur la bloque peut-être : essaie Boum dans Chrome ou Safari')
-  throw new Error('Recherche YouTube impossible')
+  throw Object.assign(new Error('Recherche YouTube impossible'), { again: true })
 }
 
 // Durée, contenu sous licence et pays bloqués de quelques vidéos (1 unité de quota).
@@ -1561,8 +1600,11 @@ function rate(c, t, i = 0) {
   // « TopBoy » vaut « Top Boy » : le clip officiel était refusé, et le titre restait en extrait.
   const whole = norm(String(c.title).replace(/\b(feat|ft|featuring)\b\.?/gi, ' '))
   const words = want.split(' ').filter(Boolean), have = new Set((vt + ' ' + whole).split(' '))
+  // « Noooo » vaut « Nooo ».
+  const calm = (x) => x.replace(/([a-z])\1{2,}/g, '$1$1')
   const joined = want.replace(/ /g, '')
-  const titleOk = !!want && (vt.includes(want) || whole.includes(want) || (joined.length >= 5 && whole.replace(/ /g, '').includes(joined)) || words.filter((w) => have.has(w)).length >= Math.max(1, Math.ceil(words.length * 0.8)))
+  const titleOk = !!want && (vt.includes(want) || whole.includes(want) || (joined.length >= 5 && whole.replace(/ /g, '').includes(joined)) || words.filter((w) => have.has(w)).length >= Math.max(1, Math.ceil(words.length * 0.8)) ||
+    (calm(want) !== want && calm(whole).includes(calm(want))))
   if (titleOk) s += 30
   if (artist && vt.includes(artist)) s += 8
   if (official) s += topic ? 45 : 30 // « Artiste - Topic » : la version studio, sans intro de clip
@@ -1682,8 +1724,9 @@ async function channelVideos(t) {
 // 0,5 à 0,8 s de plus (journal réel du 24/12/2026). Seulement la version officielle de la même durée que le titre :
 // un clip avec une longue intro laisse la place à la recherche normale.
 const quickFinds = new Map()
-export function quickFind(t) {
-  if (mobile || t?.src !== 'deezer' || !t.duration || !ytKey() || searchesOut() || !navigator.onLine) return Promise.resolve(null)
+// Téléphone : seulement pour le prochain titre (phone), afin de garder les 100 recherches du jour pour les titres touchés.
+export function quickFind(t, phone = false) {
+  if ((mobile && !phone) || t?.src !== 'deezer' || !t.duration || !ytKey() || searchesOut() || !navigator.onLine) return Promise.resolve(null)
   const known = knownVideo(t)
   if (known) return Promise.resolve(known)
   if (!quickFinds.has(t.id)) {
@@ -1703,7 +1746,7 @@ export function quickFind(t) {
 async function searchWith(t, q, fast) {
   const params = { part: 'snippet', type: 'video', maxResults: '10', q, videoEmbeddable: 'true', regionCode: 'FR' }
   if (mobile) params.fields = 'items(id/videoId,snippet(title,channelTitle,liveBroadcastContent))'
-  const r = await api('search', params)
+  const r = await api('search', params, mobile ? 6000 : undefined)
   const items = (r.items || []).filter((it) => it.id?.videoId)
   if (!items.length) return []
   // Une seule version studio au nom exact sur la chaîne Topic de
@@ -1757,7 +1800,7 @@ export function knownVideo(t) {
 // un choix manuel ou un lien familial à cause d’une erreur de lecture.
 const replacements = new Map()
 const failedLookups = new Map()
-export async function replacementVideo(t, failedId) {
+export async function replacementVideo(t, failedId, search = true) {
   const saved = tracks.value[t.id] || t
   if (t.src !== 'deezer' || pickedVideo(t) || saved.ytPick || t.ytPick) return null
   const exclude = new Set([failedId, ...String(saved.ytBad || '').split(',')])
@@ -1765,7 +1808,7 @@ export async function replacementVideo(t, failedId) {
   const cached = choices.find((v) => v && v !== '-' && !exclude.has(v))
   if (cached) return cached
   const key = missKey(t)
-  if (!ytKey() || searchesOut() || failedLookups.get(key) > Date.now()) return null
+  if (!search || !ytKey() || searchesOut() || failedLookups.get(key) > Date.now()) return null
   failedLookups.set(key, Date.now() + 30 * 60e3)
   const list = await searchVideos(t)
   return list.find((v) => usable(v) && !exclude.has(v.id))?.id || null
@@ -1787,6 +1830,7 @@ export function pickVideo(t, id) {
 const misses = new Map()
 const missKey = (t) => quotaKey() + ':' + t.id
 export const recentMiss = (t) => (misses.get(missKey(t)) || 0) > Date.now()
+export const forgetMiss = (t) => { misses.delete(missKey(t)); failedLookups.delete(missKey(t)) }
 const searches = new Map()
 export function findVideo(t) {
   if (pickedVideo(t)) return Promise.resolve(pickedVideo(t))
@@ -1799,6 +1843,7 @@ export function findVideo(t) {
 async function lookupVideo(t) {
   const known = knownVideo(t)
   if (known || t.src === 'youtube') return known
+  if (!ytKey()) await waitFamily(6000)
   const saved = tracks.value[t.id] || {}
   // Vérifier le document commun même si le premier instantané n'est pas
   // encore arrivé, si une recherche a échoué hier ou si le quota est épuisé.
@@ -1811,14 +1856,20 @@ async function lookupVideo(t) {
   const canSearch = ytKey() && !searchesOut() && !recentMiss(t)
   // Le catalogue familial est suivi en direct (famVideos) : cette relecture n'apporte presque jamais rien.
   const sh = await (canSearch ? Promise.race([shared, new Promise(resolve => {
-    timer = setTimeout(() => resolve(null), mobile ? 1500 : begun ? 400 : 200)
+    timer = setTimeout(() => resolve(null), mobile ? (catalogLive() ? 300 : 1500) : begun ? 400 : 200)
   })]).finally(() => clearTimeout(timer)) : shared)
   if (sh || knownVideo(t)) return sh || knownVideo(t)
   if (!ytKey() || searchesOut() || recentMiss(t)) return null
   // On garde aussi les bonnes versions suivantes : « Mauvaise version » passe à la suivante sans
   // nouvelle recherche. Les versions signalées ne sont plus jamais reprises.
   const bad = new Set(String(saved.ytBad || t.ytBad || '').split(',').filter(Boolean))
-  const found = (await searchVideos(t, true)).filter((c) => !bad.has(c.id))
+  // Réseau faible ou YouTube muet : un second essai avant l'extrait. Une clé refusée ou un quota épuisé ne se réessaie pas.
+  const found = (await searchVideos(t, true).catch(async (e) => {
+    if (!e?.again || !navigator.onLine) throw e
+    logEvent('recherche ratée, second essai')
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    return searchVideos(t, true)
+  })).filter((c) => !bad.has(c.id))
   const list = found.some(usable) ? found.filter(usable) : found.filter(spare)
   const fresh = knownVideo(t)
   if (fresh) return fresh

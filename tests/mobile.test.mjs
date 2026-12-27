@@ -34,11 +34,11 @@ const embed = `<html><meta charset="utf-8"><body><div class="html5-video-player"
     } })
   </script><script>${script}</script></body></html>`
 
-async function setup(t, desktop = false, iphone = ios) {
+async function setup(t, desktop = false, iphone = ios, more = {}) {
   const page = await browser.newPage({
     userAgent: desktop ? 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131' : iphone ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
       : 'Mozilla/5.0 (Android 14; Mobile) Gecko/123.0 Firefox/123.0',
-    viewport: desktop ? { width: 1400, height: 900 } : { width: 390, height: 844 }, hasTouch: !desktop
+    viewport: desktop ? { width: 1400, height: 900 } : { width: 390, height: 844 }, hasTouch: !desktop, ...more
   })
   const errors = []
   page.on('pageerror', (err) => errors.push(err.message))
@@ -3648,4 +3648,164 @@ test('Gain : +3 devient +5, +5 devient +8, et un passe-pubs d’avant la 1.17 ne
   assert.equal(await page.evaluate(() => yt.ytExtVer.value), '1.16')
   const sent = (await Promise.all(page.frames().slice(1).map(f => f.evaluate(() => window.gains || [])))).flat().filter(g => g.eq)
   assert.ok(sent.length && sent.every(g => g.db === 5))
+})
+
+test('Téléphone : après avoir touché un titre, descendre dans la liste n’en allume aucun autre', { skip: engine !== 'chromium' }, async (t) => {
+  const page = await setup(t, false, false, { isMobile: true })
+  await page.evaluate(async () => {
+    document.querySelector('button').remove()
+    const more = Array.from({ length: 40 }, (_, i) => ({ ...list[0], id: 'dz:6' + i, title: 'Titre ' + i }))
+    await (await import('/tests/ui-fixture.jsx')).mountList(more)
+    window.lit = 0
+    window.look = setInterval(() => { for (const r of document.querySelectorAll('.trow')) { const c = getComputedStyle(r).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') lit++ } }, 16)
+  })
+  await page.waitForSelector('.trow')
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  // Un premier appui : ensuite, Chrome gardait une ligne « survolée » sous la dernière position du doigt.
+  await touch('touchStart', 150, 300)
+  await page.waitForTimeout(250)
+  await touch('touchEnd')
+  await page.waitForTimeout(400)
+  const chosen = await page.evaluate(() => p.current.value?.id)
+  // Le doigt descend un peu de travers, comme en vrai.
+  const down = async () => {
+    await page.evaluate(() => { lit = 0 })
+    await touch('touchStart', 150, 700)
+    for (let i = 1; i <= 25; i++) { await touch('touchMove', 150 + i, 700 - i * 18); await page.waitForTimeout(12) }
+    await touch('touchEnd')
+    await page.waitForTimeout(400)
+    return page.evaluate(() => [lit > 0, document.querySelectorAll('.trow.swiping, .trow-sw').length, p.current.value?.id])
+  }
+  assert.deepEqual(await down(), [false, 0, chosen])
+  assert.ok(await page.evaluate(() => document.getElementById('defile').scrollTop) > 150)
+  // Le même geste avec l'ancienne règle : la ligne sous le doigt s'allumait.
+  await page.addStyleTag({ content: '.trow:hover { background: rgba(255, 255, 255, .05) }' })
+  assert.equal((await down())[0], true)
+})
+
+test('Mixage sur Android : choisir un mix l’applique aux vidéos, sauf si l’interrupteur a été coupé. iPhone : un bouton le propose.', async (t) => {
+  const start = async (iphone) => {
+    const page = await setup(t, false, iphone)
+    await page.addInitScript(() => { window.gains = []; addEventListener('message', e => { if (e.data?.type === 'gain') gains.push(e.data) }) })
+    await page.evaluate(async () => { await (await import('/tests/ui-fixture.jsx')).mountMix(); p.playList(list.slice(0, 1)) })
+    await page.waitForFunction(() => p.playing.value && yt.ytContent.value && yt.ytExtVer.value)
+    return page
+  }
+  const sent = async (page) => (await Promise.all(page.frames().slice(1).map(f => f.evaluate(() => window.gains || [])))).flat().filter(g => g.eq)
+  const page = await start(false)
+  assert.deepEqual([await page.evaluate(() => yt.ytMix.value), (await sent(page)).length], [false, 0])
+  await page.getByRole('button', { name: 'Rap' }).click()
+  assert.equal(await page.evaluate(() => yt.ytMix.value), true)
+  await page.waitForTimeout(100)
+  assert.ok((await sent(page)).length > 0)
+  // Coupé à la main : un autre mix ne le rallume pas.
+  await page.getByRole('checkbox', { name: 'Mixage des vidéos YouTube' }).uncheck()
+  await page.getByRole('button', { name: 'Night' }).click()
+  assert.equal(await page.evaluate(() => yt.ytMix.value), false)
+  await page.getByRole('button', { name: 'Activer sur les vidéos' }).waitFor()
+  if (ios) return
+  const phone = await start(true)
+  await phone.getByRole('button', { name: 'Rap' }).click()
+  assert.equal(await phone.evaluate(() => yt.ytMix.value), false)
+  await phone.getByRole('button', { name: 'Activer sur les vidéos' }).click()
+  assert.equal(await phone.evaluate(() => yt.ytMix.value), true)
+})
+
+test('Titre en extrait : second essai quand le réseau lâche, bouton « Réessayer », et la raison affichée', async (t) => {
+  const page = await setup(t)
+  let mode = 'panne'
+  const calls = []
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const search = new URL(route.request().url()).pathname.endsWith('/search')
+    if (search) calls.push(mode)
+    if (mode === 'panne') { mode = 'ok'; return route.abort() }
+    return route.fulfill({ json: { items: mode === 'vide' ? [] : [{ id: search ? { videoId: 'Chanson1234' } : 'Chanson1234', snippet: { title: 'Boum - Tu m’as menti', channelTitle: 'Boum', liveBroadcastContent: 'none' },
+      status: { embeddable: true }, contentDetails: { duration: 'PT3M20S' } }] } })
+  })
+  await page.evaluate(async () => {
+    await (await import('/tests/ui-fixture.jsx')).mountPlayer()
+    window.toasts = (await import('/src/components/toast.js')).toasts
+    p.nowOpen.value = true
+    p.playNow({ ...list[0], id: 'dz:800', yt: undefined, title: 'Tu m’as menti' })
+  })
+  await page.waitForFunction(() => p.playing.value && active()?.id === 'Chanson1234')
+  assert.deepEqual([calls, await page.evaluate(() => [previews, p.mode.value])], [['panne', 'ok'], [0, 'yt']])
+  // Rien trouvé : extrait, puis la vidéo apparaît et « Réessayer » la lance sans attendre 30 minutes.
+  mode = 'vide'
+  await page.evaluate(() => p.playNow({ ...list[0], id: 'dz:801', yt: undefined, title: 'Tu m’as menti' }))
+  await page.waitForFunction(() => p.mode.value === 'preview' && p.playing.value && p.current.value.id === 'dz:801')
+  const again = page.getByRole('button', { name: 'Extrait 30 s · Réessayer' })
+  await again.click()
+  await page.waitForFunction(() => toasts.value.some(x => x.msg === 'Aucune version complète trouvée'))
+  mode = 'ok'
+  await page.waitForFunction(() => p.mode.value === 'preview' && p.playing.value)
+  await again.click()
+  await page.waitForFunction(() => p.playing.value && p.mode.value === 'yt' && yt.ytContent.value)
+  assert.equal(await page.evaluate(() => active().id), 'Chanson1234')
+})
+
+test('Téléphone : après deux échecs du lecteur, une autre vidéo déjà connue passe avant l’extrait', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(() => { list[0].ytAlt = 'Alternative'; p.playList(list.slice(0, 1)) })
+  for (const n of [1, 2]) {
+    await page.waitForFunction((n) => events.length === n && active()?.id === 'video0', n)
+    await page.evaluate(() => active().events.onError({ data: 5 }))
+  }
+  await page.waitForFunction(() => active()?.id === 'Alternative' && p.playing.value && p.mode.value === 'yt')
+  assert.deepEqual(await page.evaluate(() => [previews, yt.ytQuota.value.s]), [0, 0])
+})
+
+test('Clé de la famille gardée sur l’appareil : un titre nouveau se cherche dès l’ouverture', async (t) => {
+  const page = await setup(t)
+  const read = () => page.evaluate(async () => (await import('/src/lib/sync.js')).familyKey())
+  assert.equal(await read(), '')
+  await page.evaluate(() => { localStorage.setItem('boum-member', 'moi'); localStorage.setItem('boum-family-key', 'gardee') })
+  await page.reload()
+  assert.equal(await read(), 'gardee')
+  // Sans adhésion retenue sur cet appareil, la clé n'est pas reprise.
+  await page.evaluate(() => localStorage.removeItem('boum-member'))
+  await page.reload()
+  assert.equal(await read(), '')
+})
+
+test('Recherche : « Noooo » retrouve le clip nommé « Nooo »', async (t) => {
+  const page = await setup(t)
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const search = new URL(route.request().url()).pathname.endsWith('/search')
+    return route.fulfill({ json: { items: [{ id: search ? { videoId: 'Chanson1234' } : 'Chanson1234', snippet: { title: 'TVSLYM - Nooo (CLIP OFFICIEL)', channelTitle: 'TVSLYM' }, status: { embeddable: true }, contentDetails: { duration: 'PT3M21S' } }] } })
+  })
+  const one = (title) => page.evaluate((title) => yt.findVideo({ id: 'dz:' + title, src: 'deezer', artist: 'TVSLYM', title, duration: 198 }), title)
+  assert.deepEqual([await one('Noooo'), await one('Réseaux')], ['Chanson1234', null])
+})
+
+test('Téléphone lent : un titre qui démarre après 9 s de chargement n’est ni relancé ni remplacé par l’extrait, une coupure non plus', async (t) => {
+  const page = await setup(t)
+  await page.clock.install()
+  await page.evaluate(() => {
+    const play = YT.Player.prototype.playVideo, time = YT.Player.prototype.getCurrentTime
+    window.lent = true
+    YT.Player.prototype.playVideo = function () { return lent ? this.state(3) : play.call(this) }
+    YT.Player.prototype.getCurrentTime = function () { return window.fige || this.st === 3 ? this.t : time.call(this) }
+    p.playList(list.slice(0, 1))
+  })
+  const run = async (ms) => { for (let i = 0; i < ms / 250; i++) await page.clock.runFor(250) }
+  await run(9000)
+  // « Lecture » annoncée, mais l'horloge ne bouge pas encore : c'est là que Boum relançait tout.
+  await page.evaluate(() => { window.fige = true; lent = false; active().state(1) })
+  await run(1500)
+  assert.deepEqual(await page.evaluate(() => [events, p.mode.value, previews]), [['video0'], 'yt', 0])
+  await page.evaluate(() => { fige = false })
+  for (let i = 0; i < 20 && !await page.evaluate(() => p.playing.value); i++) await page.clock.runFor(250)
+  assert.equal(await page.evaluate(() => p.playing.value && yt.ytContent.value), true)
+  // Réseau coupé 10 s en pleine chanson : YouTube reprend tout seul, sans tout recharger.
+  await page.evaluate(() => active().state(3))
+  await run(10000)
+  await page.evaluate(() => active().state(1))
+  await run(1000)
+  assert.deepEqual(await page.evaluate(() => [events, p.mode.value, previews, p.playing.value]), [['video0'], 'yt', 0, true])
+  // Vraiment figé : Boum relance quand même.
+  await page.evaluate(() => { active().state(3) })
+  await run(17000)
+  assert.equal(await page.evaluate(() => events.length), 2)
 })

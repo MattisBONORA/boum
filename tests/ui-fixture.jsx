@@ -90,3 +90,8 @@ export async function mountHelp() {
   const { BraveCard } = await import('../src/components/brave.jsx')
   render(<><BraveCard /><Overlays /></>, document.body.appendChild(document.createElement('div')))
 }
+
+export async function mountList(tracks) {
+  const { TrackList } = await import('../src/components/ui.jsx')
+  render(<div id="defile" style={{ padding: '0 16px', height: '100vh', overflowY: 'auto' }}><TrackList tracks={tracks} /></div>, document.body.appendChild(document.createElement('div')))
+}

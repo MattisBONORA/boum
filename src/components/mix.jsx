@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { version as scriptVersion } from '../../extension/manifest.json'
 import { Icon, Artwork } from './ui.jsx'
-import { bands, profiles, profile, boost, boostDb, chooseMix, mixActive, tuneMix, readLevels, MAX_DB, BOOSTS } from '../lib/equalizer.js'
+import { bands, profiles, profile, boost, boostDb, chooseMix as setMix, mixActive, tuneMix as setTune, readLevels, MAX_DB, BOOSTS } from '../lib/equalizer.js'
 import { curvePath, xOf } from '../lib/eq-curve.js'
 import { backgroundAudio, mode, playing, displayedTrack, toggle } from '../lib/player.js'
-import { energySaver, ytExtVer, ytGain, ytEq, ytMix, setYtMix, strongScript } from '../lib/youtube.js'
+import { energySaver, ytExtVer, ytGain, ytEq, ytMix, setYtMix, followMix, strongScript } from '../lib/youtube.js'
 import { isHandheld } from '../lib/util.js'
+
+// Un geste ici s'applique aussi aux vidéos YouTube du téléphone (followMix).
+const chooseMix = (...a) => { followMix(); setMix(...a) }
+const tuneMix = (change) => { followMix(); setTune(change) }
 
 // Mixage audio : le même bloc dans les Réglages et dans les réglages du morceau.
 export function Switch({ checked, onChange, label }) {
@@ -112,6 +116,8 @@ export function MixSettings({ compact }) {
   const dryScript = room > 0 && onYt && !!ytExtVer.value && ytExtVer.value.localeCompare('1.16', 'en', { numeric: true }) < 0
   // Avant la 1.17, il s'arrête à +5 dB, et à 6 dB par réglage.
   const softScript = onYt && !!ytExtVer.value && !strongScript(ytExtVer.value) && ((extra && boostDb.value > 5) || mix.db.some((x) => Math.abs(x) > 6))
+  // Téléphone, passe-pubs présent mais interrupteur coupé : dire que ce mix ne s'entend pas, et proposer de l'activer.
+  const muted = phone && mode.value === 'yt' && key !== 'original' && !onYt && !ytMix.value && !!ytExtVer.value && !oldScript && !backgroundAudio.value && !energySaver.value
   const install = import.meta.env.BASE_URL + (phone ? 'boum-' + scriptVersion + '.user.js' : 'boum-extension.zip')
   return <div class="set-group mix">
     {!compact && <h3>Mixage audio</h3>}
@@ -148,6 +154,10 @@ export function MixSettings({ compact }) {
           </button>)}
       </div>
     </div>
+    {muted && <div class="mix-need">
+      <p>Ce mix ne s’applique pas encore aux vidéos YouTube. Une fois activé, le son peut se couper plus facilement quand l’écran s’éteint.</p>
+      <button class="btn btn-tinted btn-sm" onClick={() => setYtMix(true)}>Activer sur les vidéos</button>
+    </div>}
     {(dryScript || softScript) && <div class="mix-need">
       <p>{dryScript ? `La résonance sur YouTube demande la version ${scriptVersion} du passe-pubs. Avec la ${ytExtVer.value}, tu entends déjà les basses et les aigus du mix.`
         : `Sur YouTube, ce mix joue moins fort que prévu avec la version ${ytExtVer.value} du passe-pubs. Installe la ${scriptVersion} pour l’avoir en entier.`}</p>

@@ -21,7 +21,7 @@
 .queue-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 8px; font-weight: 700; font-size: 16px; }
 .queue-empty { padding: 8px; font-size: 14px; }
 .qrow { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 14px; }
-.qrow:hover { background: rgba(255,255,255,.07); }
+@media (hover: hover) and (pointer: fine) { .qrow:hover { background: rgba(255,255,255,.07); } }
 .qrow .art { border-radius: 5px; }
 .small { font-size: 12.5px; }
 
@@ -34,7 +34,7 @@
 .lyrics p { font: 700 clamp(24px, 3vw, 34px)/1.25 var(--font-d); letter-spacing: -.02em; margin: 0 0 22px; color: rgba(255,255,255,.28); cursor: pointer; transition: color .4s, transform .4s var(--ease), filter .4s; transform-origin: left center; filter: blur(0.6px); }
 .lyrics p.past { color: rgba(255,255,255,.4); }
 .lyrics p.on { color: #fff; transform: scale(1.02); filter: none; }
-.lyrics p:hover { color: rgba(255,255,255,.7); }
+@media (hover: hover) and (pointer: fine) { .lyrics p:hover { color: rgba(255,255,255,.7); } }
 .lyrics.compact p { font-size: 22px; margin-bottom: 16px; }
 .lyrics.plain { mask-image: none; -webkit-mask-image: none; padding: 10px 6px 40px; }
 .lyrics.plain p { color: rgba(255,255,255,.85); font-size: 20px; margin: 0 0 8px; filter: none; cursor: default; }
@@ -89,7 +89,7 @@
 .np-times .mode-pill { background: rgba(255,255,255,.14); color: rgba(255,255,255,.8); }
 .np-controls { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 10px; }
 .np-controls .icon-btn { color: #fff; }
-.np-controls .icon-btn:hover { background: transparent; }
+@media (hover: hover) and (pointer: fine) { .np-controls .icon-btn:hover { background: transparent; } }
 .np-controls .np-skip { width: 64px; height: 64px; }
 .np-controls .np-side { color: rgba(255,255,255,.6); }
 .np-controls .np-side.active { color: #fff; background: rgba(255,255,255,.18); }
@@ -186,7 +186,7 @@
 .lyrics-tools .chip.on { background: rgba(var(--accent-rgb), 0.22); color: #fff; }
 .lyrics-hint { font-size: 13px; font-weight: 650; color: #fff; padding: 5px 10px; border-radius: 20px; background: rgba(var(--accent-rgb), 0.35); }
 .lyrics.fixing p { color: rgba(255, 255, 255, 0.6); filter: none; }
-.lyrics.fixing p:hover { color: #fff; background: rgba(255, 255, 255, 0.06); border-radius: 10px; }
+@media (hover: hover) and (pointer: fine) { .lyrics.fixing p:hover { color: #fff; background: rgba(255, 255, 255, 0.06); border-radius: 10px; } }
 
 /* Minuteur de sommeil */
 .icon-btn.has-badge { position: relative; }
@@ -197,7 +197,7 @@
   color: #052e12; background: #30d158; box-shadow: 0 0 0 2px var(--bg, #0b0b0f); pointer-events: none; font-variant-numeric: tabular-nums;
 }
 .qrow.qprev { opacity: 0.72; }
-.qrow.qprev:hover { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .qrow.qprev:hover { opacity: 1; } }
 .mode-pill.quota { background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.8); }
 .quota-note {
   display: flex; gap: 9px; align-items: flex-start; margin: 4px 0 12px; padding: 10px 12px; border-radius: 12px;
@@ -207,7 +207,7 @@
 .quota-note .ic { flex: none; color: #ff9f0a; margin-top: 1px; }
 .np-mid { display: inline-flex; align-items: center; gap: 6px; }
 .bad-ver { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 20px; color: rgba(255, 255, 255, 0.65); background: rgba(255, 255, 255, 0.08); }
-.bad-ver:hover { color: #fff; background: rgba(255, 69, 58, 0.35); }
+@media (hover: hover) and (pointer: fine) { .bad-ver:hover { color: #fff; background: rgba(255, 69, 58, 0.35); } }
 /* Titre en extrait de 30 s : bien visible */
 .mode-pill.excerpt { background: rgba(255, 159, 10, 0.2); color: #ffb340; font-weight: 700; }
 .x30 { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 700; line-height: 15px; vertical-align: 1px; color: #ffb340; background: rgba(255, 159, 10, 0.18); }
@@ -261,7 +261,7 @@
 
 /* « À suivre » : glisser la poignée pour changer l'ordre */
 .qgrip { display: flex; align-items: center; padding: 8px 4px; margin: -8px -4px -8px 0; color: rgba(255,255,255,.45); cursor: grab; touch-action: none; user-select: none; }
-.qgrip:hover { color: #fff; }
+@media (hover: hover) and (pointer: fine) { .qgrip:hover { color: #fff; } }
 .qrow.shifting { transition: transform .15s ease; }
 .qrow.dragging { position: relative; z-index: 3; background: rgba(60,60,64,.96); box-shadow: 0 8px 24px rgba(0,0,0,.45); cursor: grabbing; }
 @media (hover: hover) { .qrow:hover .trow-more { opacity: 1; } }
@@ -403,4 +403,6 @@
 
 /* Version Audius disponible */
 .mode-pill.audius-pill, .np .np-times .mode-pill.audius-pill { background: var(--accent); color: #fff; font-weight: 700; cursor: pointer; position: relative; }
-.audius-pill::after { content: ''; position: absolute; inset: -14px -6px; }
+.mode-pill.excerpt { position: relative; }
+button.mode-pill.excerpt { cursor: pointer; }
+.audius-pill::after, button.mode-pill.excerpt::after { content: ''; position: absolute; inset: -14px -6px; }

@@ -308,7 +308,8 @@ function useSwipe(t, on) {
       const p = e.touches[0]
       const dx = p.clientX - s.x, dy = p.clientY - s.y
       if (!s.on) {
-        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { st.current = null; return }
+        // Descendre un peu de travers ne doit pas emporter la ligne : il faut un geste franchement horizontal.
+        if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx) * 0.7) { st.current = null; return }
         if (Math.abs(dx) < 12) return
         s.on = true
         s.row.classList.add('swiping')
