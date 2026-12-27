@@ -1428,6 +1428,10 @@ const MATCH_V = 2
 // Ce qui trahit une autre version que l'originale : live, reprise, remix, accéléré… et les fausses
 // « exclus » ou versions IA que des fans publient au nom de l'artiste.
 const BAD = /\b(live|cover|reprise|karaok\w*|remix|sped ?up|slowed|reverb|nightcore|reaction|tutorial|instrumental|8d|lyrics? video|fan ?made|type beat|exclu\w*|in[eé]dits?|unreleased|leak\w*|snippet|mashup|ai|ia)\b/i
+// Sur la chaîne de l'artiste, « Lyrics Video », « Exclu » ou « Inédit » annoncent la vraie version, pas une copie de fan :
+// « Le Crime - Corsaire (Lyrics Video) » était écarté, et le titre restait en extrait (27/12/2026).
+const OK_OFFICIAL = /\b(lyrics? video|exclu\w*|in[eé]dits?)\b/gi
+const TWISTED = /\b(edits?|parod\w*|speed|ralenti|accéléré)\b/i
 const FAN_CH = /\b(fans?|fanpage|lyrics?|paroles|edits?|nightcore|sped|ai|ia|unofficial|non officiel)\b/i
 const unesc = (s = '') => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
 const isoSec = (s = '') => { const m = s.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0 }
@@ -1547,7 +1551,8 @@ function rate(c, t, i = 0) {
   const topic = / - Topic$/.test(c.channel)
   const ch = channelName(c.channel)
   const official = isOfficial(c.channel, artist)
-  const fake = (!BAD.test(`${t.title} ${t.version || ''}`) && BAD.test(c.title)) || (!official && FAN_CH.test(c.channel))
+  const bad = (title) => !BAD.test(`${t.title} ${t.version || ''}`) && BAD.test(title), plain = String(c.title).replace(OK_OFFICIAL, ' ')
+  const fake = bad(official ? plain : c.title) || (!official && FAN_CH.test(c.channel))
   const exp = t.duration || 0
   const gap = exp && c.dur ? Math.abs(c.dur - exp) : null
   let s = -i * 2
@@ -1568,9 +1573,16 @@ function rate(c, t, i = 0) {
   else if (/official (music )?video|clip officiel/i.test(c.title)) s += 6
   if (gap != null) s += gap <= 2 ? 30 : gap <= 6 ? 18 : gap <= 15 ? 4 : gap <= 60 ? -12 : -30
   if (fake) s -= 60
-  return { ...c, s, fake, official, titleOk, durOk: gap != null && gap <= 3, gap, short: tooShort(c.dur, exp) }
+  // Un autre artiste a le même titre (« Corsaire » de Kevni) : ni son nom ni la durée ne correspondent.
+  const tight = artist.replace(/ /g, ''), byArtist = !tight || (whole + ' ' + ch).replace(/ /g, '').includes(tight)
+  const other = !byArtist && gap != null && gap > 15
+  // Paroles mises en ligne par quelqu'un : le bon titre, le bon artiste et la même durée.
+  const lyrics = fake && byArtist && gap != null && gap <= 3 && !bad(plain) && !TWISTED.test(c.title + ' ' + c.channel)
+  return { ...c, s, fake, official, titleOk, durOk: gap != null && gap <= 3, gap, short: tooShort(c.dur, exp), other, lyrics }
 }
-const usable = (c) => !c.fake && !c.blocked && c.titleOk && !c.short
+const usable = (c) => !c.fake && !c.blocked && c.titleOk && !c.short && !c.other
+// Aucune vraie version : une vidéo de paroles vaut mieux qu'un extrait de 30 s.
+const spare = (c) => c.lyrics && !c.blocked && c.titleOk && !c.short
 
 // Vidéo bien plus courte que le titre : un extrait mis en ligne par quelqu'un. Boum la prenait pour une pub : 37 s
 // sans son, et le prochain titre jamais préparé (« Cœur brisé », 44 s au lieu de 168, journal réel du 24/12/2026).
@@ -1806,7 +1818,8 @@ async function lookupVideo(t) {
   // On garde aussi les bonnes versions suivantes : « Mauvaise version » passe à la suivante sans
   // nouvelle recherche. Les versions signalées ne sont plus jamais reprises.
   const bad = new Set(String(saved.ytBad || t.ytBad || '').split(',').filter(Boolean))
-  const list = (await searchVideos(t, true)).filter((c) => usable(c) && !bad.has(c.id))
+  const found = (await searchVideos(t, true)).filter((c) => !bad.has(c.id))
+  const list = found.some(usable) ? found.filter(usable) : found.filter(spare)
   const fresh = knownVideo(t)
   if (fresh) return fresh
   const best = list[0]

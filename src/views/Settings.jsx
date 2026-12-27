@@ -275,6 +275,8 @@ export { MixSettings }
 export function Settings() {
   const s = settings.value
   const [key, setKey] = useState(s.ytKey || '')
+  // Sur cet appareil seulement : index.html le lit avant que le compte soit chargé.
+  const [launchSound, setLaunchSound] = useState(() => { try { return localStorage.getItem('boum-son-lancement') !== '0' } catch { return true } })
   const restore = () => {
     const inp = document.createElement('input')
     inp.type = 'file'; inp.accept = 'application/json,.json'
@@ -345,6 +347,9 @@ export function Settings() {
           <div class="swatches">
             {ACCENTS.map((a) => <button class={`swatch ${s.accent === a.value ? 'on' : ''}`} style={{ background: a.value }} title={a.name} aria-label={a.name} onClick={() => setSetting('accent', a.value)} />)}
           </div>
+          {!isIOS() && <Row icon="waveform" color="#ff3d55" title="Bruit au lancement" hint="Pendant l’animation d’ouverture, si le navigateur l’autorise">
+            <Switch checked={launchSound} onChange={(v) => { setLaunchSound(v); try { localStorage.setItem('boum-son-lancement', v ? '1' : '0') } catch {} }} label="Bruit au lancement" />
+          </Row>}
         </div>
       </div>
 

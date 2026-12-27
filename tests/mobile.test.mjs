@@ -964,6 +964,53 @@ test('Recherche : « TopBoy » et « Artiste ft. X - Titre » sont reconnus, un 
   assert.deepEqual(found, ['Chanson1230', 'Chanson1231', null])
 })
 
+test('« Corsaire » de Le Crime : la « Lyrics Video » officielle est jouée, jamais le titre d’un autre ni une version de fan', async (t) => {
+  const page = await setup(t)
+  const videos = {
+    KevniCorsai: ['Kevni - Corsaire (Clip Officiel)', 'Kevni', 206], CrimeCorsai: ['Le Crime - Corsaire (Lyrics Video)', 'Le Crime', 128],
+    FanSpedUp12: ['Le Crime - Signal (sped up)', 'edits fr', 124], ParoleFan12: ['Le Crime - Signal (Paroles / Lyrics Video)', 'Paroles FR', 125],
+    ParoleLong1: ['Le Crime - Vertige (Lyrics Video)', 'Paroles FR', 190], ParoleTub12: ['Le Crime - Red Flag (Lyrics Video)', 'Paroles FR', 141], RedFlagClip: ['Le Crime & Gims - Red Flag (Clip Officiel)', 'Le Crime', 141]
+  }
+  const pick = { Corsaire: ['KevniCorsai', 'CrimeCorsai'], Signal: ['FanSpedUp12', 'ParoleFan12'], Vertige: ['ParoleLong1'], 'Red Flag': ['ParoleTub12', 'RedFlagClip'] }
+  await page.route('https://www.googleapis.com/youtube/v3/**', route => {
+    const url = new URL(route.request().url()), q = url.searchParams.get('q')
+    const ids = q ? pick[Object.keys(pick).find((k) => q.includes(k))] || [] : (url.searchParams.get('id') || '').split(',').filter((id) => videos[id])
+    return route.fulfill({ json: { items: ids.map((id) => ({ id: q ? { videoId: id } : id, snippet: { title: videos[id][0], channelTitle: videos[id][1] }, status: { embeddable: true }, contentDetails: { duration: 'PT' + videos[id][2] + 'S' } })) } })
+  })
+  const found = await page.evaluate(async () => {
+    const one = (id, title, duration) => yt.findVideo({ id: 'dz:77' + id, src: 'deezer', artist: 'Le Crime', title, duration })
+    return [await one(1, 'Corsaire', 127), await one(2, 'Signal', 124), await one(3, 'Vertige', 144), await one(4, 'Red Flag', 140)]
+  })
+  assert.deepEqual(found, ['CrimeCorsai', 'ParoleFan12', null, 'RedFlagClip'])
+})
+
+test('Page Recherche : une phrase est comprise, un mot introuvable est laissé de côté, l’artiste mal écrit arrive en premier', async (t) => {
+  const page = await setup(t, true)
+  const asked = [], song = (id, title, artist, rank) => ({ id, title, title_short: title, duration: 200, rank, artist: { id: artist.length, name: artist }, album: { id: 1, title: 'Album' }, preview: '' })
+  const songs = { 'gims le crime': [song(1, 'Red Flag', 'Le Crime', 980000)], 'ninho jefe': [song(2, 'Jefe', 'Ninho', 800000)], 'aya nakamoura': [song(3, 'Autre', 'Inconnu', 1000)] }
+  await page.route('https://api.deezer.com/**', route => {
+    const url = new URL(route.request().url()), q = url.searchParams.get('q')
+    if (url.pathname === '/search/track') asked.push(q)
+    const data = url.pathname === '/search/track' ? songs[q] || [] : url.pathname === '/search/artist' && q === 'aya nakamoura' ? [{ id: 9, name: 'Aya Nakamura', nb_fan: 2800000 }]
+      : url.pathname === '/artist/9/top' ? [song(4, 'Djadja', 'Aya Nakamura', 990000)] : []
+    const cb = url.searchParams.get('callback'), json = JSON.stringify({ data })
+    return route.fulfill(cb ? { contentType: 'text/javascript', body: cb + '(' + json + ')' } : { contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: json })
+  })
+  await page.evaluate(async () => (await import('/tests/ui-fixture.jsx')).mountApp('search?q=' + encodeURIComponent('la chanson de gims avec le crime')))
+  await page.locator('.top-result', { hasText: 'Red Flag' }).waitFor()
+  assert.deepEqual(asked, ['la chanson de gims avec le crime', 'gims le crime'])
+  const note = page.locator('.search-note')
+  assert.match(await note.textContent(), /gims le crime/)
+  const field = page.locator('.search-field input')
+  await field.fill('ninho zzzz jefe')
+  await page.locator('.top-result', { hasText: 'Jefe' }).waitFor()
+  assert.match(await note.textContent(), /ninho jefe/)
+  await field.fill('aya nakamoura')
+  await page.locator('.top-result', { hasText: 'Aya Nakamura' }).waitFor()
+  assert.equal(await note.count(), 0)
+  assert.match(await page.locator('.tlist > *').first().textContent(), /Djadja/)
+})
+
 test('Recherche : la limite par minute ne bloque pas la journée, celle du jour si', async (t) => {
   const page = await setup(t)
   let message = "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute' of service 'youtube.googleapis.com'"
@@ -3365,6 +3412,56 @@ test('Animation de lancement : une fois par ouverture, passée au toucher, jamai
   await seen.locator('#lancement').waitFor({ state: 'detached', timeout: 3500 })
   await seen.reload()
   assert.equal(await shown(seen), false)
+})
+
+test('Bruit au lancement : calé sur l’animation, coupé au toucher, muet si le navigateur refuse, sur iPhone ou sans l’accord', async (t) => {
+  const loud = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] })
+  t.after(() => loud.close())
+  const open = async (from, { off, late = 0, hash = '', ...opts } = {}) => {
+    const page = await from.newPage({ viewport: { width: 390, height: 844 }, ...opts })
+    await page.route('**/*', async (route) => {
+      const { origin: from, pathname } = new URL(route.request().url())
+      if (from !== origin || !['/', '/son-lancement.wav'].includes(pathname)) return route.abort()
+      if (late && pathname !== '/') await new Promise((r) => setTimeout(r, late))
+      return route.continue().catch(() => {})
+    })
+    await page.addInitScript((off) => {
+      if (off) localStorage.setItem('boum-son-lancement', '0')
+      window.sons = []; window.ecarts = []
+      const A = window.Audio
+      window.Audio = function (src) {
+        const a = new A(src), anim = document.getElementById('lancement').getAnimations()[0]
+        const start = performance.now() - anim.currentTime
+        sons.push(a)
+        a.addEventListener('timeupdate', () => { if (!a.paused && !a.seeking && a.currentTime > 0.2 && a.currentTime < 2) ecarts.push((performance.now() - start) / 1000 - a.currentTime) })
+        return a
+      }
+    }, off)
+    await page.goto(origin + '/' + hash)
+    return page
+  }
+  // Le navigateur ouvre sa sortie audio une première fois : elle peut arriver après la fin de l'animation, donc sans bruit.
+  await (await open(loud)).waitForTimeout(1500)
+  // Fichier rapide, puis lent : le son joue là où en est l'animation.
+  for (const late of [0, 500]) {
+    let gaps = []
+    for (let i = 0; i < 4 && !gaps.length; i++) {
+      const page = await open(loud, { late })
+      await page.waitForTimeout(2600)
+      gaps = await page.evaluate(() => sons[0]?.ended ? ecarts : [])
+      await page.close()
+    }
+    assert.ok(gaps.length, 'bruit entendu')
+    assert.ok(Math.abs(gaps.at(-1)) < 0.3, 'décalage ' + gaps.map((v) => v.toFixed(2)))
+  }
+  const [never, tapped, blocked, iphone, off, link] = await Promise.all([open(loud, { late: 1800 }), open(loud), open(browser),
+    open(loud, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1' }), open(loud, { off: true }), open(loud, { hash: '#/recap' })])
+  await tapped.waitForFunction(() => sons.length, null, { timeout: 3000 })
+  await tapped.mouse.click(200, 400)
+  await tapped.waitForFunction(() => sons[0].paused, null, { timeout: 1000 })
+  await never.waitForTimeout(2600)
+  assert.equal(await blocked.evaluate(() => sons.every((s) => s.paused && !s.ended)), true)
+  for (const page of [never, iphone, off, link]) assert.equal(await page.evaluate(() => sons.length), 0)
 })
 
 test('Le mix se branche pendant la préparation et le titre part de sa toute première note', async (t) => {

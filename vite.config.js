@@ -47,7 +47,7 @@ export default defineConfig({
         // Un fichier demandé directement (extension en zip, icône…) n'est pas une page de Boum.
         // La version principale ne doit pas répondre à la place des versions test, rangées dans ses sous-dossiers.
         navigateFallbackDenylist: [/\.user\.js(?:\?|$)/, /\.(?:zip|svg|png|ico|webmanifest)(?:\?|$)/, ...(DIR ? [] : [/\/test[23]?(?:\/|\?|$)/])],
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,wav}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         // Rien d'autre que les fichiers de l'app : pochettes, YouTube et musique passent en direct, comme avant.
         navigateFallback: 'index.html'
