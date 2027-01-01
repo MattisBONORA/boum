@@ -107,6 +107,7 @@ export function ErrorBox({ error, retry }) {
   return (
     <Empty icon="warning" title="Oups, ça n’a pas chargé" text={navigator.onLine ? (readable(error?.message) || 'La connexion a eu un raté. Réessaie dans un instant.') : 'Tu es hors connexion. Ta bibliothèque et tes téléchargements restent disponibles.'}>
       {retry && <Btn kind="tinted" icon="arrows-clockwise" onClick={retry}>Réessayer</Btn>}
+      {!navigator.onLine && offline.value.size > 0 && <a class="btn btn-tinted" href={href('library/downloads')}><Icon name="arrow-circle-down" size={18} />Mes titres téléchargés</a>}
     </Empty>
   )
 }
@@ -123,6 +124,13 @@ export function useAsync(fn, deps) {
     )
     return () => { alive = false }
   }, [...deps, n])
+  // Ouvert sans réseau : la page se remplit toute seule quand il revient.
+  useEffect(() => {
+    if (!state.error) return
+    const again = () => setN((x) => x + 1)
+    addEventListener('online', again)
+    return () => removeEventListener('online', again)
+  }, [state.error])
   return { ...state, reload: useCallback(() => setN((x) => x + 1), []) }
 }
 

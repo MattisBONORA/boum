@@ -3,7 +3,7 @@ import { signal } from '@preact/signals'
 import { FIREBASE } from '../config.js'
 import { onChange, allRecords, mergeRemote, markClean, tracks, settings, setSharedPlaylists, setFamilyPlaylistIO } from './store.js'
 import { debounce } from './util.js'
-import { activeApp, rememberProfile } from './profiles.js'
+import { activeApp, profileList, rememberProfile } from './profiles.js'
 import { myStats } from './famstats.js'
 import { toast } from '../components/toast.js'
 
@@ -11,12 +11,13 @@ import { toast } from '../components/toast.js'
 // Le compte synchronise les métadonnées. Le transfert des fichiers est lancé à la demande.
 export const syncEnabled = !!FIREBASE
 export const user = signal(null) // { uid, email }
-export const syncState = signal(syncEnabled ? 'loading' : 'off') // off | loading | signedout | syncing | idle | error
+export const syncState = signal(syncEnabled ? 'loading' : 'off') // off | loading | signedout | syncing | idle | error | offline
 export const lastSync = signal(0)
 export const syncError = signal('')
 
 // ---------- Famille (accès sur invitation) ----------
 // state : 'unknown' (on vérifie) | 'signedout' | 'none' (compte sans adhésion) | 'member' | 'admin'
+//         | 'offline' (compte connecté, mais adhésion jamais vue sur cet appareil et réseau absent)
 // Le dernier compte membre de cet appareil est retenu : l'app s'ouvre tout de suite, même hors ligne.
 const MEMBER_KEY = 'boum-member' + (activeApp() ? ':' + activeApp() : '')
 const cachedMember = localStorage.getItem(MEMBER_KEY) || ''
@@ -86,18 +87,65 @@ export async function initSync() {
         setFamilyPlaylistIO(null)
         syncState.value = 'signedout'
         localStorage.removeItem(MEMBER_KEY)
-        family.value = { ...family.value, state: 'signedout' }
+        family.value = { ...family.value, state: 'signedout', ytKey: '' }
       }
     })
   } catch (e) {
     console.error(e)
     syncState.value = 'error'
     syncError.value = 'Service de compte injoignable'
+    if (family.value.state === 'unknown') family.value = { ...family.value, state: 'offline' }
+    retryLater()
   }
 }
 
+// Sans réseau (ou réseau trop lent), la question « est-il de la famille ? » reste sans réponse. Ce n'est pas un
+// « non » : un membre déjà reconnu sur cet appareil garde l'app ouverte et ses titres téléchargés. Avant le
+// 01/01/2027, Boum le renvoyait à « Entre le code d'accès » et effaçait son adhésion et la clé de la famille.
+// Les données de la famille restent protégées par le serveur (firestore.rules).
+function unchecked(u) {
+  const p = profileList().find((x) => x.app === activeApp() && x.uid === u.uid)
+  // Le prénom n'est noté qu'une fois membre : il répare les appareils dont l'adhésion avait été effacée à tort.
+  const known = localStorage.getItem(MEMBER_KEY) === u.uid || !!p?.name
+  if (known) {
+    localStorage.setItem(MEMBER_KEY, u.uid)
+    if (!me.uid) me = { uid: u.uid, name: p?.name || (u.email || '').split('@')[0] }
+  }
+  family.value = { ...family.value, state: known ? (family.value.state === 'admin' ? 'admin' : 'member') : 'offline', ytKey: known ? family.value.ytKey || readKey() : '' }
+  syncState.value = 'offline'
+  retryLater()
+}
+// Nouvelle vérification : au retour du réseau, au retour sur l'app, sinon de plus en plus rarement (20 s à 5 min).
+let retryTimer = null, retryWait = 20000
+function retryLater() {
+  clearTimeout(retryTimer)
+  retryTimer = setTimeout(() => { if (navigator.onLine && !document.hidden) recheck(); else retryLater() }, retryWait)
+  retryWait = Math.min(retryWait * 2, 300000)
+}
+export async function recheck() {
+  if (!retryTimer) return
+  clearTimeout(retryTimer)
+  retryTimer = null
+  if (!fb || !user.value) return fb ? undefined : initSync()
+  const u = auth.currentUser
+  if (u && uidCur !== u.uid) await checkFamily(u)
+}
+const backOnline = () => { if (navigator.onLine && !document.hidden) { retryWait = 20000; recheck() } }
+addEventListener('online', backOnline)
+document.addEventListener('visibilitychange', backOnline)
+
+// Une seule vérification à la fois par compte : elle branche toute l'écoute en direct de la famille.
+let checking = null
+function checkFamily(u) {
+  if (checking?.uid !== u.uid) {
+    const run = { uid: u.uid, done: verifyFamily(u).finally(() => { if (checking === run) checking = null }) }
+    checking = run
+  }
+  return checking.done
+}
+
 // Fait-il partie de la famille ? Si oui : synchro + écoute des infos de la famille (clé YouTube…).
-async function checkFamily(u) {
+async function verifyFamily(u) {
   const { fsM } = fb
   let member = false
   rememberProfile({ app: activeApp(), uid: u.uid, email: u.email || '' })
@@ -105,12 +153,19 @@ async function checkFamily(u) {
     const m = await fsM.getDoc(fsM.doc(fs, 'family', 'main', 'members', u.uid))
     member = m.exists()
     if (member && m.data()?.name) rememberProfile({ app: activeApp(), name: m.data().name })
-  } catch (e) { member = false }
+  } catch (e) {
+    if (auth.currentUser?.uid !== u.uid) return
+    if (e?.code !== 'permission-denied') return unchecked(u)
+  }
+  if (auth.currentUser?.uid !== u.uid) return // déconnecté pendant la vérification
+  clearTimeout(retryTimer)
+  retryTimer = null
   if (!member) {
     localStorage.removeItem(MEMBER_KEY)
+    rememberProfile({ app: activeApp(), name: '' })
     keepKey('')
     familySeen()
-    family.value = { ...family.value, state: 'none' }
+    family.value = { ...family.value, state: 'none', ytKey: '' }
     syncState.value = 'idle'
     return
   }
@@ -452,7 +507,7 @@ export async function resetPassword(email) {
   const { authM } = await load()
   try { await authM.sendPasswordResetEmail(auth, email.trim()) } catch (e) { throw err(e) }
 }
-export const syncNow = () => pushDirty()
+export const syncNow = () => (retryTimer ? recheck() : pushDirty())
 
 // Seuls les deux appareils du même compte peuvent échanger une offre WebRTC.
 // Le document sert à la mise en relation, jamais au transport des fichiers.

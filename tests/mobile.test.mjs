@@ -3809,3 +3809,161 @@ test('Téléphone lent : un titre qui démarre après 9 s de chargement n’est 
   await run(17000)
   assert.equal(await page.evaluate(() => events.length), 2)
 })
+
+// Faux service de compte : chaque vérification reçoit la réponse choisie par le test, sans aucun réseau.
+async function account(t, { member = '', profile = '' } = {}) {
+  const page = await setup(t)
+  const fake = {
+    app: 'export const initializeApp = () => ({})',
+    auth: `const a = window.fauth ||= { currentUser: null }
+      export const getAuth = () => a, setPersistence = async () => {}, indexedDBLocalPersistence = {}
+      export const onAuthStateChanged = (_, cb) => { window.session = (u) => { a.currentUser = u; cb(u) }; session({ uid: 'moi', email: 'moi@example.test' }) }`,
+    firestore: `const path = (...p) => p.slice(1).join('/')
+      export const getFirestore = () => ({}), doc = path, collection = path, query = (c) => c, where = () => {}, increment = (n) => n
+      export const getDoc = async (p) => { asked.push(p); const r = await window.reply; if (r.code) throw Object.assign(new Error(r.code), { code: r.code }); return { exists: () => r.member, data: () => ({ name: 'Moi' }) } }
+      export const onSnapshot = (p, cb) => { live.push(p); if (p === 'family/main') cb({ exists: () => true, data: () => ({ admin: 'autre', size: 3, ytKey: 'recue' }) }); return () => {} }, setDoc = async () => {}, updateDoc = async () => {}`
+  }
+  for (const k in fake) await page.route('**/deps/firebase_' + k + '.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: fake[k] }))
+  await page.addInitScript(() => {
+    window.asked = []; window.live = []; window.net = false
+    Object.defineProperty(navigator, 'onLine', { get: () => net, configurable: true })
+  })
+  await page.evaluate(({ member, profile }) => {
+    if (member) { localStorage.setItem('boum-member', member); localStorage.setItem('boum-family-key', 'gardee') }
+    if (profile) localStorage.setItem('boum-profiles', JSON.stringify([{ app: '', uid: 'moi', name: profile }]))
+  }, { member, profile })
+  await page.reload()
+  const open = (code, yes = false) => page.evaluate(async ({ code, yes }) => {
+    window.reply = { code, member: yes }
+    window.sync = await import('/src/lib/sync.js')
+    await sync.initSync()
+  }, { code, yes })
+  const see = () => page.evaluate(() => [sync.family.value.state, sync.familyKey(), localStorage.getItem('boum-member'), sync.syncState.value])
+  const back = () => page.evaluate(() => { window.reply = { member: true }; window.net = true; dispatchEvent(new Event('online')) })
+  return { page, open, see, back }
+}
+
+test('Sans réseau : un membre garde Boum ouvert, et tout se rebranche au retour', async (t) => {
+  for (const code of ['unavailable', 'resource-exhausted']) {
+    const { page, open, see, back } = await account(t, { member: 'moi' })
+    await open(code)
+    await page.waitForFunction(() => sync.syncState.value === 'offline')
+    assert.deepEqual(await see(), ['member', 'gardee', 'moi', 'offline'])
+    assert.equal(await page.evaluate(() => live.length), 0)
+    await back()
+    await back() // deux signaux de suite : une seule vérification, une seule écoute de chaque liste
+    await page.waitForFunction(() => live.some((x) => x.endsWith('/records')))
+    assert.deepEqual(await page.evaluate(() => [live.length, new Set(live).size, asked.filter((x) => x.endsWith('members/moi')).length]), [8, 8, 3])
+  }
+})
+
+test('Sans réseau : une adhésion effacée à tort par l’ancienne version est retrouvée', async (t) => {
+  const { page, open, see } = await account(t, { profile: 'Moi' })
+  await open('unavailable')
+  await page.waitForFunction(() => sync.syncState.value === 'offline')
+  assert.deepEqual((await see()).slice(0, 3), ['member', '', 'moi'])
+})
+
+test('Sans réseau : un compte jamais vérifié n’entre pas, puis entre dès que le réseau revient', async (t) => {
+  // « autre » : l'adhésion retenue est celle d'un autre compte.
+  for (const member of ['', 'autre']) {
+    const { page, open, see, back } = await account(t, { member })
+    await open('unavailable')
+    await page.waitForFunction(() => sync.syncState.value === 'offline')
+    assert.deepEqual((await see()).slice(0, 2), ['offline', ''])
+    await back()
+    await page.waitForFunction(() => sync.isFamilyMember())
+  }
+})
+
+test('Adhésion refusée par le serveur : Boum se ferme vraiment, même avec un membre retenu', async (t) => {
+  for (const code of ['', 'permission-denied']) {
+    const { page, open, see } = await account(t, { member: 'moi', profile: 'Moi' })
+    await open(code)
+    await page.waitForFunction(() => sync.family.value.state === 'none')
+    assert.deepEqual((await see()).slice(0, 3), ['none', '', null])
+    // Ouvert ensuite sans réseau : toujours dehors.
+    await page.reload()
+    await open('unavailable')
+    await page.waitForFunction(() => sync.syncState.value === 'offline')
+    assert.equal((await see())[0], 'offline')
+  }
+})
+
+test('Déconnexion pendant la vérification : l’ancien compte ne rouvre pas Boum', async (t) => {
+  const { page, open, see } = await account(t, { member: 'moi' })
+  await page.evaluate(() => { window.net = true })
+  await page.evaluate(async () => {
+    window.reply = new Promise((ok) => { window.answer = ok })
+    window.sync = await import('/src/lib/sync.js')
+    await sync.initSync()
+    session(null)
+    answer({ member: true })
+  })
+  await page.waitForTimeout(200)
+  assert.deepEqual((await see()).slice(0, 3), ['signedout', '', null])
+  assert.equal(await page.evaluate(() => live.length), 0)
+})
+
+test('Sans réseau : la musique continue avec les titres de l’appareil', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const blob = await (await fetch(preview)).blob()
+    for (const i of [0, 2, 4]) await store.saveBlob(list[i].id, blob)
+    for (const x of list) store.upsertTrack(x)
+    store.settings.value = { ...store.settings.value, autoplay: true }
+    window.net = true
+    Object.defineProperty(navigator, 'onLine', { get: () => net })
+    window.fin = () => { __boum.audio.currentTime = __boum.audio.duration - 0.15 }
+    p.playList(list.slice(0, 4))
+  })
+  await page.waitForFunction(() => p.playing.value && p.mode.value === 'file')
+  // Avec réseau : l'ordre de la file ne change pas.
+  assert.deepEqual(await page.evaluate(() => __boum.following(3)), [1, 2, 3])
+  await page.evaluate(() => { window.net = false; dispatchEvent(new Event('offline')) })
+  assert.deepEqual(await page.evaluate(() => [__boum.following(3), p.queue.value.length]), [[2], 4])
+  await page.evaluate(() => fin())
+  await page.waitForFunction(() => p.current.value.id === list[2].id && p.playing.value)
+  // Plus rien de lisible dans la file : les autres titres de l'appareil suivent.
+  await page.waitForFunction(() => p.queue.value.length > 4)
+  await page.evaluate(() => fin())
+  await page.waitForFunction(() => p.current.value.id === list[4].id && p.playing.value && p.mode.value === 'file')
+  assert.deepEqual(await page.evaluate(() => [events, p.loading.value]), [[], false])
+})
+
+test('Sans réseau et sans titre sur l’appareil : Boum attend toujours le retour du réseau', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(() => p.playList(list.slice(0, 3)))
+  await page.waitForFunction(() => p.playing.value)
+  await page.evaluate(() => {
+    window.net = false
+    Object.defineProperty(navigator, 'onLine', { get: () => net })
+    dispatchEvent(new Event('offline'))
+  })
+  assert.deepEqual(await page.evaluate(() => [__boum.following(2), p.queue.value.length]), [[1, 2], 3])
+})
+
+test('Accueil hors connexion : les titres de l’appareil en tête, puis l’accueil normal au retour', async (t) => {
+  const page = await setup(t)
+  await page.evaluate(async () => {
+    const blob = await (await fetch(preview)).blob()
+    for (const i of [0, 1]) { store.upsertTrack(list[i]); await store.saveBlob(list[i].id, blob) }
+    window.net = false
+    Object.defineProperty(navigator, 'onLine', { get: () => net })
+    dispatchEvent(new Event('offline'))
+    const ui = await import('/tests/ui-fixture.jsx')
+    await ui.mountHome()
+  })
+  const card = page.locator('.home-offline')
+  assert.match(await card.textContent(), /2 titres prêts à écouter/)
+  await card.getByText('Lire', { exact: true }).click()
+  await page.waitForFunction(() => p.playing.value && p.mode.value === 'file' && p.queue.value.length === 2)
+  assert.equal(await page.locator('text=Oups').count(), 0)
+  await page.route('https://api.deezer.com/**', (route) => {
+    const cb = new URL(route.request().url()).searchParams.get('callback')
+    return route.fulfill({ contentType: 'text/javascript', body: cb + '({"data":[],"tracks":{"data":[]},"artists":{"data":[]},"albums":{"data":[]},"playlists":{"data":[]}})' })
+  })
+  await page.evaluate(() => { window.net = true; dispatchEvent(new Event('online')) })
+  await page.getByText('Top du moment').waitFor()
+  assert.equal(await card.count(), 0)
+})
