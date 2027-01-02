@@ -776,14 +776,42 @@ export const curGaps = signal([]) // ses passages sans musique : [[début, fin],
 // Le titre où mène « Suivant » (même en « Répéter 1 » : la boucle ne vaut qu'à la fin du titre).
 function following(n, base = qi.value) {
   const q = queue.value
-  const indices = []
-  for (let k = 1; k < q.length && indices.length < n; k++) {
-    const i = base + k
-    if (i >= q.length && repeat.value !== 'all') break
-    if (!audioOnly.value || hasDirectAudio(q[i % q.length])) indices.push(i % q.length)
+  const pick = (ok) => {
+    const indices = []
+    for (let k = 1; k < q.length && indices.length < n; k++) {
+      const i = base + k
+      if (i >= q.length && repeat.value !== 'all') break
+      if (!ok || ok(q[i % q.length])) indices.push(i % q.length)
+    }
+    return indices
   }
-  return indices
+  if (audioOnly.value) return pick(hasDirectAudio)
+  // Sans réseau : les titres présents sur l'appareil passent devant ceux qui ne peuvent pas jouer.
+  const here = navigator.onLine ? [] : pick(localId)
+  return here.length ? here : pick()
 }
+// Après un titre téléchargé, sans titre similaire à proposer (pas de réseau, ou Internet qui ne répond pas) :
+// les autres titres de l'appareil, au lieu du silence.
+function fromDevice(c) {
+  if (!localId(c)) return []
+  const have = new Set(queue.value.map(localId))
+  const all = Object.values(tracks.value).filter((t) => offline.value.has(t.id) && t.id !== localId(c))
+  const list = all.filter((t) => !have.has(t.id))
+  return smartShuffle(list.length ? list : all, { before: c, session: heardNow.value })
+}
+// Réseau coupé : ajoutés d'avance, pour que le fichier soit prêt même écran verrouillé.
+function fillFromDevice() {
+  if (navigator.onLine || !playing.value || audioOnly.value || !settings.value.autoplay || repeat.value !== 'off') return
+  if (following(1).some((i) => localId(queue.value[i]))) return
+  const more = fromDevice(current.value)
+  if (more.length) { queue.value = [...queue.value, ...more]; persist() }
+}
+effect(() => { if (playing.value && current.value) queueMicrotask(fillFromDevice) })
+addEventListener('offline', () => {
+  fillFromDevice()
+  const [i] = following(1)
+  if (playing.value && i != null) prepareFile(localId(queue.value[i]))
+})
 export const videoOf = (t) => yt.knownVideo(t) || (yt.recentMiss(t) ? '-' : null)
 // Ce titre jouera-t-il en extrait de 30 s ? (pas de bonne vidéo, ou plus de recherche aujourd'hui)
 export function excerptOnly(t) {
@@ -1095,8 +1123,9 @@ export async function next(auto = false) {
   if (repeat.value === 'all' && current.value) { startTrack(qi.value, auto); return }
   if (!audioOnly.value && settings.value.autoplay && current.value) {
     const token = loadToken
-    const more = await similarTo(current.value)
+    let more = await similarTo(current.value)
     if (loadToken !== token) return
+    if (!more.length && auto) more = fromDevice(current.value)
     if (!audioOnly.value && more.length) { queue.value = [...queue.value, ...more]; startTrack(qi.value + 1, auto); return }
   }
   if (auto) rewindPaused()
@@ -1595,7 +1624,11 @@ function prepareNext() {
   if (ni == null && !audioOnly.value && settings.value.autoplay && repeat.value === 'off' && current.value && moreFor !== current.value.id) {
     const c = current.value
     moreFor = c.id
-    similarTo(c).then((more) => { if (current.value === c && more.length && !following(1).length) { queue.value = [...queue.value, ...more]; persist() } }).catch(() => {})
+    similarTo(c).then((more) => {
+      if (current.value !== c || following(1).length) return
+      if (!more.length) more = fromDevice(c)
+      if (more.length) { queue.value = [...queue.value, ...more]; persist() }
+    }).catch(() => {})
     return
   }
   const t = ni != null ? queue.value[ni] : null

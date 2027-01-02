@@ -54,6 +54,10 @@ Plus généralement : **ne rien retirer de ce qui marche déjà sans demander av
 - Corrigé le 24/12/2026 : les icônes étaient listées deux fois (`includeAssets` et `globPatterns`), ce qui bloquait **tout** le cache. Boum ne s'ouvrait pas sans réseau, sans aucun message. `tests/cache.test.mjs` surveille cela.
 - `dontCacheBustURLsMatching` : avec `assetsDir: ''`, la valeur par défaut garde `index.html` pour toujours. Ne pas la retirer, sinon les appareils restent bloqués sur une vieille version.
 - Le cache ne contient que les fichiers de l'app. Pochettes, YouTube et musique passent en direct : ne pas y ajouter de règle sans l'accord du propriétaire, qui ne veut aucun changement de vitesse.
+- Corrigé le 01/01/2027 : sans réseau (ou trop lent), la vérification de l'adhésion échouait et Boum prenait cela pour un « non » : écran « Entre le code d'accès », adhésion et clé de la famille effacées. Dans `sync.js`, seul un vrai refus du serveur (`exists() === false` ou `permission-denied`) ferme l'app. Toute autre erreur passe par `unchecked` : le membre déjà reconnu reste dans Boum, et `recheck` revérifie au retour du réseau. Ne jamais traiter une erreur réseau comme une réponse.
+- Un compte jamais vérifié sur l'appareil voit « Pas de connexion Internet » (état `offline`), sans entrer. Une première connexion demande toujours Internet.
+- Sans réseau : l'accueil montre les titres de l'appareil (`OnDevice`), `following` saute les titres non téléchargés **seulement s'il y en a un de téléchargé après** (sinon l'attente de 30 s du réseau est conservée), et `fillFromDevice` ajoute les autres titres de l'appareil à la file. Rien ne change quand `navigator.onLine` est vrai, sauf `fromDevice` si aucun titre similaire n'est trouvé après un titre téléchargé.
+- Les playlists de la famille ne sont pas gardées sur l'appareil : elles ne s'affichent pas sans réseau.
 - `src/lib/update.js` : une nouvelle version recharge la page seulement si rien ne joue et si l'on ne se sert pas de Boum. Sinon, elle sert à la prochaine ouverture.
 
 ## Arborescence

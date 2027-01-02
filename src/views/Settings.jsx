@@ -42,11 +42,11 @@ function Account() {
   const u = user.value
   if (u) {
     const st = syncState.value
-    const label = { syncing: 'Synchronisation…', idle: lastSync.value ? 'À jour · ' + new Date(lastSync.value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : 'À jour', error: syncError.value || 'Erreur' }[st] || ''
+    const label = { syncing: 'Synchronisation…', idle: lastSync.value ? 'À jour · ' + new Date(lastSync.value).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : 'À jour', error: syncError.value || 'Erreur', offline: 'Hors connexion · synchronisation dès le retour du réseau' }[st] || ''
     return (
       <div class="set-card">
         <Row icon="user-circle-fill" color="var(--accent)" title={u.email} hint="Playlists, coups de cœur, historique et réglages synchronisés" />
-        <Row icon={st === 'error' ? 'warning' : 'cloud-check-fill'} color={st === 'error' ? '#ff9f0a' : '#30d158'} title={label}>
+        <Row icon={st === 'error' || st === 'offline' ? 'warning' : 'cloud-check-fill'} color={st === 'error' || st === 'offline' ? '#ff9f0a' : '#30d158'} title={label}>
           <Btn kind="gray" class="btn-sm" onClick={syncNow}>Synchroniser</Btn>
         </Row>
         <Row icon="sign-out" color="#636366" title="Se déconnecter" onClick={() => signOut().then(() => toast('Déconnecté · tes données restent sur cet appareil'))} />

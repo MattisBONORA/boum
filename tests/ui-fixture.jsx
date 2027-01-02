@@ -57,6 +57,11 @@ export async function mountDownloads() {
   render(<Library />, document.body.appendChild(document.createElement('div')))
 }
 
+export async function mountHome() {
+  const { Home } = await import('../src/views/Home.jsx')
+  render(<Home />, document.body.appendChild(document.createElement('div')))
+}
+
 export async function mountMix() {
   const { MixSettings } = await import('../src/views/Settings.jsx')
   render(<MixSettings />, document.body.appendChild(document.createElement('div')))

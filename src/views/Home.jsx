@@ -1,7 +1,8 @@
 import { Section, Shelf, Card, ArtistCard, TrackGrid, PageTitle, Icon, Artwork, hoverProps, usePagePrep, useAsync, ErrorBox, Spinner, Btn } from '../components/ui.jsx'
 import { SafariCard } from '../components/safari.jsx'
 import { BraveCard } from '../components/brave.jsx'
-import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks, settings } from '../lib/store.js'
+import { recentTracks, playlistList, libraryTracks, plays, tracks, playlistTracks, likedTracks, settings, offline } from '../lib/store.js'
+import { online } from '../lib/net.js'
 import { useEffect } from 'preact/hooks'
 import { playNow, playList, current } from '../lib/player.js'
 import { dailyMix, loadMix } from '../lib/mix.js'
@@ -35,6 +36,24 @@ function Welcome() {
         <button class="btn btn-glass btn-sm" onClick={pickFiles}><Icon name="upload-simple" size={16} />Importer mes sons</button>
         <a class="btn btn-glass btn-sm" href={href('blindtest')}><Icon name="lightning-fill" size={16} />Blind test</a>
       </div>
+    </div>
+  )
+}
+
+// Sans réseau, seuls les titres de l'appareil peuvent jouer : ils passent en tête de l'accueil.
+function OnDevice() {
+  const list = Object.values(tracks.value).filter((t) => offline.value.has(t.id)).sort((a, b) => (b.added || 0) - (a.added || 0))
+  const n = list.length
+  return (
+    <div class="home-hero home-offline">
+      <div class="eyebrow">Hors connexion</div>
+      <h2>{n ? (n > 1 ? `${n} titres prêts à écouter` : '1 titre prêt à écouter') : 'Aucun titre téléchargé'}</h2>
+      <p>{n ? 'Ils sont sur cet appareil et se lisent sans Internet. Le reste reviendra avec le réseau.' : 'Avec Internet, importe tes fichiers ou télécharge des titres Audius : ils se liront ensuite sans réseau.'}</p>
+      {n > 0 && <div class="row">
+        <button class="btn btn-white btn-sm" onClick={() => playList(list, 0, { audioOnly: true })}><Icon name="play-fill" size={16} />Lire</button>
+        <button class="btn btn-glass btn-sm" onClick={() => playList(list, 0, { shuffle: true, random: true, audioOnly: true })}><Icon name="shuffle" size={16} />Aléatoire</button>
+        <a class="btn btn-glass btn-sm" href={href('library/downloads')}>Voir la liste</a>
+      </div>}
     </div>
   )
 }
@@ -117,13 +136,14 @@ export function Home() {
   const now = current.value
   const recent = now ? [now, ...recentTracks.value.filter((t) => t.id !== now.id)].slice(0, 30) : recentTracks.value
   const fresh = !libraryTracks.value.length && !plays.value.length
+  // « online » peut dire oui alors qu'Internet ne répond pas : l'échec du classement le montre.
+  const cut = !online.value || (!!chart.error && offline.value.size > 0)
   return (
     <div class="view">
       <PageTitle right={<a class="home-avatar" href="#" onClick={(e) => { e.preventDefault(); openSheet('profiles') }} aria-label="Profils et réglages">{settings.value.avatar ? <span class="home-av-emoji">{settings.value.avatar}</span> : <Icon name="user-circle" size={22} />}</a>}>{greeting()}</PageTitle>
-      <SafariCard />
-      <BraveCard />
+      {cut ? <OnDevice /> : <><SafariCard /><BraveCard /></>}
       <FromFamily />
-      {fresh && <Welcome />}
+      {fresh && !cut && <Welcome />}
       {!fresh && <Quick />}
 
       {recent.length > 0 && (
@@ -132,8 +152,8 @@ export function Home() {
         </Section>
       )}
 
-      {chart.error && <ErrorBox error={chart.error} retry={chart.reload} />}
-      {chart.loading && !chart.data && <div class="loading-page" style={{ minHeight: 200 }}><Spinner /></div>}
+      {chart.error && online.value && <ErrorBox error={chart.error} retry={chart.reload} />}
+      {chart.loading && !chart.data && online.value && <div class="loading-page" style={{ minHeight: 200 }}><Spinner /></div>}
       {chart.data && (
         <>
           <Section title="Top du moment" sub="Les titres les plus écoutés en ce moment">

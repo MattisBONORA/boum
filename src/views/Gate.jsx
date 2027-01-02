@@ -1,5 +1,6 @@
-import { useState } from 'preact/hooks'
-import { family, user, signIn, signUp, signOut, resetPassword, joinFamily, createFamily } from '../lib/sync.js'
+import { useEffect, useState } from 'preact/hooks'
+import { family, user, signIn, signUp, signOut, resetPassword, joinFamily, createFamily, recheck } from '../lib/sync.js'
+import { online } from '../lib/net.js'
 import { APP_NAME } from '../config.js'
 import { activeApp, profileList, switchProfile } from '../lib/profiles.js'
 
@@ -11,14 +12,29 @@ import { activeApp, profileList, switchProfile } from '../lib/profiles.js'
 */
 export function Gate() {
   const st = family.value.state
-  if (st === 'unknown') return <div class="gate"><div class="spinner" style={{ width: 30, height: 30 }} /></div>
+  // Sans réseau, la vérification du compte peut durer une minute : ne pas laisser une roue tourner sans rien dire.
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(t) }, [])
+  const waiting = st === 'unknown' && (slow || !online.value)
+  if (st === 'unknown' && !waiting) return <div class="gate"><div class="spinner" style={{ width: 30, height: 30 }} /></div>
   return (
     <div class="gate">
       <div class="gate-card">
         <div class="gate-logo">{APP_NAME}</div>
-        {st === 'signedout' ? <Login /> : <Code />}
+        {waiting || st === 'offline' ? <NoNetwork retry={!waiting} /> : st === 'signedout' ? <Login /> : <Code />}
         <Others />
       </div>
+    </div>
+  )
+}
+
+function NoNetwork({ retry }) {
+  const [busy, setBusy] = useState(false)
+  const again = async () => { setBusy(true); try { await recheck() } finally { setBusy(false) } }
+  return (
+    <div class="gate-form">
+      <p class="gate-text">Pas de connexion Internet. Boum doit vérifier ton compte une première fois sur cet appareil. Ensuite, il s’ouvre aussi sans réseau.</p>
+      {retry && <button class="btn btn-fill" disabled={busy} onClick={again}>{busy ? '…' : 'Réessayer'}</button>}
     </div>
   )
 }
@@ -55,6 +71,7 @@ function Login() {
   }
   return (
     <form class="gate-form" onSubmit={submit}>
+      {!online.value && <p class="gate-msg">Tu es hors connexion : il faut Internet pour te connecter.</p>}
       <p class="gate-text">Application privée, réservée à la famille. {mode === 'in' ? 'Connecte-toi.' : 'Crée ton compte : il te faudra ensuite le code d’accès.'}</p>
       <input class="input" name="email" type="email" placeholder="E-mail" autocomplete="email" required />
       <input class="input" name="pass" type="password" placeholder="Mot de passe" autocomplete={mode === 'in' ? 'current-password' : 'new-password'} required minLength={6} />
